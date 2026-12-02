@@ -498,15 +498,21 @@ export default function HomeScreen() {
 
           <View style={styles.shopSection}>
             <View style={styles.shopSectionHeading}>
+            <View style={styles.shopHeadingCopy}>
+              <View style={styles.shopHeadingIcon}>
+                <Text style={styles.shopHeadingIconText}>▰</Text>
+              </View>
               <View>
                 <Text style={styles.sectionTitle}>
                   {!selectedDistrict && !selectedTaluk && !selectedVillage
                     ? 'Explore shops'
                     : 'Shops near you'}
                 </Text>
+              <Text style={styles.shopHeadingSubtitle}>Discover trusted shops near you</Text>
                 <Text style={styles.shopCount}>
                   {shopsLoading ? 'Finding approved shops…' : `${visibleShops.length} shops`}
                 </Text>
+              </View>
               </View>
               {selectedDistrict || selectedTaluk || selectedVillage ? (
                 <Pressable
@@ -587,26 +593,44 @@ export default function HomeScreen() {
                       onPress={() => router.push({ pathname: '/shop', params: { id: shop.id } })}
                       style={({ pressed }) => pressed && styles.shopCardPressed}>
                     <View style={styles.shopCardTop}>
-                      <View style={styles.shopIcon}>
+                      <View style={styles.shopIdentityIcon}>
                         <Text style={styles.shopIconText}>
                           {shop.business_name.slice(0, 1).toUpperCase()}
                         </Text>
+                        <View style={styles.verifiedMark}>
+                          <Text style={styles.verifiedMarkText}>✓</Text>
+                        </View>
                       </View>
                       <Text numberOfLines={1} style={styles.businessTypeBadge}>
                         {shop.business_type || 'Business'}
                       </Text>
                     </View>
+                    <Image
+                      accessibilityElementsHidden
+                      contentFit="contain"
+                      source={require('../../assets/images/store/storefront-illustration.png')}
+                      style={styles.shopIllustration}
+                    />
                     <Text numberOfLines={2} style={styles.shopName}>{shop.business_name}</Text>
                     <View style={styles.shopLocationRow}>
+                      <Text style={styles.locationPin}>●</Text>
                       <Text numberOfLines={1} style={styles.shopLocation}>
                         {[shop.district, shop.taluk].filter(Boolean).join(', ') || 'Kerala'}
                       </Text>
                     </View>
-                    <View style={styles.shopCardLinkPill}>
-                      <Text style={styles.shopCardLink}>Visit shop <Text style={styles.buttonArrow}>→</Text></Text>
-                    </View>
                     </Pressable>
-                    <FollowButton businessId={shop.id} shopName={shop.business_name} />
+                    <View style={styles.shopActions}>
+                      <Pressable
+                        accessibilityRole="link"
+                        accessibilityLabel={`Visit ${shop.business_name}`}
+                        onPress={() => router.push({ pathname: '/shop', params: { id: shop.id } })}
+                        style={styles.shopCardLinkPill}>
+                        <Text style={styles.shopCardLink}>▣  Visit Shop <Text style={styles.buttonArrow}>→</Text></Text>
+                      </Pressable>
+                      <View style={styles.shopFollowSlot}>
+                        <FollowButton stretch businessId={shop.id} shopName={shop.business_name} />
+                      </View>
+                    </View>
                     </View>
                   </View>
                 ))}
@@ -1299,6 +1323,29 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 14,
   },
+  shopHeadingCopy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  shopHeadingIcon: {
+    width: 64,
+    height: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 22,
+    backgroundColor: '#dcf8dc',
+  },
+  shopHeadingIconText: {
+    color: GREEN,
+    fontSize: 28,
+    fontWeight: '800',
+  },
+  shopHeadingSubtitle: {
+    color: MUTED,
+    fontSize: 12,
+    marginTop: 1,
+  },
   shopCount: {
     color: MUTED,
     fontSize: 10,
@@ -1312,7 +1359,7 @@ const styles = StyleSheet.create({
     rowGap: 16,
   },
   shopCard: {
-    minHeight: 202,
+    minHeight: 350,
     overflow: 'hidden',
     position: 'relative',
     borderWidth: 1,
@@ -1335,10 +1382,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#f3faf2',
   },
   shopCardWide: {
-    minHeight: 230,
+    minHeight: 350,
   },
   shopCardTablet: {
-    minHeight: 180,
+    minHeight: 340,
   },
   shopCardPressed: {
     opacity: 0.82,
@@ -1347,10 +1394,10 @@ const styles = StyleSheet.create({
   shopCardContent: {
     position: 'relative',
     zIndex: 10,
-    minHeight: 230,
+    minHeight: 350,
     paddingHorizontal: 28,
-    paddingTop: 28,
-    paddingBottom: 24,
+    paddingTop: 16,
+    paddingBottom: 14,
   },
   shopWatermark: {
     position: 'absolute',
@@ -1377,6 +1424,36 @@ const styles = StyleSheet.create({
     backgroundColor: '#dcf4df',
     borderWidth: 0,
   },
+  shopIdentityIcon: {
+    width: 58,
+    height: 58,
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 29,
+    backgroundColor: '#d8fac8',
+  },
+  verifiedMark: {
+    position: 'absolute',
+    right: -2,
+    bottom: -1,
+    width: 23,
+    height: 23,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: GREEN,
+  },
+  verifiedMarkText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  shopIllustration: {
+    width: '100%',
+    height: 112,
+    marginTop: 4,
+  },
   shopIconText: {
     color: DARK_GREEN,
     fontSize: 26,
@@ -1400,16 +1477,21 @@ const styles = StyleSheet.create({
   },
   shopName: {
     color: '#17291c',
-    fontSize: 18,
-    lineHeight: 24,
+    fontSize: 16,
+    lineHeight: 21,
     fontWeight: '800',
-    marginTop: 16,
+    marginTop: 2,
   },
   shopLocationRow: {
     flexDirection: 'row',
     alignItems: 'center',
     minWidth: 0,
-    marginTop: 8,
+    marginTop: 5,
+  },
+  locationPin: {
+    color: GREEN,
+    fontSize: 13,
+    marginRight: 6,
   },
   shopLocation: {
     flex: 1,
@@ -1423,12 +1505,27 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   shopCardLinkPill: {
-    alignSelf: 'flex-start',
-    marginTop: 18,
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 7,
+    paddingVertical: 12,
     borderRadius: 999,
-    backgroundColor: '#dff1e1',
+    borderWidth: 1,
+    borderColor: GREEN,
+    backgroundColor: '#ffffff',
+  },
+  shopActions: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 10,
+    marginTop: 10,
+  },
+  shopFollowSlot: {
+    flex: 1,
+  },
+  shopFollowSlotButton: {
+    flex: 1,
   },
   directoryEmpty: {
     alignItems: 'center',

@@ -4,6 +4,9 @@ import { useFocusEffect } from 'expo-router';
 import {
   applyBusinessAction,
   fetchBusinessContext,
+  fetchDeliveryStaff,
+  assignDeliveryStaff,
+  verifyDeliveryOtp,
   fetchBusinessOrders,
   getOrderErrorMessage,
   getStatusMeta,
@@ -11,6 +14,7 @@ import {
   type BusinessAction,
   type Order,
   type OrderFeedback,
+  type DeliveryStaff,
 } from '@/lib/orders';
 import { supabase } from '@/lib/supabase';
 
@@ -40,6 +44,9 @@ export function useBusinessOrders() {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<OrderFeedback | null>(null);
+  const [deliveryStaff, setDeliveryStaff] = useState<DeliveryStaff[]>([]);
+  const [assigningId, setAssigningId] = useState<string | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const loadSequenceRef = useRef(0);
   const loadedRef = useRef(false);
   const businessRef = useRef<Business | null>(null);
@@ -68,10 +75,14 @@ export function useBusinessOrders() {
         setBusiness(businessRef.current);
       }
 
-      const nextOrders = await fetchBusinessOrders(businessRef.current.id);
+      const [nextOrders, nextStaff] = await Promise.all([
+        fetchBusinessOrders(businessRef.current.id),
+        fetchDeliveryStaff(businessRef.current.id),
+      ]);
       if (!isCurrent()) return;
       loadedRef.current = true;
       setOrders(nextOrders);
+      setDeliveryStaff(nextStaff);
       setError('');
       setUpdatedAt(new Date());
       setStatus('ready');
@@ -173,6 +184,34 @@ export function useBusinessOrders() {
   const refresh = useCallback(() => load(true), [load]);
   const dismissFeedback = useCallback(() => setFeedback(null), []);
 
+  const assignStaff = useCallback(async (order: Order, staffId: string | null) => {
+    setAssigningId(order.id);
+    setFeedback(null);
+    try {
+      await assignDeliveryStaff(order, staffId);
+      setOrders((current) => current.map((item) => item.id === order.id ? { ...item, deliveryStaffId: staffId } : item));
+      setFeedback({ tone: 'success', text: staffId ? 'Delivery partner assigned.' : 'Delivery partner unassigned.' });
+    } catch (assignError) {
+      setFeedback({ tone: 'error', text: getOrderErrorMessage(assignError, 'Unable to assign this delivery partner.') });
+    } finally {
+      setAssigningId(null);
+    }
+  }, []);
+
+  const verifyOtp = useCallback(async (order: Order, otp: string) => {
+    setVerifyingId(order.id);
+    setFeedback(null);
+    try {
+      const result = await verifyDeliveryOtp(order.id, otp);
+      setFeedback({ tone: result.success ? 'success' : 'error', text: result.message });
+      if (result.success) await load();
+    } catch (verifyError) {
+      setFeedback({ tone: 'error', text: getOrderErrorMessage(verifyError, 'Unable to verify the delivery code.') });
+    } finally {
+      setVerifyingId(null);
+    }
+  }, [load]);
+
   return {
     status,
     business,
@@ -185,5 +224,10 @@ export function useBusinessOrders() {
     dismissFeedback,
     refresh,
     runAction,
+    deliveryStaff,
+    assigningId,
+    verifyingId,
+    assignStaff,
+    verifyOtp,
   };
 }

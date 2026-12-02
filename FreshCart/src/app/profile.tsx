@@ -258,6 +258,15 @@ export default function ProfileScreen() {
                   <Text style={styles.shopButtonArrow}>→</Text>
                 </Pressable>
               ) : null}
+              {account && account.role === 'customer' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push('/delivery')}
+                  style={({ pressed }) => [styles.shopButton, pressed && styles.pressed]}>
+                  <Text style={styles.shopButtonText}>Delivery Partner mode</Text>
+                  <Text style={styles.shopButtonArrow}>→</Text>
+                </Pressable>
+              ) : null}
 
               <Pressable
                 accessibilityRole="button"

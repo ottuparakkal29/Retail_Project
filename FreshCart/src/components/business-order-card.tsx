@@ -1,19 +1,26 @@
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText as Text } from '@/components/app-text';
 import { OrderStatusBadge } from '@/components/order-status-badge';
 import { OrderChips, OrderItemsList, OrderTotals } from '@/components/order-parts';
 import { Palette } from '@/constants/palette';
 import { formatDateTime } from '@/lib/format';
-import { getBusinessActions, type BusinessAction, type Order } from '@/lib/orders';
+import { getBusinessActions, type BusinessAction, type DeliveryStaff, type Order } from '@/lib/orders';
 
 type BusinessOrderCardProps = {
   order: Order;
   busy: boolean;
   onAction: (order: Order, action: BusinessAction) => void;
+  deliveryStaff: DeliveryStaff[];
+  assigning: boolean;
+  verifying: boolean;
+  onAssign: (order: Order, staffId: string | null) => void;
+  onVerifyOtp: (order: Order, otp: string) => void;
 };
 
-export function BusinessOrderCard({ order, busy, onAction }: BusinessOrderCardProps) {
+export function BusinessOrderCard({ order, busy, deliveryStaff, assigning, verifying, onAction, onAssign, onVerifyOtp }: BusinessOrderCardProps) {
+  const [otp, setOtp] = useState('');
   const actions = getBusinessActions(order);
   // An order row arrives before its items, so keep it read-only until the items are in.
   const waitingForItems = order.items.length === 0;
@@ -89,6 +96,49 @@ export function BusinessOrderCard({ order, busy, onAction }: BusinessOrderCardPr
         <View style={styles.reasonBox}>
           <Text style={styles.reasonLabel}>Rejection reason</Text>
           <Text style={styles.reasonText}>{order.rejectionReason || 'No reason recorded.'}</Text>
+        </View>
+      ) : null}
+
+      {['accepted', 'preparing', 'out_for_delivery', 'ready_for_pickup'].includes(order.status) ? (
+        <View style={styles.deliveryBox}>
+          {isDelivery ? (
+            <>
+              <Text style={styles.sectionTitle}>Delivery partner</Text>
+              <View style={styles.staffOptions}>
+                {deliveryStaff.filter((staff) => staff.isActive).map((staff) => (
+                  <Pressable
+                    key={staff.id}
+                    disabled={assigning}
+                    onPress={() => onAssign(order, order.deliveryStaffId === staff.id ? null : staff.id)}
+                    style={[styles.staffOption, order.deliveryStaffId === staff.id && styles.staffOptionSelected, assigning && styles.dimmed]}>
+                    <Text style={[styles.staffOptionText, order.deliveryStaffId === staff.id && styles.staffOptionTextSelected]}>
+                      {staff.fullName}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              {deliveryStaff.filter((staff) => staff.isActive).length === 0 ? (
+                <Text style={styles.detailValue}>Add an active delivery partner in Delivery Team first.</Text>
+              ) : null}
+            </>
+          ) : null}
+          <View style={styles.otpRow}>
+            <TextInput
+              accessibilityLabel={`Delivery PIN for ${order.orderNumber}`}
+              keyboardType="number-pad"
+              maxLength={4}
+              onChangeText={(value) => setOtp(value.replace(/\D/g, ''))}
+              placeholder="4-digit PIN"
+              value={otp}
+              style={styles.otpInput}
+            />
+            <Pressable
+              disabled={verifying || otp.length !== 4}
+              onPress={() => onVerifyOtp(order, otp)}
+              style={[styles.verifyButton, (verifying || otp.length !== 4) && styles.dimmed]}>
+              {verifying ? <ActivityIndicator color="#ffffff" size="small" /> : <Text style={styles.verifyButtonText}>Verify & complete</Text>}
+            </Pressable>
+          </View>
         </View>
       ) : null}
 
@@ -261,4 +311,14 @@ const styles = StyleSheet.create({
   dimmed: {
     opacity: 0.55,
   },
+  deliveryBox: { gap: 9, padding: 12, borderRadius: 12, backgroundColor: '#f6f9f5' },
+  staffOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  staffOption: { paddingHorizontal: 10, paddingVertical: 8, borderWidth: 1, borderColor: '#cfe2d1', borderRadius: 16, backgroundColor: '#ffffff' },
+  staffOptionSelected: { borderColor: Palette.green, backgroundColor: '#eaf7e9' },
+  staffOptionText: { color: Palette.text, fontSize: 10, fontWeight: '700' },
+  staffOptionTextSelected: { color: Palette.darkGreen },
+  otpRow: { flexDirection: 'row', gap: 8 },
+  otpInput: { flex: 1, minHeight: 40, paddingHorizontal: 12, borderWidth: 1, borderColor: '#d5e0d6', borderRadius: 20, color: Palette.text, fontSize: 13 },
+  verifyButton: { minHeight: 40, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: Palette.green },
+  verifyButtonText: { color: '#ffffff', fontSize: 10, fontWeight: '800' },
 });

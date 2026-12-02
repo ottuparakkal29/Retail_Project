@@ -72,6 +72,11 @@ export default function IncomingOrdersScreen() {
     dismissFeedback,
     refresh,
     runAction,
+    deliveryStaff,
+    assigningId,
+    verifyingId,
+    assignStaff,
+    verifyOtp,
   } = useBusinessOrders();
   const [tab, setTab] = useState<BusinessOrderTab>('new');
   const [rejecting, setRejecting] = useState<{ order: Order; action: BusinessAction } | null>(null);
@@ -143,6 +148,11 @@ export default function IncomingOrdersScreen() {
             busy={updatingId === order.id}
             onAction={handleAction}
             order={order}
+            deliveryStaff={deliveryStaff}
+            assigning={assigningId === order.id}
+            verifying={verifyingId === order.id}
+            onAssign={(selectedOrder, staffId) => void assignStaff(selectedOrder, staffId)}
+            onVerifyOtp={(selectedOrder, otp) => void verifyOtp(selectedOrder, otp)}
           />
         ))}
       </View>
@@ -167,6 +177,7 @@ export default function IncomingOrdersScreen() {
               <View style={styles.sidebarMenu}>
                 <SidebarItem icon="✦" label="Today's Update" onPress={() => router.replace('/shop-updates')} />
                 <SidebarItem icon="▣" label="Products" onPress={() => router.replace('/products')} />
+                <SidebarItem icon="🚚" label="Delivery team" onPress={() => router.replace('/delivery-team')} />
                 <SidebarItem active icon="🧾" label="Incoming orders" onPress={() => undefined} />
               </View>
             </View>
