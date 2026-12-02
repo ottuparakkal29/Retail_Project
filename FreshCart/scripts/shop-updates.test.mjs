@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filterShopUpdates, joinShopUpdates } from '../src/lib/shop-updates.ts';
+import { filterShopUpdates, joinShopUpdates, relativeTime } from '../src/lib/shop-updates.ts';
 
 const shop = { id: 'a', business_name: 'Shop A', district: 'Kollam', taluk: 'Kollam', village: 'Town' };
 const post = {
@@ -18,6 +18,15 @@ test('filters by all selected location levels and followed shops', () => {
   assert.equal(filterShopUpdates(items, { ...defaults, district: 'Kollam', taluk: 'Kollam', village: 'Town', followed: new Set(['a']) }).length, 1);
   assert.equal(filterShopUpdates(items, { ...defaults, district: 'Kollam', taluk: 'Kollam', village: 'Other' }).length, 0);
   assert.equal(filterShopUpdates(items, { ...defaults, followed: new Set() }).length, 0);
+});
+
+test('filters by update type and formats relative time', () => {
+  const items = joinShopUpdates([post, { ...post, id: '2', update_type: 'new_arrival' }], [shop]);
+  assert.deepEqual(filterShopUpdates(items, { ...defaults, types: ['new_arrival'] }).map(({ update }) => update.id), ['2']);
+  const now = Date.parse('2026-01-05T12:00:00Z');
+  assert.equal(relativeTime('2026-01-05T10:00:00Z', now), '2h ago');
+  assert.equal(relativeTime('2026-01-05T03:00:00Z', now), 'Today');
+  assert.equal(relativeTime('2026-01-02T12:00:00Z', now), '3d ago');
 });
 
 test('excludes inactive and expired updates', () => {

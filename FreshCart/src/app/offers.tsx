@@ -4,13 +4,15 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
+import { FollowButton } from '@/components/follow-button';
 import { KeralaLocationSelectors } from '@/components/kerala-location-selectors';
+import { UpdateCard } from '@/components/update-card';
 import { useFollows } from '@/contexts/follow-context';
 import { useNavigationState } from '@/contexts/navigation-context';
 import { useKeralaLocations } from '@/hooks/use-kerala-locations';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { getErrorMessage } from '@/lib/errors';
-import { filterShopUpdates, joinShopUpdates, type FeedItem, type ShopUpdate, type UpdateShop, updateTypeLabel } from '@/lib/shop-updates';
+import { filterShopUpdates, joinShopUpdates, TYPE_FILTERS, type FeedItem, type ShopUpdate, type UpdateShop } from '@/lib/shop-updates';
 import { supabase } from '@/lib/supabase';
 
 export default function OffersScreen() {
@@ -18,7 +20,10 @@ export default function OffersScreen() {
   const { locations, loading: locationsLoading, error: locationsError } = useKeralaLocations();
   const { userId, isCustomer, followed, loading: followsLoading, error: followsError, refresh } = useFollows();
   const isTablet = useResponsiveBreakpoint(600);
+  const isDesktop = useResponsiveBreakpoint(960);
+  const columns = isDesktop ? 3 : isTablet ? 2 : 1;
   const [filter, setFilter] = useState<'all' | 'followed'>('all');
+  const [typeFilter, setTypeFilter] = useState('All');
   const [items, setItems] = useState<FeedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -69,6 +74,7 @@ export default function OffersScreen() {
 
   const visible = filterShopUpdates(items, {
     district, taluk, village, followed: filter === 'followed' ? followed : null, now,
+    types: TYPE_FILTERS.find((item) => item.label === typeFilter)?.types ?? null,
   });
 
   return (
@@ -91,6 +97,14 @@ export default function OffersScreen() {
             </Pressable>
           ))}
         </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+          {TYPE_FILTERS.map((item) => (
+            <Pressable key={item.label} accessibilityRole="button" accessibilityState={{ selected: typeFilter === item.label }}
+              onPress={() => setTypeFilter(item.label)} style={[styles.chip, typeFilter === item.label && styles.chipSelected]}>
+              <Text style={[styles.chipText, typeFilter === item.label && styles.chipTextSelected]}>{item.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
         {loading ? <Text style={styles.subtitle}>Loading updates…</Text> : error ? (
           <View><Text style={styles.error}>{error}</Text><Pressable onPress={() => setReload((n) => n + 1)}><Text style={styles.link}>Try again</Text></Pressable></View>
         ) : filter === 'followed' && followsLoading ? <Text style={styles.subtitle}>Loading followed shops…</Text>
@@ -101,16 +115,18 @@ export default function OffersScreen() {
               <Pressable onPress={() => { setAuthRequest('login'); router.push('/'); }}><Text style={styles.link}>Sign in</Text></Pressable></View>
           ) : filter === 'followed' && !isCustomer ? <Text style={styles.subtitle}>A customer account is required to follow shops.</Text>
             : visible.length === 0 ? <Text style={styles.subtitle}>No updates found for these filters.</Text>
-              : visible.map(({ update, shop }) => (
-                <Pressable key={update.id} accessibilityRole="link" accessibilityLabel={`View ${shop.business_name}: ${update.title}`}
-                  onPress={() => router.push({ pathname: '/shop', params: { id: shop.id } })} style={styles.card}>
-                  <Text style={styles.badge}>{updateTypeLabel(update.update_type)}{update.festival_tag ? ` · ${update.festival_tag}` : ''}</Text>
-                  <Text style={styles.cardTitle}>{update.title}</Text>
-                  {update.description ? <Text style={styles.description}>{update.description}</Text> : null}
-                  <Text style={styles.shop}>{shop.business_name} · {[shop.village, shop.taluk, shop.district].filter(Boolean).join(', ') || 'Kerala'}</Text>
-                  <Text style={styles.link}>Visit shop →</Text>
-                </Pressable>
-              ))}
+              : (
+                <View style={styles.grid}>
+                  {visible.map(({ update, shop }) => (
+                    <View key={update.id} style={[styles.cell, { width: `${100 / columns}%` }]}>
+                      <UpdateCard update={update} shopName={shop.business_name} now={now}
+                        location={[shop.village, shop.taluk, shop.district].filter(Boolean).join(', ') || 'Kerala'}
+                        followSlot={<FollowButton compact businessId={shop.id} shopName={shop.business_name} />}
+                        onShop={() => router.push({ pathname: '/shop', params: { id: shop.id } })} />
+                    </View>
+                  ))}
+                </View>
+              )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -118,7 +134,7 @@ export default function OffersScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#f7faf6' },
-  page: { width: '100%', maxWidth: 1050, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 28, paddingBottom: 110, gap: 14 },
+  page: { width: '100%', maxWidth: 1200, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 28, paddingBottom: 110, gap: 14 },
   eyebrow: { color: '#138a39', fontWeight: '700', fontSize: 11 },
   title: { color: '#17331e', fontSize: 28, fontWeight: '800' },
   subtitle: { color: '#68756b', fontSize: 13 },
@@ -128,11 +144,8 @@ const styles = StyleSheet.create({
   chipSelected: { backgroundColor: '#138a39', borderColor: '#138a39' },
   chipText: { color: '#07552c', fontSize: 12, fontWeight: '700' },
   chipTextSelected: { color: '#ffffff' },
-  card: { padding: 18, borderRadius: 16, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e3ebe1', gap: 6 },
-  badge: { color: '#138a39', fontSize: 11, fontWeight: '700' },
-  cardTitle: { color: '#17331e', fontSize: 17, fontWeight: '800' },
-  description: { color: '#425146', fontSize: 13 },
-  shop: { color: '#68756b', fontSize: 12 },
   link: { color: '#138a39', fontWeight: '700', fontSize: 12, marginTop: 5 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -7 },
+  cell: { padding: 7 },
   error: { color: '#a42d26', fontSize: 12, marginTop: 5 },
 });

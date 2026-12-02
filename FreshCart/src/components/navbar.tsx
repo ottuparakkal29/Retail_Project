@@ -80,6 +80,13 @@ export default function Navbar() {
       onPress: () => router.push('/incoming-orders'),
     });
   }
+  if (authenticated && !dashboardRole) {
+    links.push({
+      label: 'Delivery Partner',
+      selected: pathname === '/delivery',
+      onPress: () => router.push('/delivery'),
+    });
+  }
 
   const navigation = (
     <View style={styles.navLinks}>

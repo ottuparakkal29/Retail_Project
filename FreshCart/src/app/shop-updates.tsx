@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import * as DocumentPicker from 'expo-document-picker';
+import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -6,12 +8,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText as Text } from '@/components/app-text';
 import { BusinessNavTabs } from '@/components/business-nav-tabs';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { UpdateCard } from '@/components/update-card';
 import { getErrorMessage } from '@/lib/errors';
 import { fetchBusinessContext } from '@/lib/orders';
 import { type ShopUpdate, type UpdateType, UPDATE_TYPES, updateTypeLabel } from '@/lib/shop-updates';
 import { supabase } from '@/lib/supabase';
 
 const TAGS = ['Onam', 'Vishu', 'Eid', 'Christmas', 'Weekend Sale'];
+const BUCKET = 'shop-updates';
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export default function ShopUpdatesScreen() {
   const [business, setBusiness] = useState<{ id: string; name: string } | null>(null);
@@ -24,6 +29,9 @@ export default function ShopUpdatesScreen() {
   const [type, setType] = useState<UpdateType>('daily_update');
   const [tag, setTag] = useState('');
   const [busy, setBusy] = useState(false);
+  const [asset, setAsset] = useState<DocumentPicker.DocumentPickerAsset | null>(null);
+  const [pastedUrl, setPastedUrl] = useState('');
+  const [now] = useState(() => Date.now());
   const [deleting, setDeleting] = useState<ShopUpdate | null>(null);
   const [reload, setReload] = useState(0);
 
@@ -82,18 +90,53 @@ export default function ShopUpdatesScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload]));
 
+  async function chooseImage() {
+    setError('');
+    const result = await DocumentPicker.getDocumentAsync({ type: 'image/*', copyToCacheDirectory: true, multiple: false });
+    if (result.canceled) return;
+    const picked = result.assets[0];
+    if (picked.mimeType && !picked.mimeType.startsWith('image/')) {
+      setError('Please choose an image file.');
+      return;
+    }
+    if (picked.size && picked.size > MAX_IMAGE_BYTES) {
+      setError('Image must be 5 MB or smaller.');
+      return;
+    }
+    setAsset(picked);
+    setPastedUrl('');
+  }
+
+  async function uploadBanner(businessId: string, file: DocumentPicker.DocumentPickerAsset) {
+    const response = await fetch(file.uri);
+    if (!response.ok) throw new Error('Could not read the selected image.');
+    const blob = await response.blob();
+    const path = `${businessId}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, blob, {
+      contentType: file.mimeType ?? 'image/jpeg', upsert: false,
+    });
+    if (uploadError) throw uploadError;
+    return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  }
+
   async function createPost() {
     if (!business || busy) return;
     if (!title.trim()) {
       setError('Please enter a title.');
       return;
     }
+    const url = pastedUrl.trim();
+    if (!asset && url && !/^https?:\/\/\S+$/i.test(url)) {
+      setError('Image link must start with http:// or https://');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
+      const imageUrl = asset ? await uploadBanner(business.id, asset) : url || null;
       const { data, error: saveError } = await supabase.from('shop_updates').insert({
         business_id: business.id, title: title.trim(), description: description.trim() || null,
-        update_type: type, festival_tag: tag || null, is_active: true,
+        update_type: type, festival_tag: tag || null, image_url: imageUrl, is_active: true,
       }).select('id, business_id, title, description, update_type, festival_tag, image_url, valid_until, is_active, created_at').single();
       if (saveError) throw saveError;
       setPosts((previous) => [data as ShopUpdate, ...previous]);
@@ -101,6 +144,8 @@ export default function ShopUpdatesScreen() {
       setDescription('');
       setTag('');
       setType('daily_update');
+      setAsset(null);
+      setPastedUrl('');
     } catch (err) {
       setError(getErrorMessage(err, 'Unable to post your update.'));
     } finally {
@@ -172,6 +217,27 @@ export default function ShopUpdatesScreen() {
               <Text style={styles.label}>Description (optional)</Text>
               <TextInput accessibilityLabel="Update description" value={description} onChangeText={setDescription}
                 placeholder="Tell customers more…" placeholderTextColor="#8b958d" multiline style={[styles.input, styles.descriptionInput]} />
+              <Text style={styles.label}>Banner image (optional)</Text>
+              <View style={styles.row}>
+                <Pressable accessibilityRole="button" disabled={busy} onPress={() => void chooseImage()} style={styles.chip}>
+                  <Text style={styles.chipText}>{asset ? 'Change image' : 'Upload image'}</Text>
+                </Pressable>
+                {asset ? (
+                  <Pressable accessibilityRole="button" onPress={() => setAsset(null)} style={styles.chip}>
+                    <Text style={styles.error}>Remove {asset.name}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              {!asset ? (
+                <TextInput accessibilityLabel="Image link" value={pastedUrl} onChangeText={setPastedUrl} autoCapitalize="none"
+                  placeholder="…or paste an image link (https://)" placeholderTextColor="#8b958d" style={styles.input} />
+              ) : null}
+              <Text style={styles.subtitle}>No image? A colourful {updateTypeLabel(type).toLowerCase()} banner is used.</Text>
+              <Text style={styles.label}>Live preview</Text>
+              <UpdateCard now={now} shopName={business.name} location="Your shop location"
+                update={{ title: title.trim() || 'Your headline appears here', description: description.trim() || null,
+                  update_type: type, festival_tag: tag || null, image_url: asset?.uri ?? (/^https?:\/\/\S+$/i.test(pastedUrl.trim()) ? pastedUrl.trim() : null),
+                  created_at: new Date(now).toISOString() }} />
               <Pressable accessibilityRole="button" disabled={busy} onPress={() => void createPost()} style={[styles.primary, busy && styles.disabled]}>
                 <Text style={styles.primaryText}>{busy ? 'Saving…' : 'Post update'}</Text>
               </Pressable>
@@ -179,6 +245,7 @@ export default function ShopUpdatesScreen() {
             <Text style={styles.section}>Your posts</Text>
             {posts.length === 0 ? <Text style={styles.subtitle}>You haven&apos;t posted an update yet.</Text> : posts.map((post) => (
               <View key={post.id} style={styles.card}>
+                {post.image_url ? <Image source={{ uri: post.image_url }} contentFit="cover" style={styles.thumb} /> : null}
                 <Text style={styles.meta}>{updateTypeLabel(post.update_type)}{post.festival_tag ? ` · ${post.festival_tag}` : ''} · {post.is_active ? 'Active' : 'Inactive'}</Text>
                 <Text style={styles.postTitle}>{post.title}</Text>
                 {post.description ? <Text style={styles.subtitle}>{post.description}</Text> : null}
@@ -222,6 +289,7 @@ const styles = StyleSheet.create({
   primary: { alignSelf: 'flex-start', borderRadius: 22, backgroundColor: '#138a39', paddingHorizontal: 20, paddingVertical: 11, marginTop: 5 },
   primaryText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
   disabled: { opacity: 0.6 },
+  thumb: { width: '100%', height: 120, borderRadius: 10 },
   meta: { color: '#138a39', fontSize: 11, fontWeight: '700' },
   postTitle: { color: '#17331e', fontSize: 15, fontWeight: '700' },
   error: { color: '#a42d26', fontSize: 12 },

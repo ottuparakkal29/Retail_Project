@@ -39,16 +39,42 @@ export function joinShopUpdates(updates: ShopUpdate[], shops: UpdateShop[]): Fee
 
 export function filterShopUpdates(
   items: FeedItem[],
-  filters: { district: string; taluk: string; village: string; followed: Set<string> | null; now: number },
+  filters: { district: string; taluk: string; village: string; followed: Set<string> | null; now: number; types?: UpdateType[] | null },
 ) {
   return items.filter(({ update, shop }) =>
     update.is_active &&
+    (!filters.types || filters.types.includes(update.update_type)) &&
     (!filters.district || shop.district?.trim() === filters.district) &&
     (!filters.taluk || shop.taluk?.trim() === filters.taluk) &&
     (!filters.village || shop.village?.trim() === filters.village) &&
     (!update.valid_until || new Date(update.valid_until).getTime() >= filters.now) &&
     (!filters.followed || filters.followed.has(shop.id)),
   );
+}
+
+export const TYPE_FILTERS: { label: string; types: UpdateType[] | null }[] = [
+  { label: 'All', types: null },
+  { label: 'Offers', types: ['offer'] },
+  { label: 'New Arrivals', types: ['new_arrival'] },
+  { label: 'Festival Specials', types: ['festival_special'] },
+];
+
+export const UPDATE_STYLES: Record<UpdateType, { badge: string; colors: [string, string]; icon: string; text: string }> = {
+  daily_update: { badge: '#3b5b8c', colors: ['#7aa7e0', '#3b5b8c'], icon: '📰', text: 'DAILY UPDATE' },
+  offer: { badge: '#d62f2f', colors: ['#ff8a5c', '#d62f2f'], icon: '🏷️', text: 'OFFER' },
+  new_arrival: { badge: '#138a39', colors: ['#7fd68f', '#138a39'], icon: '🛒', text: 'NEW ARRIVAL' },
+  festival_special: { badge: '#e08a00', colors: ['#ffd36b', '#e08a00'], icon: '🎉', text: 'FESTIVAL SPECIAL' },
+};
+
+export function relativeTime(createdAt: string, now: number) {
+  const diff = Math.max(0, now - new Date(createdAt).getTime());
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours < 6 ? `${hours}h ago` : 'Today';
+  const days = Math.floor(hours / 24);
+  return days === 1 ? 'Yesterday' : `${days}d ago`;
 }
 
 export function updateTypeLabel(type: UpdateType) {

@@ -5,7 +5,7 @@ import { AppText as Text } from '@/components/app-text';
 import { Palette } from '@/constants/palette';
 
 // Switches between the Business Studio pages on narrow screens, where the sidebar is hidden.
-export function BusinessNavTabs({ active }: { active: 'products' | 'orders' | 'updates' }) {
+export function BusinessNavTabs({ active }: { active: 'products' | 'orders' | 'updates' | 'delivery-team' }) {
   return (
     <View accessibilityRole="tablist" style={styles.tabs}>
       <Pressable
@@ -14,6 +14,13 @@ export function BusinessNavTabs({ active }: { active: 'products' | 'orders' | 'u
         onPress={() => active !== 'products' && router.replace('/products')}
         style={[styles.tab, active === 'products' && styles.tabActive]}>
         <Text style={[styles.tabText, active === 'products' && styles.tabTextActive]}>Products</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="tab"
+        accessibilityState={{ selected: active === 'delivery-team' }}
+        onPress={() => active !== 'delivery-team' && router.replace('/delivery-team')}
+        style={[styles.tab, active === 'delivery-team' && styles.tabActive]}>
+        <Text style={[styles.tabText, active === 'delivery-team' && styles.tabTextActive]}>Delivery team</Text>
       </Pressable>
       <Pressable
         accessibilityRole="tab"

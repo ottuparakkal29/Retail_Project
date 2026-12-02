@@ -43,7 +43,11 @@ export type Order = {
   totalAmount: number;
   deliveryAddress: string;
   customerPhone: string;
+  customerName: string;
   customerNotes: string;
+  deliveryStaffId: string | null;
+  deliveryOtp: string | null;
+  otpVerifiedAt: string | null;
   rejectionReason: string;
   createdAt: string;
   items: OrderItem[];
@@ -251,18 +255,23 @@ type OrderRow = {
   total_amount: number | string;
   delivery_address: string | null;
   customer_phone: string | null;
+  delivery_staff_id: string | null;
+  delivery_otp: string | null;
+  otp_verified_at: string | null;
   customer_notes: string | null;
   rejection_reason: string | null;
   created_at: string;
   business_profiles?: { id: string; business_name: string } | { id: string; business_name: string }[] | null;
+  profiles?: { full_name: string | null } | { full_name: string | null }[] | null;
   order_items?: OrderItemRow[] | null;
 };
 
 const ORDER_COLUMNS =
-  'id, order_number, customer_id, business_id, status, fulfillment_type, payment_method, payment_status, subtotal, delivery_charge, total_amount, delivery_address, customer_phone, customer_notes, rejection_reason, created_at';
+  'id, order_number, customer_id, business_id, status, fulfillment_type, payment_method, payment_status, subtotal, delivery_charge, total_amount, delivery_address, customer_phone, customer_notes, rejection_reason, delivery_staff_id, delivery_otp, otp_verified_at, created_at';
 const ITEM_COLUMNS = 'id, product_id, product_name, unit_price, quantity, total_price';
 const CUSTOMER_ORDER_SELECT = `${ORDER_COLUMNS}, business_profiles ( id, business_name ), order_items ( ${ITEM_COLUMNS} )`;
-const BUSINESS_ORDER_SELECT = `${ORDER_COLUMNS}, order_items ( ${ITEM_COLUMNS} )`;
+const BUSINESS_ORDER_SELECT = `${ORDER_COLUMNS}, profiles!orders_customer_id_fkey ( full_name ), order_items ( ${ITEM_COLUMNS} )`;
+const DELIVERY_ORDER_SELECT = `${ORDER_COLUMNS}, business_profiles ( id, business_name ), profiles!orders_customer_id_fkey ( full_name ), order_items ( ${ITEM_COLUMNS} )`;
 
 function toOrder(row: OrderRow): Order {
   const shop = firstOf(row.business_profiles);
@@ -281,7 +290,11 @@ function toOrder(row: OrderRow): Order {
     totalAmount: toNumber(row.total_amount),
     deliveryAddress: row.delivery_address?.trim() ?? '',
     customerPhone: row.customer_phone?.trim() ?? '',
+    customerName: firstOf(row.profiles)?.full_name?.trim() ?? '',
     customerNotes: row.customer_notes?.trim() ?? '',
+    deliveryStaffId: row.delivery_staff_id,
+    deliveryOtp: row.delivery_otp,
+    otpVerifiedAt: row.otp_verified_at,
     rejectionReason: row.rejection_reason?.trim() ?? '',
     createdAt: row.created_at,
     items: (row.order_items ?? [])
@@ -378,6 +391,99 @@ export async function fetchBusinessOrders(businessId: string, limit = 200): Prom
     .limit(limit);
   if (error) throw error;
   return ((data ?? []) as unknown as OrderRow[]).map(toOrder);
+}
+
+export type DeliveryStaff = {
+  id: string;
+  businessId: string;
+  userId: string | null;
+  fullName: string;
+  phone: string;
+  isActive: boolean;
+  createdAt: string;
+};
+
+type DeliveryStaffRow = {
+  id: string;
+  business_id: string;
+  user_id: string | null;
+  full_name: string;
+  phone: string;
+  is_active: boolean;
+  created_at: string;
+};
+
+function toDeliveryStaff(row: DeliveryStaffRow): DeliveryStaff {
+  return {
+    id: row.id,
+    businessId: row.business_id,
+    userId: row.user_id,
+    fullName: row.full_name,
+    phone: row.phone,
+    isActive: row.is_active,
+    createdAt: row.created_at,
+  };
+}
+
+export async function fetchDeliveryStaff(businessId: string) {
+  const { data, error } = await supabase
+    .from('delivery_staff')
+    .select('id, business_id, user_id, full_name, phone, is_active, created_at')
+    .eq('business_id', businessId)
+    .order('full_name');
+  if (error) throw error;
+  return ((data ?? []) as DeliveryStaffRow[]).map(toDeliveryStaff);
+}
+
+export async function fetchAssignedDeliveryOrders(userId: string, limit = 200) {
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('phone')
+    .eq('auth_user_id', userId)
+    .maybeSingle();
+  if (profileError) throw profileError;
+  const { data: staff, error: staffError } = await supabase
+    .from('delivery_staff')
+    .select('id')
+    .eq('is_active', true)
+    .or(`user_id.eq.${userId},phone.eq.${profile?.phone ?? ''}`)
+    .limit(1)
+    .maybeSingle();
+  if (staffError) throw staffError;
+  if (!staff) return { staff: null, orders: [] as Order[] };
+  if (!staff.id) return { staff: null, orders: [] as Order[] };
+  await supabase.from('delivery_staff').update({ user_id: userId }).eq('id', staff.id).is('user_id', null);
+
+  const { data, error } = await supabase
+    .from('orders')
+    .select(DELIVERY_ORDER_SELECT)
+    .eq('delivery_staff_id', staff.id)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return { staff: staff as { id: string }, orders: ((data ?? []) as unknown as OrderRow[]).map(toOrder) };
+}
+
+export async function assignDeliveryStaff(order: Pick<Order, 'id' | 'businessId'>, deliveryStaffId: string | null) {
+  const { error } = await supabase
+    .from('orders')
+    .update({ delivery_staff_id: deliveryStaffId })
+    .eq('id', order.id)
+    .eq('business_id', order.businessId);
+  if (error) throw error;
+}
+
+export async function verifyDeliveryOtp(orderId: string, otp: string) {
+  const { data, error } = await supabase.rpc('verify_delivery_otp', {
+    p_order_id: orderId,
+    p_otp: otp,
+  });
+  if (error) throw error;
+  const result = Array.isArray(data) ? data[0] : data;
+  return {
+    success: Boolean(result?.success),
+    message: typeof result?.message === 'string' ? result.message : 'Unable to verify the delivery code.',
+  };
 }
 
 // Resolves 'not-pending' when the shop already acted on the order, so the customer cannot cancel it any more.
