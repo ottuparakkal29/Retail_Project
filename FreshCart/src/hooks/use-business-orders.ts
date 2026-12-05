@@ -5,6 +5,7 @@ import {
   applyBusinessAction,
   fetchBusinessContext,
   fetchDeliveryStaff,
+  assignAndDispatchOrder,
   assignDeliveryStaff,
   verifyDeliveryOtp,
   fetchBusinessOrders,
@@ -188,9 +189,16 @@ export function useBusinessOrders() {
     setAssigningId(order.id);
     setFeedback(null);
     try {
-      await assignDeliveryStaff(order, staffId);
-      setOrders((current) => current.map((item) => item.id === order.id ? { ...item, deliveryStaffId: staffId } : item));
-      setFeedback({ tone: 'success', text: staffId ? 'Delivery partner assigned.' : 'Delivery partner unassigned.' });
+      const dispatch = Boolean(staffId) && (order.status === 'accepted' || order.status === 'preparing');
+      if (dispatch && staffId) {
+        await assignAndDispatchOrder(order, staffId);
+        setOrders((current) => current.map((item) => item.id === order.id ? { ...item, deliveryStaffId: staffId, status: 'out_for_delivery' } : item));
+        setFeedback({ tone: 'success', text: `Order ${order.orderNumber} is out for delivery.` });
+      } else {
+        await assignDeliveryStaff(order, staffId);
+        setOrders((current) => current.map((item) => item.id === order.id ? { ...item, deliveryStaffId: staffId } : item));
+        setFeedback({ tone: 'success', text: staffId ? 'Delivery partner assigned.' : 'Delivery partner unassigned.' });
+      }
     } catch (assignError) {
       setFeedback({ tone: 'error', text: getOrderErrorMessage(assignError, 'Unable to assign this delivery partner.') });
     } finally {

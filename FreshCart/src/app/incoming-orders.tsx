@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'reac
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
-import { BusinessNavTabs } from '@/components/business-nav-tabs';
+import { BusinessMobileMenu, BusinessSidebar } from '@/components/business-sidebar';
 import { BusinessOrderCard } from '@/components/business-order-card';
 import { RejectOrderDialog } from '@/components/reject-order-dialog';
 import { SkeletonBlock, SkeletonGroup } from '@/components/skeleton';
@@ -124,7 +124,7 @@ export default function IncomingOrdersScreen() {
   } else if (status === 'error') {
     content = (
       <View style={styles.stateCard}>
-        <Text style={styles.stateTitle}>Couldn’t load your orders</Text>
+        <Text style={styles.stateTitle}>Couldnâ€™t load your orders</Text>
         <Text style={styles.stateMessage}>{error || 'Please try again.'}</Text>
         <Pressable onPress={() => void refresh()} style={styles.stateButton}>
           <Text style={styles.stateButtonText}>Try again</Text>
@@ -134,7 +134,7 @@ export default function IncomingOrdersScreen() {
   } else if (visibleOrders.length === 0) {
     content = (
       <View style={styles.stateCard}>
-        <View style={styles.stateIcon}><Text style={styles.stateIconText}>🧾</Text></View>
+        <View style={styles.stateIcon}><Text style={styles.stateIconText}>ðŸ§¾</Text></View>
         <Text style={styles.stateTitle}>{activeTab.emptyTitle}</Text>
         <Text style={styles.stateMessage}>{activeTab.emptyMessage}</Text>
       </View>
@@ -162,31 +162,7 @@ export default function IncomingOrdersScreen() {
   return (
     <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safeArea}>
       <View style={styles.appFrame}>
-        {isWide ? (
-          <View style={styles.sidebar}>
-            <View>
-              <View style={styles.sidebarBrand}>
-                <View style={styles.leafMark}>
-                  <Text style={styles.leafMarkText}>F</Text>
-                </View>
-                <View>
-                  <Text style={styles.sidebarBrandName}>FreshCart</Text>
-                  <Text style={styles.sidebarBrandCaption}>BUSINESS PANEL</Text>
-                </View>
-              </View>
-              <View style={styles.sidebarMenu}>
-                <SidebarItem icon="✦" label="Today's Update" onPress={() => router.replace('/shop-updates')} />
-                <SidebarItem icon="▣" label="Products" onPress={() => router.replace('/products')} />
-                <SidebarItem icon="🚚" label="Delivery team" onPress={() => router.replace('/delivery-team')} />
-                <SidebarItem active icon="🧾" label="Incoming orders" onPress={() => undefined} />
-              </View>
-            </View>
-            <Pressable onPress={() => router.replace('/')} style={styles.logoutButton}>
-              <Text style={styles.logoutIcon}>↪</Text>
-              <Text style={styles.logoutLabel}>Back to storefront</Text>
-            </Pressable>
-          </View>
-        ) : null}
+        {isWide ? <BusinessSidebar active="orders" /> : null}
 
         <ScrollView
           style={styles.mainScroll}
@@ -205,11 +181,11 @@ export default function IncomingOrdersScreen() {
               <Text style={styles.pageLabel}>Order management</Text>
             )}
             <Pressable onPress={() => router.replace('/')} style={styles.storeLink}>
-              <Text style={styles.storeLinkText}>← Storefront</Text>
+              <Text style={styles.storeLinkText}>â† Storefront</Text>
             </Pressable>
           </View>
 
-          {!isWide ? <BusinessNavTabs active="orders" /> : null}
+          {!isWide ? <View style={{ alignItems: 'flex-start' }}><BusinessMobileMenu active="orders" /></View> : null}
 
           <View style={styles.headingRow}>
             <View style={styles.headingCopy}>
@@ -232,7 +208,7 @@ export default function IncomingOrdersScreen() {
                 {refreshing ? (
                   <ActivityIndicator color={GREEN} size="small" />
                 ) : (
-                  <Text style={styles.refreshText}>↻ Refresh</Text>
+                  <Text style={styles.refreshText}>â†» Refresh</Text>
                 )}
               </Pressable>
               {updatedAt ? (
@@ -252,13 +228,13 @@ export default function IncomingOrdersScreen() {
               <Text style={[styles.noticeText, feedback.tone === 'error' && styles.noticeErrorText]}>
                 {feedback.text}
               </Text>
-              <Text style={[styles.noticeDismiss, feedback.tone === 'error' && styles.noticeErrorText]}>×</Text>
+              <Text style={[styles.noticeDismiss, feedback.tone === 'error' && styles.noticeErrorText]}>Ã—</Text>
             </Pressable>
           ) : null}
           {status === 'ready' && error ? (
             <View style={[styles.notice, styles.noticeError]}>
               <Text style={[styles.noticeText, styles.noticeErrorText]}>
-                Couldn’t refresh your orders: {error}
+                Couldnâ€™t refresh your orders: {error}
               </Text>
             </View>
           ) : null}
@@ -287,7 +263,7 @@ export default function IncomingOrdersScreen() {
                         selected && styles.tabCountTextSelected,
                         highlight && !selected && styles.tabCountTextHighlight,
                       ]}>
-                      {status === 'ready' ? counts[item.key] : '–'}
+                      {status === 'ready' ? counts[item.key] : 'â€“'}
                     </Text>
                   </View>
                 </Pressable>
@@ -325,61 +301,12 @@ function OrdersSkeleton() {
   );
 }
 
-function SidebarItem({
-  active = false,
-  icon,
-  label,
-  onPress,
-}: {
-  active?: boolean;
-  icon: string;
-  label: string;
-  onPress: () => void;
-}) {
-  const [interacting, setInteracting] = useState(false);
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      onHoverIn={() => setInteracting(true)}
-      onHoverOut={() => setInteracting(false)}
-      onFocus={() => setInteracting(true)}
-      onBlur={() => setInteracting(false)}
-      style={({ pressed }) => [
-        styles.sidebarItem,
-        (active || interacting) && styles.sidebarItemActive,
-        pressed && styles.pressed,
-      ]}>
-      <Text style={[styles.sidebarItemIcon, (active || interacting) && styles.sidebarItemIconActive]}>{icon}</Text>
-      <Text style={[styles.sidebarItemText, (active || interacting) && styles.sidebarItemTextActive]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#f5f8f3' },
   appFrame: { flex: 1, flexDirection: 'row' },
   mainScroll: { flex: 1 },
   page: { flexGrow: 1, padding: 18, paddingBottom: 110, gap: 18 },
   pageWide: { width: '100%', paddingHorizontal: 28, paddingTop: 18, paddingBottom: 48, maxWidth: 1100, alignSelf: 'center' },
-  sidebar: { width: 218, paddingHorizontal: 15, paddingVertical: 18, backgroundColor: '#fff', borderRightWidth: 1, borderRightColor: '#e7ede7', justifyContent: 'space-between' },
-  sidebarBrand: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 9, paddingBottom: 25, borderBottomWidth: 1, borderBottomColor: '#edf0ed' },
-  leafMark: { width: 38, height: 38, borderRadius: 13, backgroundColor: '#dcf1d6', alignItems: 'center', justifyContent: 'center' },
-  leafMarkText: { color: '#1b7539', fontSize: 22, fontWeight: '900' },
-  sidebarBrandName: { color: '#176a35', fontSize: 17, fontWeight: '900', letterSpacing: -0.5 },
-  sidebarBrandCaption: { color: '#7d8b7e', fontSize: 8, fontWeight: '700', letterSpacing: 1.1, marginTop: 2 },
-  sidebarMenu: { paddingTop: 17 },
-  sidebarItem: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 11, marginBottom: 4, borderRadius: 10 },
-  sidebarItemActive: { backgroundColor: '#e9f8e5' },
-  sidebarItemIcon: { width: 20, color: '#526456', fontSize: 18, fontWeight: '700', textAlign: 'center' },
-  sidebarItemIconActive: { color: '#21823d' },
-  sidebarItemText: { color: '#425146', fontSize: 11, fontWeight: '600' },
-  sidebarItemTextActive: { color: '#216a35', fontWeight: '800' },
-  logoutButton: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10 },
-  logoutIcon: { color: '#546357', fontSize: 17 },
-  logoutLabel: { color: '#536156', fontSize: 10, fontWeight: '600' },
   pageLabel: { color: DARK, fontSize: 14, fontWeight: '700' },
   topbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 16, borderBottomWidth: 1, borderColor: '#e7ede5' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },

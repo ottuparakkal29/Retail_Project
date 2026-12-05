@@ -76,7 +76,8 @@ export default function HomeScreen() {
   const [signupMessage, setSignupMessage] = useState('');
   const [signupMessageType, setSignupMessageType] = useState<'error' | 'success'>('error');
   const [signupSubmitting, setSignupSubmitting] = useState(false);
-  const [signupMode, setSignupMode] = useState<'customer' | 'business'>('customer');
+  const [signupMode, setSignupMode] = useState<'customer' | 'business' | 'delivery'>('customer');
+  const [loginAsDelivery, setLoginAsDelivery] = useState(false);
   const [businessType, setBusinessType] = useState<(typeof businessTypes)[number] | null>(null);
   const [businessName, setBusinessName] = useState('');
   const [businessContact, setBusinessContact] = useState('');
@@ -192,6 +193,8 @@ export default function HomeScreen() {
       setLoginPassword('');
       if (profile?.role === 'admin') {
         router.push({ pathname: '/admin', params: { welcome: 'true' } });
+      } else if (loginAsDelivery) {
+        router.replace('/delivery');
       } else {
         setCelebration({
           title: 'Welcome back!',
@@ -259,7 +262,7 @@ export default function HomeScreen() {
           : 'Your account is created. Confirm your email to get started.',
       });
       setSignupVisible(false);
-      router.replace('/');
+      router.replace(signupMode === 'delivery' && data.session ? '/delivery' : '/');
       setSignupMessage('');
       setSignupPassword('');
     } catch (error) {
@@ -682,7 +685,7 @@ export default function HomeScreen() {
               <Text style={styles.signupTitle}>Join the FreshCart family</Text>
               <Text style={styles.signupSubtitle}>Choose the account you want to create.</Text>
               <View style={styles.registrationModes}>
-                {(['customer', 'business'] as const).map((mode) => (
+                {(['customer', 'business', 'delivery'] as const).map((mode) => (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ selected: signupMode === mode }}
@@ -701,13 +704,18 @@ export default function HomeScreen() {
                         styles.registrationModeText,
                         signupMode === mode && styles.registrationModeTextSelected,
                       ]}>
-                      {mode === 'customer' ? 'Customer' : 'Business'}
+                      {mode === 'customer' ? 'Customer' : mode === 'business' ? 'Business' : 'Delivery Partner'}
                     </Text>
                   </Pressable>
                 ))}
               </View>
+              {signupMode === 'delivery' ? (
+                <Text style={styles.signupSubtitle}>
+                  Use the same email and phone number your shop owner added under Delivery Team. Your account links automatically.
+                </Text>
+              ) : null}
 
-              {signupMode === 'customer' ? (
+              {signupMode !== 'business' ? (
                 <>
                   <View style={styles.signupField}>
                     <Text style={styles.signupLabel}>Your name</Text>
@@ -791,7 +799,7 @@ export default function HomeScreen() {
                       signupSubmitting && styles.authButtonDisabled,
                     ]}>
                     <Text style={styles.createAccountText}>
-                      {signupSubmitting ? 'Creating account...' : 'Create customer account'}
+                      {signupSubmitting ? 'Creating account...' : signupMode === 'delivery' ? 'Create delivery partner account' : 'Create customer account'}
                     </Text>
                     {!signupSubmitting ? (
                       <Text style={styles.createAccountArrow}>→</Text>
@@ -1037,6 +1045,20 @@ export default function HomeScreen() {
             </View>
             <Text style={styles.signupTitle}>Welcome back</Text>
             <Text style={styles.signupSubtitle}>Sign in to your FreshCart account.</Text>
+            <View style={styles.registrationModes}>
+              {([false, true] as const).map((delivery) => (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: loginAsDelivery === delivery }}
+                  key={String(delivery)}
+                  onPress={() => setLoginAsDelivery(delivery)}
+                  style={[styles.registrationMode, loginAsDelivery === delivery && styles.registrationModeSelected]}>
+                  <Text style={[styles.registrationModeText, loginAsDelivery === delivery && styles.registrationModeTextSelected]}>
+                    {delivery ? 'Login as Delivery Partner' : 'Customer / Business'}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
             <View style={styles.signupField}>
               <Text style={styles.signupLabel}>Email address</Text>
               <TextInput

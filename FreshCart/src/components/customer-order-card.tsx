@@ -2,7 +2,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText as Text } from '@/components/app-text';
 import { OrderStatusBadge } from '@/components/order-status-badge';
-import { OrderTrackingStepper } from '@/components/order-tracking-stepper';
+import { FlipkartOrderTracker } from '@/components/flipkart-order-tracker';
 import { OrderChips, OrderItemsList, OrderTotals } from '@/components/order-parts';
 import { Palette } from '@/constants/palette';
 import { formatDateTime } from '@/lib/format';
@@ -39,17 +39,7 @@ export function CustomerOrderCard({
 
       {note ? <Text style={styles.statusNote}>{note}</Text> : null}
 
-      <OrderTrackingStepper status={order.status} fulfillmentType={order.fulfillmentType} />
-
-      {order.status !== 'delivered' && order.status !== 'cancelled' && order.status !== 'rejected' && order.deliveryOtp ? (
-        <View style={styles.otpCard}>
-          <Text style={styles.otpTitle}>Delivery security PIN</Text>
-          <Text selectable style={styles.otpValue}>{order.deliveryOtp.split('').join(' ')}</Text>
-          <Text style={styles.otpNote}>
-            Share this 4-digit code with the delivery person only when receiving your order.
-          </Text>
-        </View>
-      ) : null}
+      <FlipkartOrderTracker status={order.status} fulfillmentType={order.fulfillmentType} deliveryOtp={order.deliveryOtp} />
 
       {order.status === 'rejected' ? (
         <View style={styles.reasonBox}>
@@ -242,15 +232,4 @@ const styles = StyleSheet.create({
   dimmed: {
     opacity: 0.6,
   },
-  otpCard: {
-    gap: 5,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#c5e1c4',
-    borderRadius: 14,
-    backgroundColor: '#f0faee',
-  },
-  otpTitle: { color: Palette.darkGreen, fontSize: 11, fontWeight: '800' },
-  otpValue: { color: Palette.darkGreen, fontSize: 28, fontWeight: '900', letterSpacing: 8 },
-  otpNote: { color: '#4f6354', fontSize: 10, lineHeight: 15 },
 });

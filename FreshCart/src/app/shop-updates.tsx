@@ -6,7 +6,8 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
-import { BusinessNavTabs } from '@/components/business-nav-tabs';
+import { BusinessMobileMenu, BusinessSidebar } from '@/components/business-sidebar';
+import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { UpdateCard } from '@/components/update-card';
 import { getErrorMessage } from '@/lib/errors';
@@ -19,6 +20,7 @@ const BUCKET = 'shop-updates';
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export default function ShopUpdatesScreen() {
+  const isWide = useResponsiveBreakpoint(850);
   const [business, setBusiness] = useState<{ id: string; name: string } | null>(null);
   const [posts, setPosts] = useState<ShopUpdate[]>([]);
   const [followers, setFollowers] = useState(0);
@@ -178,8 +180,10 @@ export default function ShopUpdatesScreen() {
 
   return (
     <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-        <BusinessNavTabs active="updates" />
+      <View style={{ flex: 1, flexDirection: 'row' }}>
+      {isWide ? <BusinessSidebar active="updates" /> : null}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+        {!isWide ? <View style={{ alignItems: 'flex-start' }}><BusinessMobileMenu active="updates" /></View> : null}
         <Text style={styles.eyebrow}>BUSINESS STUDIO</Text>
         <Text style={styles.title}>Today&apos;s Update</Text>
         <Text style={styles.subtitle}>{business ? `${business.name} · ${followers} followers` : 'Share news with your customers.'}</Text>
@@ -263,6 +267,7 @@ export default function ShopUpdatesScreen() {
           </>
         )}
       </ScrollView>
+      </View>
       <ConfirmDialog visible={Boolean(deleting)} title="Delete update?" message="This update will be permanently removed."
         confirmLabel="Delete" destructive loading={busy} onCancel={() => setDeleting(null)}
         onConfirm={() => { if (deleting) void changePost(deleting, true); }} />
