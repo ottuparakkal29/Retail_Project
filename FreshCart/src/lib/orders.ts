@@ -399,6 +399,7 @@ export type DeliveryStaff = {
   userId: string | null;
   fullName: string;
   phone: string;
+  email: string;
   isActive: boolean;
   createdAt: string;
 };
@@ -409,6 +410,7 @@ type DeliveryStaffRow = {
   user_id: string | null;
   full_name: string;
   phone: string;
+  email: string | null;
   is_active: boolean;
   created_at: string;
 };
@@ -420,6 +422,7 @@ function toDeliveryStaff(row: DeliveryStaffRow): DeliveryStaff {
     userId: row.user_id,
     fullName: row.full_name,
     phone: row.phone,
+    email: row.email ?? '',
     isActive: row.is_active,
     createdAt: row.created_at,
   };
@@ -428,40 +431,64 @@ function toDeliveryStaff(row: DeliveryStaffRow): DeliveryStaff {
 export async function fetchDeliveryStaff(businessId: string) {
   const { data, error } = await supabase
     .from('delivery_staff')
-    .select('id, business_id, user_id, full_name, phone, is_active, created_at')
+    .select('id, business_id, user_id, full_name, phone, email, is_active, created_at')
     .eq('business_id', businessId)
     .order('full_name');
   if (error) throw error;
   return ((data ?? []) as DeliveryStaffRow[]).map(toDeliveryStaff);
 }
 
-export async function fetchAssignedDeliveryOrders(userId: string, limit = 200) {
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('phone')
-    .eq('auth_user_id', userId)
-    .maybeSingle();
-  if (profileError) throw profileError;
-  const { data: staff, error: staffError } = await supabase
+export async function claimDeliveryStaffProfile(phone: string) {
+  const { error } = await supabase.rpc('claim_delivery_staff_profile', { p_phone: phone.trim() });
+  if (error) throw error;
+}
+
+export type DeliveryPartner = { ids: string[]; name: string; shopNames: string[] };
+
+async function fetchLinkedStaff(userId: string) {
+  const { data, error } = await supabase
     .from('delivery_staff')
-    .select('id')
-    .eq('is_active', true)
-    .or(`user_id.eq.${userId},phone.eq.${profile?.phone ?? ''}`)
-    .limit(1)
-    .maybeSingle();
-  if (staffError) throw staffError;
-  if (!staff) return { staff: null, orders: [] as Order[] };
-  if (!staff.id) return { staff: null, orders: [] as Order[] };
-  await supabase.from('delivery_staff').update({ user_id: userId }).eq('id', staff.id).is('user_id', null);
+    .select('id, business_id, full_name, is_active, business_profiles(business_name)')
+    .eq('user_id', userId)
+    .eq('is_active', true);
+  if (error) throw error;
+  return (data ?? []) as unknown as {
+    id: string;
+    full_name: string;
+    business_profiles: { business_name: string } | { business_name: string }[] | null;
+  }[];
+}
+
+export async function fetchAssignedDeliveryOrders(userId: string, limit = 200) {
+  let rows = await fetchLinkedStaff(userId);
+  if (rows.length === 0) {
+    const { data: userData } = await supabase.auth.getUser();
+    const { data: profile } = await supabase.from('profiles').select('phone').eq('auth_user_id', userId).maybeSingle();
+    const phone = profile?.phone || (userData.user?.user_metadata?.phone as string | undefined) || userData.user?.phone;
+    if (phone) {
+      try {
+        await claimDeliveryStaffProfile(phone);
+      } catch {
+        // Not registered by any shop yet; fall through to the unlinked state.
+      }
+      rows = await fetchLinkedStaff(userId);
+    }
+  }
+  if (rows.length === 0) return { staff: null, orders: [] as Order[] };
+  const partner: DeliveryPartner = {
+    ids: rows.map((row) => row.id),
+    name: rows[0].full_name,
+    shopNames: [...new Set(rows.map((row) => firstOf(row.business_profiles)?.business_name).filter((n): n is string => Boolean(n)))],
+  };
 
   const { data, error } = await supabase
     .from('orders')
     .select(DELIVERY_ORDER_SELECT)
-    .eq('delivery_staff_id', staff.id)
+    .in('delivery_staff_id', partner.ids)
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw error;
-  return { staff: staff as { id: string }, orders: ((data ?? []) as unknown as OrderRow[]).map(toOrder) };
+  return { staff: partner, orders: ((data ?? []) as unknown as OrderRow[]).map(toOrder) };
 }
 
 export async function assignDeliveryStaff(order: Pick<Order, 'id' | 'businessId'>, deliveryStaffId: string | null) {
@@ -471,6 +498,21 @@ export async function assignDeliveryStaff(order: Pick<Order, 'id' | 'businessId'
     .eq('id', order.id)
     .eq('business_id', order.businessId);
   if (error) throw error;
+}
+
+export async function assignAndDispatchOrder(
+  order: Pick<Order, 'id' | 'businessId' | 'status'>,
+  deliveryStaffId: string,
+) {
+  const { data, error } = await supabase
+    .from('orders')
+    .update({ delivery_staff_id: deliveryStaffId, status: 'out_for_delivery' })
+    .eq('id', order.id)
+    .eq('business_id', order.businessId)
+    .in('status', ['accepted', 'preparing'])
+    .select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error('This order was just updated by someone else. Please refresh.');
 }
 
 export async function verifyDeliveryOtp(orderId: string, otp: string) {
@@ -502,9 +544,7 @@ export type BusinessActionKey =
   | 'accept'
   | 'reject'
   | 'start-preparing'
-  | 'ready-for-pickup'
-  | 'out-for-delivery'
-  | 'mark-delivered';
+  | 'ready-for-pickup';
 
 export type BusinessAction = {
   key: BusinessActionKey;
@@ -533,20 +573,10 @@ export function getBusinessActions(order: Pick<Order, 'status' | 'fulfillmentTyp
     case 'accepted':
       return [{ key: 'start-preparing', label: 'Start preparing', from: 'accepted', to: 'preparing' }];
     case 'preparing':
+      // Delivery orders are dispatched by assigning a deliveryman; delivery itself needs the customer's code.
       return order.fulfillmentType === 'pickup'
         ? [{ key: 'ready-for-pickup', label: 'Ready for pickup', from: 'preparing', to: 'ready_for_pickup' }]
-        : [{ key: 'out-for-delivery', label: 'Out for delivery', from: 'preparing', to: 'out_for_delivery' }];
-    case 'ready_for_pickup':
-    case 'out_for_delivery':
-      return [
-        {
-          key: 'mark-delivered',
-          label: 'Mark delivered & paid',
-          from: order.status,
-          to: 'delivered',
-          marksPaid: true,
-        },
-      ];
+        : [];
     default:
       return [];
   }

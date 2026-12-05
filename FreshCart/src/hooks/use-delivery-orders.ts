@@ -3,6 +3,7 @@ import { useFocusEffect } from 'expo-router';
 
 import {
   fetchAssignedDeliveryOrders,
+  type DeliveryPartner,
   getOrderErrorMessage,
   subscribeToOrderChanges,
   verifyDeliveryOtp,
@@ -13,7 +14,8 @@ import { supabase } from '@/lib/supabase';
 
 export function useDeliveryOrders() {
   const [orders, setOrders] = useState<Order[]>([]);
-  const [staffId, setStaffId] = useState<string | null>(null);
+  const [partner, setPartner] = useState<DeliveryPartner | null>(null);
+  const staffKey = partner?.ids.join(',') ?? '';
   const [status, setStatus] = useState<'loading' | 'signed-out' | 'unlinked' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState<OrderFeedback | null>(null);
@@ -27,7 +29,7 @@ export function useDeliveryOrders() {
         return;
       }
       const result = await fetchAssignedDeliveryOrders(data.session.user.id);
-      setStaffId(result.staff?.id ?? null);
+      setPartner(result.staff);
       setOrders(result.orders);
       setStatus(result.staff ? 'ready' : 'unlinked');
       setError('');
@@ -44,9 +46,10 @@ export function useDeliveryOrders() {
   }, [load]));
 
   useFocusEffect(useCallback(() => {
-    if (!staffId) return;
-    return subscribeToOrderChanges(`delivery_staff_id=eq.${staffId}`, () => void load());
-  }, [load, staffId]));
+    if (!staffKey) return;
+    const unsubscribers = staffKey.split(',').map((id) => subscribeToOrderChanges(`delivery_staff_id=eq.${id}`, () => void load()));
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe?.());
+  }, [load, staffKey]));
 
   const verify = useCallback(async (order: Order, otp: string) => {
     setVerifyingId(order.id);
@@ -62,5 +65,5 @@ export function useDeliveryOrders() {
     }
   }, [load]);
 
-  return { orders, status, error, feedback, dismissFeedback: () => setFeedback(null), verify, verifyingId, refresh: load };
+  return { orders, partner, status, error, feedback, dismissFeedback: () => setFeedback(null), verify, verifyingId, refresh: load };
 }

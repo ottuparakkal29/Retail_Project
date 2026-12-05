@@ -21,6 +21,9 @@ type BusinessOrderCardProps = {
 
 export function BusinessOrderCard({ order, busy, deliveryStaff, assigning, verifying, onAction, onAssign, onVerifyOtp }: BusinessOrderCardProps) {
   const [otp, setOtp] = useState('');
+  const [selectedStaffId, setSelectedStaffId] = useState<string | null>(order.deliveryStaffId);
+  const activeStaff = deliveryStaff.filter((staff) => staff.isActive);
+  const canDispatch = order.fulfillmentType === 'delivery' && (order.status === 'accepted' || order.status === 'preparing');
   const actions = getBusinessActions(order);
   // An order row arrives before its items, so keep it read-only until the items are in.
   const waitingForItems = order.items.length === 0;
@@ -99,29 +102,41 @@ export function BusinessOrderCard({ order, busy, deliveryStaff, assigning, verif
         </View>
       ) : null}
 
-      {['accepted', 'preparing', 'out_for_delivery', 'ready_for_pickup'].includes(order.status) ? (
+      {['out_for_delivery', 'ready_for_pickup'].includes(order.status) || canDispatch ? (
         <View style={styles.deliveryBox}>
-          {isDelivery ? (
+          {isDelivery && canDispatch ? (
             <>
-              <Text style={styles.sectionTitle}>Delivery partner</Text>
+              <Text style={styles.sectionTitle}>Assign Deliveryman</Text>
               <View style={styles.staffOptions}>
-                {deliveryStaff.filter((staff) => staff.isActive).map((staff) => (
+                {activeStaff.map((staff) => (
                   <Pressable
                     key={staff.id}
                     disabled={assigning}
-                    onPress={() => onAssign(order, order.deliveryStaffId === staff.id ? null : staff.id)}
-                    style={[styles.staffOption, order.deliveryStaffId === staff.id && styles.staffOptionSelected, assigning && styles.dimmed]}>
-                    <Text style={[styles.staffOptionText, order.deliveryStaffId === staff.id && styles.staffOptionTextSelected]}>
+                    onPress={() => setSelectedStaffId(selectedStaffId === staff.id ? null : staff.id)}
+                    style={[styles.staffOption, selectedStaffId === staff.id && styles.staffOptionSelected, assigning && styles.dimmed]}>
+                    <Text style={[styles.staffOptionText, selectedStaffId === staff.id && styles.staffOptionTextSelected]}>
                       {staff.fullName}
                     </Text>
                   </Pressable>
                 ))}
               </View>
-              {deliveryStaff.filter((staff) => staff.isActive).length === 0 ? (
-                <Text style={styles.detailValue}>Add an active delivery partner in Delivery Team first.</Text>
+              {activeStaff.length === 0 ? (
+                <Text style={styles.detailValue}>Add an active deliveryman in Delivery Team first.</Text>
               ) : null}
+              <Pressable
+                disabled={assigning || !selectedStaffId}
+                onPress={() => selectedStaffId && onAssign(order, selectedStaffId)}
+                style={[styles.verifyButton, (assigning || !selectedStaffId) && styles.dimmed]}>
+                {assigning ? <ActivityIndicator color="#ffffff" size="small" /> : <Text style={styles.verifyButtonText}>Assign & Send Out for Delivery</Text>}
+              </Pressable>
             </>
           ) : null}
+          {isDelivery && !canDispatch ? (
+            <Text style={styles.detailValue}>
+              Deliveryman: {deliveryStaff.find((staff) => staff.id === order.deliveryStaffId)?.fullName ?? 'Not assigned'}
+            </Text>
+          ) : null}
+          {order.status === 'out_for_delivery' || order.status === 'ready_for_pickup' ? (
           <View style={styles.otpRow}>
             <TextInput
               accessibilityLabel={`Delivery PIN for ${order.orderNumber}`}
@@ -139,6 +154,7 @@ export function BusinessOrderCard({ order, busy, deliveryStaff, assigning, verif
               {verifying ? <ActivityIndicator color="#ffffff" size="small" /> : <Text style={styles.verifyButtonText}>Verify & complete</Text>}
             </Pressable>
           </View>
+          ) : null}
         </View>
       ) : null}
 

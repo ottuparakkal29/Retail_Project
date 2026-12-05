@@ -4,16 +4,20 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View }
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
-import { BusinessNavTabs } from '@/components/business-nav-tabs';
+import { BusinessMobileMenu, BusinessSidebar } from '@/components/business-sidebar';
+import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { Palette } from '@/constants/palette';
 import { fetchBusinessContext, fetchDeliveryStaff, type BusinessContext, type DeliveryStaff } from '@/lib/orders';
 import { supabase } from '@/lib/supabase';
 
 export default function DeliveryTeamScreen() {
+  const isWide = useResponsiveBreakpoint(850);
   const [business, setBusiness] = useState<{ id: string; name: string } | null>(null);
   const [staff, setStaff] = useState<DeliveryStaff[]>([]);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -41,22 +45,35 @@ export default function DeliveryTeamScreen() {
   }, []);
 
   async function addStaff() {
-    if (!business || !name.trim() || phone.trim().replace(/\D/g, '').length < 7) {
-      setFeedback('Enter the delivery person’s full name and a valid phone number.');
+    const phoneDigits = phone.replace(/\D/g, '');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!business || !name.trim() || phoneDigits.length !== 10 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setSuccess('');
+      setFeedback('Enter the full name, a 10-digit phone number and a valid login email.');
       return;
     }
     setSaving(true);
     setFeedback('');
+    setSuccess('');
     try {
+      // Best effort: link right away if the deliveryman already has an account; otherwise they link on first sign-in.
+      const { data: byEmail } = await supabase.from('profiles').select('auth_user_id').ilike('email', cleanEmail).limit(1).maybeSingle();
+      const existing = byEmail ?? (await supabase.from('profiles').select('auth_user_id').eq('phone', phoneDigits).limit(1).maybeSingle()).data;
       const { error } = await supabase.from('delivery_staff').insert({
         business_id: business.id,
+        user_id: existing?.auth_user_id ?? null,
         full_name: name.trim(),
-        phone: phone.trim(),
+        phone: phoneDigits,
+        email: cleanEmail,
         is_active: true,
       });
       if (error) throw error;
       setName('');
       setPhone('');
+      setEmail('');
+      setSuccess(existing?.auth_user_id
+        ? 'Deliveryman added and linked! They can now view assigned orders.'
+        : 'Deliveryman added! Ask them to sign up/login using this email to view assigned orders.');
       await load();
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : 'Unable to add this delivery person.');
@@ -87,39 +104,53 @@ export default function DeliveryTeamScreen() {
 
   return (
     <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.page}>
+      <View style={styles.frame}>
+      {isWide ? <BusinessSidebar active="delivery-team" /> : null}
+      <ScrollView style={styles.main} contentContainerStyle={styles.page}>
         <Pressable onPress={() => router.replace('/incoming-orders')}><Text style={styles.back}>← Incoming orders</Text></Pressable>
         <Text style={styles.eyebrow}>BUSINESS STUDIO</Text>
         <Text style={styles.title}>Delivery Team</Text>
         <Text style={styles.subtitle}>{business ? `Manage delivery partners for ${business.name}.` : 'Manage the people who deliver your orders.'}</Text>
-        <BusinessNavTabs active="delivery-team" />
+        {!isWide ? <View style={{ alignItems: 'flex-start' }}><BusinessMobileMenu active="delivery-team" /></View> : null}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Add a delivery person</Text>
-          <TextInput value={name} onChangeText={setName} placeholder="Full name" style={styles.input} />
-          <TextInput value={phone} onChangeText={setPhone} placeholder="Phone number" keyboardType="phone-pad" style={styles.input} />
-          <Text style={styles.hint}>When they sign in with this phone number, the account can be linked to this team member.</Text>
+          <Text style={styles.cardTitle}>+ Add Deliveryman</Text>
+          <Text style={styles.label}>Full Name *</Text>
+          <TextInput value={name} onChangeText={setName} placeholder="Full name" placeholderTextColor="#8b958d" style={styles.input} />
+          <Text style={styles.label}>Phone Number * (10 digits)</Text>
+          <TextInput value={phone} onChangeText={(value) => setPhone(value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit phone number" placeholderTextColor="#8b958d" keyboardType="phone-pad" maxLength={10} style={styles.input} />
+          <Text style={styles.label}>Login Email *</Text>
+          <TextInput value={email} onChangeText={setEmail} placeholder="deliveryman@example.com" placeholderTextColor="#8b958d" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" style={styles.input} />
+          <Text style={styles.hint}>The deliveryman signs up or logs in with this email (Delivery Partner option) and their account links automatically.</Text>
           <Pressable disabled={saving} onPress={() => void addStaff()} style={[styles.button, saving && styles.disabled]}>
-            {saving ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.buttonText}>Add delivery person</Text>}
+            {saving ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.buttonText}>Add Deliveryman</Text>}
           </Pressable>
         </View>
+        {success ? <Text style={styles.success}>{success}</Text> : null}
         {feedback ? <Text style={styles.feedback}>{feedback}</Text> : null}
         {loading ? <ActivityIndicator color={Palette.green} /> : staff.map((person) => (
           <View key={person.id} style={styles.person}>
             <View style={styles.personCopy}>
               <Text style={styles.personName}>{person.fullName}</Text>
-              <Text style={styles.personPhone}>{person.phone}{person.userId ? ' · linked' : ''}</Text>
+              <Text style={styles.personPhone}>{person.phone}{person.email ? ` · ${person.email}` : ''}</Text>
+              <View style={styles.badges}>
+                <Text style={[styles.badge, person.userId ? styles.badgeLinked : styles.badgePending]}>{person.userId ? 'Linked' : 'Pending First Login'}</Text>
+                <Text style={[styles.badge, person.isActive ? styles.badgeLinked : styles.badgeInactive]}>{person.isActive ? 'Active' : 'Inactive'}</Text>
+              </View>
             </View>
-            <Pressable onPress={() => void toggleStaff(person)}><Text style={styles.action}>{person.isActive ? 'Deactivate' : 'Activate'}</Text></Pressable>
-            <Pressable onPress={() => void removeStaff(person)}><Text style={styles.remove}>Remove</Text></Pressable>
+            <Pressable onPress={() => void toggleStaff(person)}><Text style={styles.action}>{person.isActive ? 'Set Inactive' : 'Set Active'}</Text></Pressable>
+            <Pressable onPress={() => void removeStaff(person)}><Text style={styles.remove}>Delete</Text></Pressable>
           </View>
         ))}
       </ScrollView>
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#fbfcfb' },
+  safeArea: { flex: 1, backgroundColor: '#f5f8f3' },
+  frame: { flex: 1, flexDirection: 'row' },
+  main: { flex: 1 },
   page: { width: '100%', maxWidth: 760, alignSelf: 'center', gap: 14, padding: 20, paddingBottom: 110 },
   back: { color: Palette.darkGreen, fontSize: 12, fontWeight: '700' },
   eyebrow: { color: Palette.green, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
@@ -133,6 +164,13 @@ const styles = StyleSheet.create({
   buttonText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
   disabled: { opacity: 0.6 },
   feedback: { color: Palette.danger, fontSize: 12, fontWeight: '700' },
+  success: { padding: 12, borderRadius: 10, backgroundColor: '#eaf7e9', color: Palette.darkGreen, fontSize: 12, fontWeight: '700' },
+  label: { color: Palette.text, fontSize: 11, fontWeight: '800' },
+  badges: { flexDirection: 'row', gap: 6, marginTop: 4 },
+  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, overflow: 'hidden', fontSize: 9, fontWeight: '800' },
+  badgeLinked: { backgroundColor: '#eaf7e9', color: Palette.darkGreen },
+  badgePending: { backgroundColor: '#fff4e0', color: '#b26a00' },
+  badgeInactive: { backgroundColor: '#f0f0f0', color: Palette.muted },
   person: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderWidth: 1, borderColor: Palette.border, borderRadius: 14, backgroundColor: Palette.surface },
   personCopy: { flex: 1, gap: 2 },
   personName: { color: Palette.text, fontSize: 13, fontWeight: '800' },
