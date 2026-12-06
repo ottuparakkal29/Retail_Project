@@ -44,6 +44,11 @@ export default function Navbar() {
     if (pathname !== '/') router.push('/');
   }
 
+  function runSearch() {
+    if (!query.trim()) showHome();
+    else if (pathname !== '/search') router.push('/search');
+  }
+
   function requestAuth(mode: 'login' | 'signup') {
     setAuthRequest(mode);
     if (pathname !== '/') router.push('/');
@@ -106,16 +111,16 @@ export default function Navbar() {
   const search = (
     <View style={[styles.searchBar, isWide && styles.searchBarWide]}>
       <TextInput
-        accessibilityLabel="Search shops"
-        placeholder="Search shops..."
+        accessibilityLabel="Search shops or products"
+        placeholder="Search shops or products..."
         placeholderTextColor="#8b958d"
         value={query}
         onChangeText={setQuery}
-        onSubmitEditing={() => showHome()}
+        onSubmitEditing={runSearch}
         returnKeyType="search"
         style={styles.searchInput}
       />
-      <Pressable accessibilityRole="button" accessibilityLabel="Search shops" onPress={() => showHome()} style={styles.searchButton}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Search shops or products" onPress={runSearch} style={styles.searchButton}>
         <Text style={styles.searchIcon}>⌕</Text>
       </Pressable>
     </View>

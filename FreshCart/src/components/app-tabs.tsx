@@ -83,6 +83,7 @@ export default function AppTabs() {
           <TabTrigger name="delivery-team" href="/delivery-team" style={styles.hiddenTrigger} />
           <TabTrigger name="delivery" href="/delivery" style={styles.hiddenTrigger} />
           <TabTrigger name="offers" href="/offers" style={styles.hiddenTrigger} />
+          <TabTrigger name="search" href="/search" style={styles.hiddenTrigger} />
           <TabTrigger name="shop-updates" href="/shop-updates" style={styles.hiddenTrigger} />
         </CustomTabList>
       </TabList>

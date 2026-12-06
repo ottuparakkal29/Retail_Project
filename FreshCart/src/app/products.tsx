@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
 import { BusinessMobileMenu, BusinessSidebar } from '@/components/business-sidebar';
+import { CustomerRequestsPanel } from '@/components/customer-requests-panel';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { supabase } from '@/lib/supabase';
 
@@ -40,6 +41,9 @@ type Product = {
 type Business = {
   id: string;
   name: string;
+  district: string | null;
+  taluk: string | null;
+  village: string | null;
 };
 
 const GREEN = '#138a39';
@@ -123,7 +127,7 @@ export default function ProductsScreen() {
 
       const { data: businessProfile, error: businessError } = await supabase
         .from('business_profiles')
-        .select('id, business_name')
+        .select('id, business_name, district, taluk, village')
         .eq('user_id', profile.id)
         .maybeSingle();
       if (businessError) throw businessError;
@@ -154,6 +158,9 @@ export default function ProductsScreen() {
       setBusiness({
         id: businessProfile.id,
         name: businessProfile.business_name,
+        district: businessProfile.district,
+        taluk: businessProfile.taluk,
+        village: businessProfile.village,
       });
       setCategories((categoryResult.data ?? []) as Category[]);
       setProducts((productResult.data ?? []) as Product[]);
@@ -397,6 +404,15 @@ export default function ProductsScreen() {
           <View style={[styles.notice, noticeIsError && styles.noticeError]}>
             <Text style={[styles.noticeText, noticeIsError && styles.noticeErrorText]}>{notice}</Text>
           </View>
+        ) : null}
+
+        {business ? (
+          <CustomerRequestsPanel
+            businessId={business.id}
+            district={business.district}
+            taluk={business.taluk}
+            village={business.village}
+          />
         ) : null}
 
         <View style={styles.metrics}>
