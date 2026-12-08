@@ -105,6 +105,7 @@ async function loadCatalog(shopId: string): Promise<LoadedState> {
     const { data: categoryRows, error: categoryError } = await supabase
       .from('categories')
       .select('id, name, image_path')
+      .eq('business_id', shop.id)
       .eq('is_active', true)
       .in('id', categoryIds)
       .order('name');

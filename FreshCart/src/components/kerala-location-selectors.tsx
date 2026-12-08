@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText as Text } from '@/components/app-text';
+import { useLanguage } from '@/context/LanguageContext';
 import type { KeralaLocation } from '@/hooks/use-kerala-locations';
 
 type LocationLevel = 'district' | 'taluk' | 'village';
@@ -19,12 +20,6 @@ type Props = {
   disabled?: boolean;
 };
 
-const levelLabels: Record<LocationLevel, string> = {
-  district: 'District',
-  taluk: 'Taluk',
-  village: 'Village',
-};
-
 export function KeralaLocationSelectors({
   locations,
   district,
@@ -37,6 +32,8 @@ export function KeralaLocationSelectors({
   direction = 'column',
   disabled = false,
 }: Props) {
+  const { t } = useLanguage();
+  const levelLabels = { district: t('district'), taluk: t('taluk'), village: t('village') };
   const [openLevel, setOpenLevel] = useState<LocationLevel | null>(null);
   const districtOptions = useMemo(
     () => uniqueValues(locations.map((location) => location.district)),
@@ -157,7 +154,7 @@ export function KeralaLocationSelectors({
         district,
         districtOptions,
         'Select district',
-        'All Districts',
+        t('allDistricts'),
         false,
       )}
       {renderSelector(
@@ -165,7 +162,7 @@ export function KeralaLocationSelectors({
         taluk,
         talukOptions,
         'Select taluk',
-        'All Taluks',
+        t('allTaluks'),
         !includeAllOptions && !district,
       )}
       {renderSelector(
@@ -173,7 +170,7 @@ export function KeralaLocationSelectors({
         village,
         villageOptions,
         'Select village',
-        'All Villages',
+        t('allVillages'),
         !includeAllOptions && (!district || !taluk),
       )}
     </View>

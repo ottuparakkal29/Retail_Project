@@ -4,7 +4,9 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
+import { LanguageToggle } from '@/components/language-toggle';
 import NotificationWrapper from '@/components/notification-wrapper';
+import { useLanguage } from '@/context/LanguageContext';
 import { useCart } from '@/contexts/cart-context';
 import { useNavigationState } from '@/contexts/navigation-context';
 import { useDashboardRole } from '@/hooks/use-dashboard-role';
@@ -17,8 +19,9 @@ export default function Navbar() {
   const pathname = usePathname();
   const isWide = useResponsiveBreakpoint(1200);
   const isDesktop = useResponsiveBreakpoint(760);
-  const { query, setQuery, district, setAuthRequest } = useNavigationState();
+  const { query, setQuery, setAuthRequest } = useNavigationState();
   const { itemCount } = useCart();
+  const { t } = useLanguage();
   const dashboardRole = useDashboardRole();
   const [authenticated, setAuthenticated] = useState(false);
 
@@ -55,39 +58,32 @@ export default function Navbar() {
   }
 
   const links: { label: string; selected: boolean; onPress: () => void }[] = [
-    { label: 'Home', selected: pathname === '/', onPress: () => showHome(true) },
-    { label: 'Categories', selected: false, onPress: () => showHome(true) },
-    { label: 'Offers', selected: pathname === '/offers', onPress: () => router.push('/offers') },
-    { label: 'Cart', selected: pathname === '/cart', onPress: () => router.push('/cart') },
+    { label: t('home'), selected: pathname === '/', onPress: () => showHome(true) },
+    { label: t('categories'), selected: false, onPress: () => showHome(true) },
+    { label: t('offers'), selected: pathname === '/offers', onPress: () => router.push('/offers') },
+    { label: t('cart'), selected: pathname === '/cart', onPress: () => router.push('/cart') },
     ...(authenticated && !dashboardRole
-      ? [{ label: 'My Orders', selected: pathname === '/orders', onPress: () => router.push('/orders') }]
+      ? [{ label: t('myOrders'), selected: pathname === '/orders', onPress: () => router.push('/orders') }]
       : []),
     {
-      label: 'Profile',
+      label: t('profile'),
       selected: pathname === '/profile',
       onPress: () => authenticated ? router.push('/profile') : requestAuth('login'),
     },
   ];
   if (pathname === '/shop') {
-    links.splice(1, 0, { label: 'Shop', selected: true, onPress: () => {} });
+    links.splice(1, 0, { label: t('shop'), selected: true, onPress: () => {} });
   }
   if (dashboardRole) {
     links.push({
-      label: dashboardRole === 'admin' ? 'Dashboard' : 'Business Studio',
+      label: dashboardRole === 'admin' ? t('dashboard') : t('businessStudio'),
       selected: pathname === '/admin' || pathname === '/analytics' || pathname === '/products' || pathname === '/shop-updates',
       onPress: () => router.push(dashboardRole === 'admin' ? '/admin' : '/products'),
     });
   }
-  if (dashboardRole === 'business') {
-    links.push({
-      label: 'Incoming Orders',
-      selected: pathname === '/incoming-orders',
-      onPress: () => router.push('/incoming-orders'),
-    });
-  }
   if (authenticated && !dashboardRole) {
     links.push({
-      label: 'Delivery Partner',
+      label: t('deliveryPartner'),
       selected: pathname === '/delivery',
       onPress: () => router.push('/delivery'),
     });
@@ -111,8 +107,8 @@ export default function Navbar() {
   const search = (
     <View style={[styles.searchBar, isWide && styles.searchBarWide]}>
       <TextInput
-        accessibilityLabel="Search shops or products"
-        placeholder="Search shops or products..."
+        accessibilityLabel={t('searchLabel')}
+        placeholder={t('searchPlaceholder')}
         placeholderTextColor="#8b958d"
         value={query}
         onChangeText={setQuery}
@@ -120,7 +116,7 @@ export default function Navbar() {
         returnKeyType="search"
         style={styles.searchInput}
       />
-      <Pressable accessibilityRole="button" accessibilityLabel="Search shops or products" onPress={runSearch} style={styles.searchButton}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('searchLabel')} onPress={runSearch} style={styles.searchButton}>
         <Text style={styles.searchIcon}>⌕</Text>
       </Pressable>
     </View>
@@ -144,7 +140,7 @@ export default function Navbar() {
           {isWide ? navigation : null}
           {isWide ? search : null}
           <View style={styles.actions}>
-            {isDesktop ? <Text numberOfLines={1} style={styles.location}>⌖ {district || 'Kerala'}</Text> : null}
+            <LanguageToggle />
             {authenticated ? (
               <NotificationWrapper />
             ) : (
@@ -194,7 +190,6 @@ const styles = StyleSheet.create({
   searchButton: { width: 36, height: 36, borderRadius: 20, backgroundColor: GREEN, alignItems: 'center', justifyContent: 'center' },
   searchIcon: { color: '#ffffff', fontSize: 27, lineHeight: 31 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  location: { maxWidth: 105, color: '#26392c', fontSize: 12, fontWeight: '600' },
   signupButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 18, borderWidth: 1, borderColor: '#cfe2d1', backgroundColor: '#f0f8ee' },
   personHead: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#38824b' },
   personShoulders: { width: 15, height: 8, marginTop: 2, borderTopLeftRadius: 8, borderTopRightRadius: 8, backgroundColor: '#38824b' },

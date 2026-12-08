@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { AppText as Text } from '@/components/app-text';
+import { useLanguage } from '@/context/LanguageContext';
 import { Palette } from '@/constants/palette';
 import { getCartItemIssue, useCart, type CartSnapshot } from '@/contexts/cart-context';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
@@ -100,6 +101,7 @@ export function CheckoutModal({ visible, onClose }: CheckoutModalProps) {
 function CheckoutSheet({ onClose }: { onClose: () => void }) {
   const isWide = useResponsiveBreakpoint(700);
   const { items, shop, subtotal, itemCount, refresh } = useCart();
+  const { t } = useLanguage();
   const [initialKey] = useState(createIdempotencyKey);
   const keyRef = useRef(initialKey);
   const attemptRef = useRef<Attempt | null>(null);
@@ -309,7 +311,7 @@ function CheckoutSheet({ onClose }: { onClose: () => void }) {
   }
 
   const buttonLabel =
-    phase === 'retry' ? 'Try again' : `Place order · ${formatCurrency(totals.totalAmount)}`;
+    phase === 'retry' ? 'Try again' : `${t('placeOrder')} · ${formatCurrency(totals.totalAmount)}`;
 
   return (
     <Modal
@@ -384,7 +386,7 @@ function CheckoutSheet({ onClose }: { onClose: () => void }) {
                     onPress={() => changeFulfillment('pickup')}
                     selected={fulfillment === 'pickup'}
                     tag="Free"
-                    title="Store pickup"
+                    title={t('storePickup')}
                   />
                   <OptionCard
                     description="Delivered to your address."
@@ -393,7 +395,7 @@ function CheckoutSheet({ onClose }: { onClose: () => void }) {
                     onPress={() => changeFulfillment('delivery')}
                     selected={fulfillment === 'delivery'}
                     tag={deliveryOptionFee > 0 ? formatCurrency(deliveryOptionFee) : 'Free'}
-                    title="Home delivery"
+                    title={t('homeDelivery')}
                   />
                 </View>
 
@@ -451,7 +453,7 @@ function CheckoutSheet({ onClose }: { onClose: () => void }) {
                     onPress={() => setPaymentMethod('cod')}
                     selected={paymentMethod === 'cod'}
                     tag="COD"
-                    title="Cash on Delivery / Pay at Shop"
+                    title={`${t('cashOnDelivery')} / Pay at Shop`}
                   />
                   {Platform.OS === 'web' ? (
                     <OptionCard

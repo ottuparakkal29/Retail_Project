@@ -15,6 +15,7 @@ import '@/global.css';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import AppTabs from '@/components/app-tabs';
 import Navbar from '@/components/navbar';
+import { LanguageProvider } from '@/context/LanguageContext';
 import { FollowProvider } from '@/contexts/follow-context';
 import { CartProvider } from '@/contexts/cart-context';
 import { NavigationProvider } from '@/contexts/navigation-context';
@@ -38,16 +39,18 @@ export default function TabLayout() {
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <AnimatedSplashOverlay />
-      <CartProvider>
-        <NavigationProvider>
-          <FollowProvider>
-            <View style={{ flex: 1 }}>
-              <Navbar />
-              <AppTabs />
-            </View>
-          </FollowProvider>
-        </NavigationProvider>
-      </CartProvider>
+      <LanguageProvider>
+        <CartProvider>
+          <NavigationProvider>
+            <FollowProvider>
+              <View style={{ flex: 1 }}>
+                <Navbar />
+                <AppTabs />
+              </View>
+            </FollowProvider>
+          </NavigationProvider>
+        </CartProvider>
+      </LanguageProvider>
     </ThemeProvider>
   );
 }

@@ -73,6 +73,7 @@ function slugify(value: string) {
 
 function imageUrl(path: string | null, bucket = BUCKET) {
   if (!path) return null;
+  if (/^https?:\/\//i.test(path)) return path;
   return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
 }
 
@@ -142,6 +143,7 @@ export default function ProductsScreen() {
         supabase
           .from('categories')
           .select('id, name, slug, image_path')
+          .eq('business_id', businessProfile.id)
           .eq('is_active', true)
           .order('name'),
         supabase
@@ -241,6 +243,7 @@ export default function ProductsScreen() {
         ? await uploadImage(categoryImage, business.id, CATEGORY_BUCKET)
         : null;
       const { error } = await supabase.from('categories').insert({
+        business_id: business.id,
         name,
         slug,
         image_path: imagePath,
