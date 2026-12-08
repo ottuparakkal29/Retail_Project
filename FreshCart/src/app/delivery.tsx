@@ -4,6 +4,7 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, TextInpu
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
+import { useLanguage } from '@/context/LanguageContext';
 import { OrderItemsList } from '@/components/order-parts';
 import { Palette } from '@/constants/palette';
 import { useDeliveryOrders } from '@/hooks/use-delivery-orders';
@@ -14,6 +15,7 @@ type DeliveryOrder = ReturnType<typeof useDeliveryOrders>['orders'][number];
 
 export default function DeliveryScreen() {
   const { orders, partner, status, error, feedback, dismissFeedback, verify, verifyingId, refresh } = useDeliveryOrders();
+  const { t } = useLanguage();
   const [enteredOtp, setEnteredOtp] = useState<Record<string, string>>({});
   const [tab, setTab] = useState<'active' | 'completed'>('active');
   const [linkPhone, setLinkPhone] = useState('');
@@ -44,7 +46,7 @@ export default function DeliveryScreen() {
   if (status === 'signed-out' || status === 'error') {
     return (
       <SafeAreaView style={styles.center}>
-        <Text style={styles.title}>{status === 'signed-out' ? 'Sign in as a Delivery Partner' : 'Something went wrong'}</Text>
+        <Text style={styles.title}>{status === 'signed-out' ? t('signInDeliveryPartner') : 'Something went wrong'}</Text>
         <Text style={styles.message}>{status === 'signed-out' ? 'Use the email your shop owner added under Delivery Team. Choose “Login as Delivery Partner”, or create a Delivery Partner account.' : error}</Text>
         <Pressable onPress={() => status === 'signed-out' ? router.replace('/') : void refresh()} style={styles.button}><Text style={styles.buttonText}>{status === 'signed-out' ? 'Go to sign in' : 'Try again'}</Text></Pressable>
       </SafeAreaView>
@@ -72,11 +74,11 @@ export default function DeliveryScreen() {
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <View style={styles.headerCopy}>
-            <Text style={styles.eyebrow}>DELIVERY PARTNER</Text>
+            <Text style={styles.eyebrow}>{t('deliveryPartner').toUpperCase()}</Text>
             <Text style={styles.title}>Hi, {partner.name}</Text>
             <Text style={styles.subtitle}>Delivering for {partner.shopNames.join(', ') || 'your shop'}</Text>
           </View>
-          <Pressable onPress={() => router.replace('/profile')}><Text style={styles.back}>Profile</Text></Pressable>
+          <Pressable onPress={() => router.replace('/profile')}><Text style={styles.back}>{t('profile')}</Text></Pressable>
         </View>
         {feedback ? <Pressable onPress={dismissFeedback} style={[styles.feedback, feedback.tone === 'error' && styles.feedbackError]}><Text style={[styles.feedbackText, feedback.tone === 'error' && styles.feedbackErrorText]}>{feedback.tone === 'success' ? '✓ ' : ''}{feedback.text}</Text></Pressable> : null}
         <View style={styles.tabs}>

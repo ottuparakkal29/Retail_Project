@@ -5,7 +5,7 @@ export type ProductRequest = {
   category_hint: string | null;
   notes: string | null;
   district: string | null;
-  taluk: string | null;I
+  taluk: string | null;
   village: string | null;
   status: string;
   fulfilled_by_business_id: string | null;

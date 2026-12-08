@@ -3,20 +3,22 @@ import { router, type Href } from 'expo-router';
 import { Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText as Text } from '@/components/app-text';
+import { useLanguage, type TranslationKey } from '@/context/LanguageContext';
 
 const SIDEBAR_WIDTH = 240;
 
 export type BusinessSidebarKey = 'dashboard' | 'updates' | 'products' | 'delivery-team' | 'orders';
 
-const ITEMS: { key: BusinessSidebarKey; icon: string; label: string; href: Href }[] = [
-  { key: 'dashboard', icon: '⌂', label: 'Dashboard', href: '/products' },
-  { key: 'updates', icon: '✦', label: "Today's Update", href: '/shop-updates' },
-  { key: 'products', icon: '▣', label: 'Products', href: '/products' },
-  { key: 'delivery-team', icon: '🚚', label: 'Delivery team', href: '/delivery-team' },
-  { key: 'orders', icon: '🧾', label: 'Incoming orders', href: '/incoming-orders' },
+const ITEMS: { key: BusinessSidebarKey; icon: string; label: TranslationKey; href: Href }[] = [
+  { key: 'dashboard', icon: '⌂', label: 'dashboard', href: '/products' },
+  { key: 'updates', icon: '✦', label: 'todaysUpdate', href: '/shop-updates' },
+  { key: 'products', icon: '▣', label: 'products', href: '/products' },
+  { key: 'delivery-team', icon: '🚚', label: 'deliveryTeam', href: '/delivery-team' },
+  { key: 'orders', icon: '🧾', label: 'incomingOrders', href: '/incoming-orders' },
 ];
 
 export function BusinessSidebar({ active, onNavigate }: { active: BusinessSidebarKey; onNavigate?: () => void }) {
+  const { t } = useLanguage();
   return (
     <View style={styles.sidebar}>
       <View>
@@ -24,7 +26,7 @@ export function BusinessSidebar({ active, onNavigate }: { active: BusinessSideba
           <View style={styles.leafMark}><Text style={styles.leafMarkText}>F</Text></View>
           <View>
             <Text style={styles.brandName}>FreshCart</Text>
-            <Text style={styles.brandCaption}>BUSINESS PANEL</Text>
+            <Text style={styles.brandCaption}>{t('businessPanel').toUpperCase()}</Text>
           </View>
         </View>
         <View style={styles.menu}>
@@ -33,7 +35,7 @@ export function BusinessSidebar({ active, onNavigate }: { active: BusinessSideba
               key={item.key}
               active={item.key === active}
               icon={item.icon}
-              label={item.label}
+              label={t(item.label)}
               onPress={() => {
                 onNavigate?.();
                 if (item.key !== active) router.replace(item.href);
@@ -44,7 +46,7 @@ export function BusinessSidebar({ active, onNavigate }: { active: BusinessSideba
       </View>
       <Pressable onPress={() => { onNavigate?.(); router.replace('/'); }} style={styles.logoutButton}>
         <Text style={styles.logoutIcon}>↪</Text>
-        <Text style={styles.logoutLabel}>Back to storefront</Text>
+        <Text numberOfLines={2} style={styles.logoutLabel}>{t('backToStorefront')}</Text>
       </Pressable>
     </View>
   );
@@ -104,7 +106,7 @@ function SidebarItem({ active, icon, label, onPress }: { active: boolean; icon: 
       onHoverOut={() => setHover(false)}
       style={[styles.item, lit && styles.itemActive]}>
       <Text style={[styles.itemIcon, lit && styles.itemIconActive]}>{icon}</Text>
-      <Text style={[styles.itemText, lit && styles.itemTextActive]}>{label}</Text>
+      <Text numberOfLines={2} style={[styles.itemText, lit && styles.itemTextActive, { flexShrink: 1 }]}>{label}</Text>
     </Pressable>
   );
 }

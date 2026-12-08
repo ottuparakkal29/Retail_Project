@@ -4,6 +4,8 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
+import { LanguageToggle } from '@/components/language-toggle';
+import { useLanguage } from '@/context/LanguageContext';
 import { useCart } from '@/contexts/cart-context';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { supabase } from '@/lib/supabase';
@@ -22,6 +24,7 @@ type Account = {
 export default function ProfileScreen() {
   const isWide = useResponsiveBreakpoint(760);
   const { itemCount, subtotal } = useCart();
+  const { t } = useLanguage();
   const [account, setAccount] = useState<Account | null>(null);
   const [accountError, setAccountError] = useState('');
   const [signOutError, setSignOutError] = useState('');
@@ -253,7 +256,7 @@ export default function ProfileScreen() {
                   }
                   style={({ pressed }) => [styles.shopButton, pressed && styles.pressed]}>
                   <Text style={styles.shopButtonText}>
-                    {account.role === 'business' ? 'Incoming orders' : 'My orders'}
+                    {account.role === 'business' ? t('incomingOrders') : t('myOrders')}
                   </Text>
                   <Text style={styles.shopButtonArrow}>→</Text>
                 </Pressable>
@@ -263,10 +266,15 @@ export default function ProfileScreen() {
                   accessibilityRole="button"
                   onPress={() => router.push('/delivery')}
                   style={({ pressed }) => [styles.shopButton, pressed && styles.pressed]}>
-                  <Text style={styles.shopButtonText}>Delivery Partner mode</Text>
+                  <Text style={styles.shopButtonText}>{t('deliveryPartnerMode')}</Text>
                   <Text style={styles.shopButtonArrow}>→</Text>
                 </Pressable>
               ) : null}
+
+              <View style={styles.languageRow}>
+                <Text style={styles.languageLabel}>{t('language')}</Text>
+                <LanguageToggle />
+              </View>
 
               <Pressable
                 accessibilityRole="button"
@@ -306,6 +314,8 @@ function DetailRow({
 }
 
 const styles = StyleSheet.create({
+  languageRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 4 },
+  languageLabel: { flexShrink: 1, color: DARK_GREEN, fontSize: 13, fontWeight: '700' },
   safeArea: {
     flex: 1,
     backgroundColor: '#f6f8f5',

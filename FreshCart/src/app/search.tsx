@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
+import { useLanguage } from '@/context/LanguageContext';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { useCart, type CartProduct } from '@/contexts/cart-context';
 import { useNavigationState } from '@/contexts/navigation-context';
@@ -50,6 +51,7 @@ function firstOf<T>(value: T | T[] | null): T | null {
 export default function SearchScreen() {
   const { query, setQuery, district, taluk, village } = useNavigationState();
   const { addItem, error: cartError, dismissError } = useCart();
+  const { t } = useLanguage();
   const [tab, setTab] = useState<Tab>('products');
   const [products, setProducts] = useState<ProductResult[]>([]);
   const [shops, setShops] = useState<ShopRow[]>([]);
@@ -356,7 +358,7 @@ export default function SearchScreen() {
                           onPress={() => void addToCart(row)}
                           style={({ pressed }) => [styles.addButton, (pressed || soldOut) && styles.pressed]}>
                           <Text style={styles.addButtonText}>
-                            {addedId === row.id ? 'Added ✓' : 'Add to Cart +'}
+                            {addedId === row.id ? `${t('added')} ✓` : `${t('addToCart')} +`}
                           </Text>
                         </Pressable>
                         <Pressable

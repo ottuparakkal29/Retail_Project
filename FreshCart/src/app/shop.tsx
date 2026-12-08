@@ -50,9 +50,9 @@ function errorMessage(error: unknown) {
 }
 
 function imageUrl(path: string | null) {
-  return path
-    ? supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
-    : null;
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path)) return path;
+  return supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl;
 }
 
 function categoryImageUrl(path: string | null) {
@@ -125,6 +125,7 @@ export default function ShopStorefrontScreen() {
         ? await supabase
             .from('categories')
             .select('id, name, image_path')
+            .eq('business_id', shopData.id)
             .eq('is_active', true)
             .in('id', categoryIds)
             .order('name')

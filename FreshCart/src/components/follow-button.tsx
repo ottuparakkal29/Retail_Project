@@ -1,12 +1,17 @@
+import { useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText as Text } from '@/components/app-text';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { useFollows } from '@/contexts/follow-context';
+import { useLanguage } from '@/context/LanguageContext';
 import { useNavigationState } from '@/contexts/navigation-context';
 
 export function FollowButton({ businessId, shopName, compact = false, stretch = false }: { businessId: string; shopName: string; compact?: boolean; stretch?: boolean }) {
   const { userId, isCustomer, followed, loading, error, busyId, refresh, toggle } = useFollows();
+  const { t } = useLanguage();
+  const [showCustomerOnly, setShowCustomerOnly] = useState(false);
   const { setAuthRequest } = useNavigationState();
   const isFollowing = followed.has(businessId);
   return (
@@ -25,16 +30,25 @@ export function FollowButton({ businessId, shopName, compact = false, stretch = 
             void refresh();
           } else if (isCustomer) {
             void toggle(businessId);
+          } else {
+            setShowCustomerOnly(true);
           }
         }}
         style={[styles.button, compact && styles.compactButton, isFollowing && styles.following, (loading || busyId) && styles.disabled]}>
-        <Text style={[styles.text, isFollowing && styles.followingText]}>
-          {loading ? 'Loading…' : busyId === businessId ? 'Saving…' : error ? 'Retry follow' : isFollowing ? 'Following ✓' : 'Follow +'}
+        <Text numberOfLines={1} style={[styles.text, isFollowing && styles.followingText]}>
+          {loading ? 'Loading…' : busyId === businessId ? 'Saving…' : error ? 'Retry follow' : isFollowing ? `${t('following')} ✓` : `${t('follow')} +`}
         </Text>
       </Pressable>
-      {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : userId && !loading && !isCustomer ? (
-        <Text style={styles.error}>Customer account required to follow.</Text>
-      ) : null}
+      {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
+      <ConfirmDialog
+        visible={showCustomerOnly}
+        title={t('customerOnlyTitle')}
+        message={t('customerOnlyMessage')}
+        confirmLabel={t('ok')}
+        cancelLabel={t('ok')}
+        onConfirm={() => setShowCustomerOnly(false)}
+        onCancel={() => setShowCustomerOnly(false)}
+      />
     </View>
   );
 }

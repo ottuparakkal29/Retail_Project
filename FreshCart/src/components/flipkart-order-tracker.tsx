@@ -4,6 +4,7 @@ import { Animated, StyleSheet, View } from 'react-native';
 
 import { AppText as Text } from '@/components/app-text';
 import { Palette } from '@/constants/palette';
+import { useLanguage } from '@/context/LanguageContext';
 import { type FulfillmentType, type OrderStatus } from '@/lib/orders';
 
 type Props = {
@@ -16,21 +17,22 @@ type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 const BADGE = 36;
 
-function getSteps(fulfillmentType: FulfillmentType): { label: string; icon: IconName; status: string }[] {
+function getSteps(fulfillmentType: FulfillmentType, t: ReturnType<typeof useLanguage>['t']): { label: string; icon: IconName; status: string }[] {
   const isPickup = fulfillmentType === 'pickup';
   return [
-    { label: 'Ordered', icon: 'receipt-outline', status: 'pending' },
-    { label: 'Confirmed', icon: 'checkmark-circle-outline', status: 'accepted' },
-    { label: 'Packed', icon: 'cube-outline', status: 'preparing' },
+    { label: t('ordered'), icon: 'receipt-outline', status: 'pending' },
+    { label: t('confirmed'), icon: 'checkmark-circle-outline', status: 'accepted' },
+    { label: t('packed'), icon: 'cube-outline', status: 'preparing' },
     isPickup
-      ? { label: 'Ready for Pickup', icon: 'storefront-outline', status: 'ready_for_pickup' }
-      : { label: 'Out for Delivery', icon: 'bicycle-outline', status: 'out_for_delivery' },
-    { label: 'Delivered', icon: 'home-outline', status: 'delivered' },
+      ? { label: t('readyForPickup'), icon: 'storefront-outline', status: 'ready_for_pickup' }
+      : { label: t('outForDelivery'), icon: 'bicycle-outline', status: 'out_for_delivery' },
+    { label: t('delivered'), icon: 'home-outline', status: 'delivered' },
   ];
 }
 
 export function FlipkartOrderTracker({ status, fulfillmentType, deliveryOtp }: Props) {
-  const steps = getSteps(fulfillmentType);
+  const { t } = useLanguage();
+  const steps = getSteps(fulfillmentType, t);
   const rejected = status === 'rejected' || status === 'cancelled';
   const found = steps.findIndex((step) => step.status === status);
   const currentIndex = rejected ? -1 : Math.max(0, found);
@@ -64,7 +66,7 @@ export function FlipkartOrderTracker({ status, fulfillmentType, deliveryOtp }: P
       <View style={styles.alert}>
         <Ionicons color={Palette.danger} name="close-circle" size={22} />
         <View style={styles.alertCopy}>
-          <Text style={styles.alertTitle}>{status === 'cancelled' ? 'Order cancelled' : 'Order rejected'}</Text>
+          <Text style={styles.alertTitle}>{status === 'cancelled' ? t('orderCancelled') : t('orderRejected')}</Text>
           <Text style={styles.alertText}>
             {status === 'cancelled' ? 'This order was cancelled.' : 'This order was rejected by the shop.'}
           </Text>
@@ -112,7 +114,7 @@ export function FlipkartOrderTracker({ status, fulfillmentType, deliveryOtp }: P
 
       {active && deliveryOtp ? (
         <View style={styles.otpCard}>
-          <Text style={styles.otpTitle}>Delivery Verification Code</Text>
+          <Text style={styles.otpTitle}>{t('deliveryVerificationCode')}</Text>
           <View accessible accessibilityLabel={`Delivery code ${deliveryOtp.split('').join(' ')}`} style={styles.digits}>
             {deliveryOtp.split('').map((digit, index) => (
               <View key={`${index}-${digit}`} style={styles.digitBox}>
