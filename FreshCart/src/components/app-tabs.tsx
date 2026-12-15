@@ -12,8 +12,17 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
+import { useLanguage, type TranslationKey } from '@/context/LanguageContext';
+
+const tabText: Record<string, TranslationKey> = {
+  Home: 'home',
+  Cart: 'cart',
+  Dashboard: 'dashboard',
+  Shop: 'shop',
+  Profile: 'profile',
+};
 import { useCart } from '@/contexts/cart-context';
-import { useDashboardRole } from '@/hooks/use-dashboard-role';
+import { dashboardHref, useDashboardRole } from '@/hooks/use-dashboard-role';
 import { supabase } from '@/lib/supabase';
 
 const tabIcons = {
@@ -64,7 +73,7 @@ export default function AppTabs() {
           {dashboardRole ? (
             <TabTrigger
               name="dashboard"
-              href={dashboardRole === 'admin' ? '/admin' : '/products'}
+              href={dashboardHref(dashboardRole)}
               asChild>
               <TabButton label={dashboardRole === 'admin' ? 'Dashboard' : 'Shop'}>
                 {dashboardRole === 'admin' ? 'Dashboard' : 'Shop'}
@@ -82,6 +91,10 @@ export default function AppTabs() {
           <TabTrigger name="incoming-orders" href="/incoming-orders" style={styles.hiddenTrigger} />
           <TabTrigger name="delivery-team" href="/delivery-team" style={styles.hiddenTrigger} />
           <TabTrigger name="delivery" href="/delivery" style={styles.hiddenTrigger} />
+          <TabTrigger name="b2b-buy" href="/b2b-buy" style={styles.hiddenTrigger} />
+          {dashboardRole !== 'supplier' ? (
+            <TabTrigger name="b2b-supplier" href="/b2b-supplier" style={styles.hiddenTrigger} />
+          ) : null}
           <TabTrigger name="offers" href="/offers" style={styles.hiddenTrigger} />
           <TabTrigger name="search" href="/search" style={styles.hiddenTrigger} />
           <TabTrigger name="shop-updates" href="/shop-updates" style={styles.hiddenTrigger} />
@@ -100,6 +113,7 @@ function TabButton({
   const { ref, ...pressableProps } = props;
   void ref;
   const { itemCount } = useCart();
+  const { t } = useLanguage();
   const pathname = usePathname();
   const selected = isFocused || (label === 'Dashboard' && pathname === '/analytics');
 
@@ -125,7 +139,7 @@ function TabButton({
           </View>
         ) : null}
       </View>
-      <Text style={[styles.tabLabel, selected && styles.selectedLabel]}>{children}</Text>
+      <Text numberOfLines={2} style={[styles.tabLabel, selected && styles.selectedLabel, { flexShrink: 1 }]}>{tabText[label] ? t(tabText[label]) : children}</Text>
     </Pressable>
   );
 }

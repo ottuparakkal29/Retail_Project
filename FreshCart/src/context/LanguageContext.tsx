@@ -55,6 +55,10 @@ const en = {
   customerOnlyTitle: 'Customers only',
   customerOnlyMessage: 'You are not a customer account, so you can’t follow shops. Please log in with a customer account to follow.',
   ok: 'OK',
+  todaysRevenue: "Today's Revenue",
+  totalDeliveredRevenue: 'Total Delivered Revenue',
+  activeOrders: 'Active / Pending Orders',
+  totalFollowers: 'Total Followers',
   toggleLabel: 'മലയാളം',
 } as const;
 
@@ -109,6 +113,10 @@ const ml: Record<TranslationKey, string> = {
   customerOnlyTitle: 'ഉപഭോക്താക്കൾക്ക് മാത്രം',
   customerOnlyMessage: 'നിങ്ങൾ ഒരു കസ്റ്റമർ അക്കൗണ്ട് അല്ലാത്തതിനാൽ കടകൾ ഫോളോ ചെയ്യാൻ കഴിയില്ല. ഫോളോ ചെയ്യാൻ കസ്റ്റമർ അക്കൗണ്ടിൽ ലോഗിൻ ചെയ്യുക.',
   ok: 'ശരി',
+  todaysRevenue: 'ഇന്നത്തെ വരുമാനം',
+  totalDeliveredRevenue: 'ആകെ ഡെലിവറി വരുമാനം',
+  activeOrders: 'സജീവ / തീർപ്പാക്കാത്ത ഓർഡറുകൾ',
+  totalFollowers: 'ആകെ ഫോളോവേഴ്സ്',
   toggleLabel: 'English',
 };
 

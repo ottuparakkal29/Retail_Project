@@ -1,31 +1,39 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router, type Href } from 'expo-router';
 import { Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText as Text } from '@/components/app-text';
 import { useLanguage, type TranslationKey } from '@/context/LanguageContext';
+import { fetchBusinessContext } from '@/lib/orders';
 
 const SIDEBAR_WIDTH = 240;
 
-export type BusinessSidebarKey = 'dashboard' | 'updates' | 'products' | 'delivery-team' | 'orders';
+export type BusinessSidebarKey = 'dashboard' | 'updates' | 'products' | 'delivery-team' | 'orders' | 'b2b';
 
-const ITEMS: { key: BusinessSidebarKey; icon: string; label: TranslationKey; href: Href }[] = [
+const ITEMS: { key: BusinessSidebarKey; icon: string; label: TranslationKey | 'buyWholesale'; href: Href }[] = [
   { key: 'dashboard', icon: '⌂', label: 'dashboard', href: '/products' },
   { key: 'updates', icon: '✦', label: 'todaysUpdate', href: '/shop-updates' },
   { key: 'products', icon: '▣', label: 'products', href: '/products' },
   { key: 'delivery-team', icon: '🚚', label: 'deliveryTeam', href: '/delivery-team' },
   { key: 'orders', icon: '🧾', label: 'incomingOrders', href: '/incoming-orders' },
+    { key: 'b2b', icon: '🏭', label: 'buyWholesale', href: '/b2b-buy' },
 ];
 
 export function BusinessSidebar({ active, onNavigate }: { active: BusinessSidebarKey; onNavigate?: () => void }) {
   const { t } = useLanguage();
+  const [shopName, setShopName] = useState('');
+  useEffect(() => {
+    void fetchBusinessContext()
+      .then((context) => setShopName(context.kind === 'ready' ? context.businessName : ''))
+      .catch(() => setShopName(''));
+  }, []);
   return (
     <View style={styles.sidebar}>
       <View>
         <View style={styles.brand}>
           <View style={styles.leafMark}><Text style={styles.leafMarkText}>F</Text></View>
-          <View>
-            <Text style={styles.brandName}>FreshCart</Text>
+          <View style={{ flexShrink: 1 }}>
+            <Text numberOfLines={2} style={styles.brandName}>{shopName || 'FreshCart'}</Text>
             <Text style={styles.brandCaption}>{t('businessPanel').toUpperCase()}</Text>
           </View>
         </View>
@@ -35,7 +43,7 @@ export function BusinessSidebar({ active, onNavigate }: { active: BusinessSideba
               key={item.key}
               active={item.key === active}
               icon={item.icon}
-              label={t(item.label)}
+              label={item.label === 'buyWholesale' ? 'Buy Wholesale (B2B)' : t(item.label)}
               onPress={() => {
                 onNavigate?.();
                 if (item.key !== active) router.replace(item.href);

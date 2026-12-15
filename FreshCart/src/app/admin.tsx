@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
+import { AdminB2BSuppliers } from '@/components/admin-b2b-suppliers';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { supabase } from '@/lib/supabase';
 
@@ -98,6 +99,7 @@ export default function AdminScreen() {
   );
   const [mobileMenuVisible, setMobileMenuVisible] = useState(false);
   const [manufacturerSectionY, setManufacturerSectionY] = useState(0);
+  const [adminTab, setAdminTab] = useState<'partners' | 'b2b'>('partners');
   const dashboardScroll = useRef<ScrollViewInstance>(null);
 
   const loadPartners = useCallback(async () => {
@@ -555,6 +557,19 @@ export default function AdminScreen() {
               </View>
             </View>
 
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+              {([['partners', 'Business Partners'], ['b2b', 'B2B Suppliers']] as const).map(([key, label]) => (
+                <Pressable
+                  accessibilityRole="button"
+                  key={key}
+                  onPress={() => setAdminTab(key)}
+                  style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, backgroundColor: adminTab === key ? '#138a39' : '#edf3ed' }}>
+                  <Text style={{ color: adminTab === key ? '#fff' : '#07552c', fontWeight: '800', fontSize: 13 }}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+
+            {adminTab === 'b2b' ? <AdminB2BSuppliers /> : (<>
             <View style={styles.categoryTabs}>
               <View style={styles.categoryTabActive}>
                 <Text style={styles.categoryTabIcon}>▣</Text>
@@ -719,6 +734,7 @@ export default function AdminScreen() {
             <Text style={styles.disclaimer}>
               Business applications are loaded from Supabase.
             </Text>
+            </>)}
           </View>
         </ScrollView>
       </View>

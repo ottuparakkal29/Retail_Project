@@ -9,7 +9,7 @@ import NotificationWrapper from '@/components/notification-wrapper';
 import { useLanguage } from '@/context/LanguageContext';
 import { useCart } from '@/contexts/cart-context';
 import { useNavigationState } from '@/contexts/navigation-context';
-import { useDashboardRole } from '@/hooks/use-dashboard-role';
+import { dashboardHref, useDashboardRole } from '@/hooks/use-dashboard-role';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { supabase } from '@/lib/supabase';
 
@@ -77,8 +77,8 @@ export default function Navbar() {
   if (dashboardRole) {
     links.push({
       label: dashboardRole === 'admin' ? t('dashboard') : t('businessStudio'),
-      selected: pathname === '/admin' || pathname === '/analytics' || pathname === '/products' || pathname === '/shop-updates',
-      onPress: () => router.push(dashboardRole === 'admin' ? '/admin' : '/products'),
+      selected: pathname === '/admin' || pathname === '/analytics' || pathname === '/products' || pathname === '/b2b-supplier' || pathname === '/shop-updates',
+      onPress: () => router.push(dashboardHref(dashboardRole)),
     });
   }
   if (authenticated && !dashboardRole) {

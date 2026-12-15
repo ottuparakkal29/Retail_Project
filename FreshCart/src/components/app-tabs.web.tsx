@@ -11,9 +11,18 @@ import { usePathname } from 'expo-router';
 import { Pressable, View, StyleSheet } from 'react-native';
 
 import { AppText as Text } from '@/components/app-text';
+import { useLanguage, type TranslationKey } from '@/context/LanguageContext';
+
+const tabText: Record<string, TranslationKey> = {
+  Home: 'home',
+  Cart: 'cart',
+  Dashboard: 'dashboard',
+  Shop: 'shop',
+  Profile: 'profile',
+};
 import { supabase } from '@/lib/supabase';
 import { useCart } from '@/contexts/cart-context';
-import { useDashboardRole } from '@/hooks/use-dashboard-role';
+import { dashboardHref, useDashboardRole } from '@/hooks/use-dashboard-role';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 
 export default function AppTabs() {
@@ -57,7 +66,7 @@ export default function AppTabs() {
           {dashboardRole ? (
             <TabTrigger
               name="dashboard"
-              href={dashboardRole === 'admin' ? '/admin' : '/products'}
+              href={dashboardHref(dashboardRole)}
               asChild>
               <TabButton label={dashboardRole === 'admin' ? 'Dashboard' : 'Shop'}>
                 {dashboardRole === 'admin' ? 'Dashboard' : 'Shop'}
@@ -78,6 +87,10 @@ export default function AppTabs() {
           <TabTrigger name="shop-updates" href="/shop-updates" style={styles.hiddenTrigger} />
           <TabTrigger name="delivery-team" href="/delivery-team" style={styles.hiddenTrigger} />
           <TabTrigger name="delivery" href="/delivery" style={styles.hiddenTrigger} />
+          <TabTrigger name="b2b-buy" href="/b2b-buy" style={styles.hiddenTrigger} />
+          {dashboardRole !== 'supplier' ? (
+            <TabTrigger name="b2b-supplier" href="/b2b-supplier" style={styles.hiddenTrigger} />
+          ) : null}
         </CustomTabList>
       </TabList>
     </Tabs>
@@ -101,6 +114,7 @@ export function TabButton({
   const { ref, ...pressableProps } = props;
   void ref;
   const { itemCount } = useCart();
+  const { t } = useLanguage();
   const pathname = usePathname();
   const selected = isFocused || (label === 'Dashboard' && pathname === '/analytics');
 
@@ -126,7 +140,7 @@ export function TabButton({
           </View>
         ) : null}
       </View>
-      <Text style={[styles.tabLabel, selected && styles.selectedLabel]}>{children}</Text>
+      <Text numberOfLines={2} style={[styles.tabLabel, selected && styles.selectedLabel, { flexShrink: 1 }]}>{tabText[label] ? t(tabText[label]) : children}</Text>
     </Pressable>
   );
 }

@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 
 import { supabase } from '@/lib/supabase';
 
-export type DashboardRole = 'admin' | 'business';
+export type DashboardRole = 'admin' | 'business' | 'supplier';
+
+export const dashboardHref = (role: DashboardRole) =>
+  role === 'admin' ? '/admin' : role === 'supplier' ? '/b2b-supplier' : '/products';
 
 export function useDashboardRole() {
   const [dashboardRole, setDashboardRole] = useState<DashboardRole | null>(null);
@@ -28,6 +31,17 @@ export function useDashboardRole() {
 
         if (profile?.role === 'admin') {
           if (active && currentRequest === requestId) setDashboardRole('admin');
+          return;
+        }
+
+        const { data: supplier, error: supplierError } = await supabase
+          .from('b2b_suppliers')
+          .select('id')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (supplierError) throw supplierError;
+        if (supplier) {
+          if (active && currentRequest === requestId) setDashboardRole('supplier');
           return;
         }
 
