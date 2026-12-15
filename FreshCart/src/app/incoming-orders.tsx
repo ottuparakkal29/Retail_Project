@@ -124,7 +124,7 @@ export default function IncomingOrdersScreen() {
   } else if (status === 'error') {
     content = (
       <View style={styles.stateCard}>
-        <Text style={styles.stateTitle}>Couldnâ€™t load your orders</Text>
+        <Text style={styles.stateTitle}>Couldn’t load your orders</Text>
         <Text style={styles.stateMessage}>{error || 'Please try again.'}</Text>
         <Pressable onPress={() => void refresh()} style={styles.stateButton}>
           <Text style={styles.stateButtonText}>Try again</Text>
@@ -134,7 +134,7 @@ export default function IncomingOrdersScreen() {
   } else if (visibleOrders.length === 0) {
     content = (
       <View style={styles.stateCard}>
-        <View style={styles.stateIcon}><Text style={styles.stateIconText}>ðŸ§¾</Text></View>
+        <View style={styles.stateIcon}><Text style={styles.stateIconText}>🧾</Text></View>
         <Text style={styles.stateTitle}>{activeTab.emptyTitle}</Text>
         <Text style={styles.stateMessage}>{activeTab.emptyMessage}</Text>
       </View>
@@ -181,7 +181,7 @@ export default function IncomingOrdersScreen() {
               <Text style={styles.pageLabel}>Order management</Text>
             )}
             <Pressable onPress={() => router.replace('/')} style={styles.storeLink}>
-              <Text style={styles.storeLinkText}>â† Storefront</Text>
+              <Text style={styles.storeLinkText}>← Storefront</Text>
             </Pressable>
           </View>
 
@@ -208,7 +208,7 @@ export default function IncomingOrdersScreen() {
                 {refreshing ? (
                   <ActivityIndicator color={GREEN} size="small" />
                 ) : (
-                  <Text style={styles.refreshText}>â†» Refresh</Text>
+                  <Text style={styles.refreshText}>↻ Refresh</Text>
                 )}
               </Pressable>
               {updatedAt ? (
@@ -228,13 +228,13 @@ export default function IncomingOrdersScreen() {
               <Text style={[styles.noticeText, feedback.tone === 'error' && styles.noticeErrorText]}>
                 {feedback.text}
               </Text>
-              <Text style={[styles.noticeDismiss, feedback.tone === 'error' && styles.noticeErrorText]}>Ã—</Text>
+              <Text style={[styles.noticeDismiss, feedback.tone === 'error' && styles.noticeErrorText]}>×</Text>
             </Pressable>
           ) : null}
           {status === 'ready' && error ? (
             <View style={[styles.notice, styles.noticeError]}>
               <Text style={[styles.noticeText, styles.noticeErrorText]}>
-                Couldnâ€™t refresh your orders: {error}
+                Couldn’t refresh your orders: {error}
               </Text>
             </View>
           ) : null}
@@ -263,7 +263,7 @@ export default function IncomingOrdersScreen() {
                         selected && styles.tabCountTextSelected,
                         highlight && !selected && styles.tabCountTextHighlight,
                       ]}>
-                      {status === 'ready' ? counts[item.key] : 'â€“'}
+                      {status === 'ready' ? counts[item.key] : '–'}
                     </Text>
                   </View>
                 </Pressable>

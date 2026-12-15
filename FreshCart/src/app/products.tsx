@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react';
 import * as DocumentPicker from 'expo-document-picker';
+import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import {
@@ -15,8 +16,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText as Text } from '@/components/app-text';
 import { BusinessMobileMenu, BusinessSidebar } from '@/components/business-sidebar';
 import { CustomerRequestsPanel } from '@/components/customer-requests-panel';
+import { useLanguage } from '@/context/LanguageContext';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { supabase } from '@/lib/supabase';
+import { isSupplierAccount } from '@/lib/b2b';
+
+type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
 type Category = {
   id: string;
@@ -46,6 +51,7 @@ type Business = {
   village: string | null;
 };
 
+const ACTIVE_STATUSES = ['pending', 'accepted', 'preparing', 'out_for_delivery'];
 const GREEN = '#138a39';
 const DARK = '#17331e';
 const MUTED = '#718073';
@@ -102,6 +108,8 @@ export default function ProductsScreen() {
   const [productImage, setProductImage] =
     useState<DocumentPicker.DocumentPickerAsset | null>(null);
   const [categoryPickerVisible, setCategoryPickerVisible] = useState(false);
+  const [sales, setSales] = useState({ todayRevenue: 0, deliveredRevenue: 0, activeOrders: 0, followers: 0 });
+  const { t } = useLanguage();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -112,6 +120,11 @@ export default function ProductsScreen() {
       if (userError) throw userError;
       if (!userData.user) {
         router.replace('/');
+        return;
+      }
+
+      if (await isSupplierAccount(userData.user.id)) {
+        router.replace('/b2b-supplier');
         return;
       }
 
@@ -128,10 +141,14 @@ export default function ProductsScreen() {
 
       const { data: businessProfile, error: businessError } = await supabase
         .from('business_profiles')
-        .select('id, business_name, district, taluk, village')
+        .select('id, business_name, business_type, district, taluk, village')
         .eq('user_id', profile.id)
         .maybeSingle();
       if (businessError) throw businessError;
+      if (businessProfile && (await isSupplierAccount(userData.user.id, businessProfile.business_type))) {
+        router.replace('/b2b-supplier');
+        return;
+      }
       if (!businessProfile) {
         setBusiness(null);
         setNotice('Your business profile could not be found. Contact support for help.');
@@ -156,6 +173,39 @@ export default function ProductsScreen() {
       ]);
       if (categoryResult.error) throw categoryResult.error;
       if (productResult.error) throw productResult.error;
+
+      const [orderResult, followerResult] = await Promise.all([
+        supabase.from('orders').select('status, total_amount, created_at').eq('business_id', businessProfile.id),
+        supabase
+          .from('shop_followers')
+          .select('*', { count: 'exact', head: true })
+          .eq('business_id', businessProfile.id),
+      ]);
+      if (!orderResult.error) {
+        const startOfDay = new Date();
+        startOfDay.setHours(0, 0, 0, 0);
+        let todayRevenue = 0;
+        let deliveredRevenue = 0;
+        let activeOrders = 0;
+        for (const order of orderResult.data ?? []) {
+          const amount = Number(order.total_amount) || 0;
+          if (
+            order.status !== 'cancelled' &&
+            order.status !== 'rejected' &&
+            new Date(order.created_at) >= startOfDay
+          ) {
+            todayRevenue += amount;
+          }
+          if (order.status === 'delivered') deliveredRevenue += amount;
+          if (ACTIVE_STATUSES.includes(order.status)) activeOrders += 1;
+        }
+        setSales({
+          todayRevenue,
+          deliveredRevenue,
+          activeOrders,
+          followers: followerResult.error ? 0 : (followerResult.count ?? 0),
+        });
+      }
 
       setBusiness({
         id: businessProfile.id,
@@ -355,11 +405,18 @@ export default function ProductsScreen() {
               <Text style={styles.pageLabel}>Product management</Text>
             )}
             <Pressable onPress={() => router.replace('/')} style={styles.storeLink}>
-              <Text style={styles.storeLinkText}>â† Storefront</Text>
+              <Text style={styles.storeLinkText}>← Storefront</Text>
             </Pressable>
           </View>
 
           {!isWide ? <View style={{ alignItems: 'flex-start' }}><BusinessMobileMenu active="products" /></View> : null}
+
+        <View style={styles.metrics}>
+          <Metric label={t('todaysRevenue')} value={loading ? '—' : `₹${sales.todayRevenue.toLocaleString('en-IN')}`} icon="cash-outline" />
+          <Metric label={t('totalDeliveredRevenue')} value={loading ? '—' : `₹${sales.deliveredRevenue.toLocaleString('en-IN')}`} icon="checkmark-circle-outline" />
+          <Metric label={t('activeOrders')} value={loading ? '—' : String(sales.activeOrders)} icon="receipt-outline" accent={sales.activeOrders > 0} />
+          <Metric label={t('totalFollowers')} value={loading ? '—' : String(sales.followers)} icon="heart-outline" />
+        </View>
 
         <View style={styles.headingRow}>
           <View style={styles.headingCopy}>
@@ -384,7 +441,7 @@ export default function ProductsScreen() {
                 pressed && styles.pressed,
                 (!business || saving) && styles.disabledButton,
               ]}>
-              <Text style={styles.secondaryButtonText}>ï¼‹ Category</Text>
+              <Text style={styles.secondaryButtonText}>＋ Category</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -398,7 +455,7 @@ export default function ProductsScreen() {
                 pressed && styles.pressed,
                 (!business || saving) && styles.disabledButton,
               ]}>
-              <Text style={styles.primaryButtonText}>ï¼‹ Add product</Text>
+              <Text style={styles.primaryButtonText}>＋ Add product</Text>
             </Pressable>
           </View>
         </View>
@@ -419,18 +476,18 @@ export default function ProductsScreen() {
         ) : null}
 
         <View style={styles.metrics}>
-          <Metric label="Products listed" value={loading ? 'â€”' : String(products.length)} icon="â–£" />
-          <Metric label="Categories" value={loading ? 'â€”' : String(categories.length)} icon="â—ˆ" />
+          <Metric label="Products listed" value={loading ? '—' : String(products.length)} icon="cube-outline" />
+          <Metric label="Categories" value={loading ? '—' : String(categories.length)} icon="grid-outline" />
           <Metric
             label="Low stock"
-            value={loading ? 'â€”' : String(lowStockCount)}
-            icon="â†˜"
+            value={loading ? '—' : String(lowStockCount)}
+            icon="trending-down-outline"
             accent={lowStockCount > 0}
           />
           <Metric
             label="Stock value"
-            value={loading ? 'â€”' : `â‚¹${inventoryValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
-            icon="â‚¹"
+            value={loading ? '—' : `₹${inventoryValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+            icon="cash-outline"
           />
         </View>
 
@@ -446,7 +503,7 @@ export default function ProductsScreen() {
               </View>
             </View>
             {loading ? (
-              <Text style={styles.emptyState}>Loading your catalogâ€¦</Text>
+              <Text style={styles.emptyState}>Loading your catalog…</Text>
             ) : products.length ? (
               <View style={styles.productList}>
                 {products.map((product) => {
@@ -457,20 +514,20 @@ export default function ProductsScreen() {
                         <Image source={{ uri: image }} style={styles.productImage} contentFit="cover" />
                       ) : (
                         <View style={styles.productImagePlaceholder}>
-                          <Text style={styles.productImagePlaceholderText}>âœ³</Text>
+                          <Text style={styles.productImagePlaceholderText}>✳</Text>
                         </View>
                       )}
                       <View style={styles.productDetails}>
                         <Text style={styles.productName} numberOfLines={1}>{product.name}</Text>
                         <Text style={styles.productMeta} numberOfLines={1}>
                           {categoryNames.get(product.category_id) ?? 'Uncategorised'}
-                          {product.brand ? ` Â· ${product.brand}` : ''}
-                          {product.sku ? ` Â· ${product.sku}` : ''}
+                          {product.brand ? ` · ${product.brand}` : ''}
+                          {product.sku ? ` · ${product.sku}` : ''}
                         </Text>
                       </View>
                       <View style={styles.productNumbers}>
                         <Text style={styles.productPrice}>
-                          â‚¹{Number(product.price).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                          ₹{Number(product.price).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                         </Text>
                         <Text style={styles.productStock}>
                           {Number(product.stock_quantity)} {product.unit} in stock
@@ -482,7 +539,7 @@ export default function ProductsScreen() {
               </View>
             ) : (
               <View style={styles.emptyBox}>
-                <View style={styles.emptyIcon}><Text style={styles.emptyIconText}>âœ³</Text></View>
+                <View style={styles.emptyIcon}><Text style={styles.emptyIconText}>✳</Text></View>
                 <Text style={styles.emptyTitle}>Your catalog starts here</Text>
                 <Text style={styles.emptySubtitle}>
                   Add a category, then create your first product to get started.
@@ -507,7 +564,7 @@ export default function ProductsScreen() {
                 disabled={!business}
                 onPress={() => setActiveModal('category')}
                 style={[styles.addCircle, !business && styles.disabledButton]}>
-                <Text style={styles.addCircleText}>ï¼‹</Text>
+                <Text style={styles.addCircleText}>＋</Text>
               </Pressable>
             </View>
             {categories.length ? (
@@ -524,7 +581,7 @@ export default function ProductsScreen() {
                         </View>
                       )}
                       <Text style={styles.categoryName} numberOfLines={1}>{category.name}</Text>
-                      <Text style={styles.categoryArrow}>â€º</Text>
+                      <Text style={styles.categoryArrow}>›</Text>
                     </View>
                   );
                 })}
@@ -536,7 +593,7 @@ export default function ProductsScreen() {
               disabled={!business}
               onPress={() => setActiveModal('category')}
               style={[styles.addCategoryRow, !business && styles.disabledButton]}>
-              <Text style={styles.addCategoryText}>ï¼‹ Create category</Text>
+              <Text style={styles.addCategoryText}>＋ Create category</Text>
             </Pressable>
           </View>
         </View>
@@ -559,7 +616,7 @@ export default function ProductsScreen() {
                   </Text>
                 </View>
                 <Pressable onPress={closeModal} style={styles.closeButton}>
-                  <Text style={styles.closeButtonText}>Ã—</Text>
+                  <Text style={styles.closeButtonText}>×</Text>
                 </Pressable>
               </View>
 
@@ -567,25 +624,25 @@ export default function ProductsScreen() {
                 <>
                   <Field label="Category name *" value={categoryName} onChangeText={setCategoryName} placeholder="e.g. Fresh produce" />
                   <Pressable onPress={() => void chooseImage(setCategoryImage)} style={styles.uploadBox}>
-                    <Text style={styles.uploadIcon}>{categoryImage ? 'âœ“' : 'â†‘'}</Text>
+                    <Text style={styles.uploadIcon}>{categoryImage ? '✓' : '↑'}</Text>
                     <Text style={styles.uploadTitle}>
                       {categoryImage?.name ?? 'Add a category image'}
                     </Text>
-                    <Text style={styles.uploadSubtitle}>Optional Â· JPG or PNG</Text>
+                    <Text style={styles.uploadSubtitle}>Optional · JPG or PNG</Text>
                   </Pressable>
                   <Pressable
                     disabled={saving || !business}
                     onPress={() => void createCategory()}
                     style={[styles.submitButton, (saving || !business) && styles.disabledButton]}>
-                    <Text style={styles.submitButtonText}>{saving ? 'Savingâ€¦' : 'Create category'}</Text>
+                    <Text style={styles.submitButtonText}>{saving ? 'Saving…' : 'Create category'}</Text>
                   </Pressable>
                 </>
               ) : (
                 <>
                   <Pressable onPress={() => void chooseImage(setProductImage)} style={styles.uploadBox}>
-                    <Text style={styles.uploadIcon}>{productImage ? 'âœ“' : 'â†‘'}</Text>
+                    <Text style={styles.uploadIcon}>{productImage ? '✓' : '↑'}</Text>
                     <Text style={styles.uploadTitle}>{productImage?.name ?? 'Upload product photo'}</Text>
-                    <Text style={styles.uploadSubtitle}>Optional Â· JPG or PNG</Text>
+                    <Text style={styles.uploadSubtitle}>Optional · JPG or PNG</Text>
                   </Pressable>
                   <Field label="Product name *" value={productName} onChangeText={setProductName} placeholder="e.g. Organic avocados" />
                   <View style={styles.fieldPair}>
@@ -596,18 +653,18 @@ export default function ProductsScreen() {
                     <Text style={styles.selectLabel}>Category *</Text>
                     <Text style={selectedCategoryId ? styles.selectValue : styles.selectPlaceholder}>
                       {categories.find((category) => category.id === selectedCategoryId)?.name ??
-                        (categories.length ? 'Choose a category  â€º' : 'Create a category first')}
+                        (categories.length ? 'Choose a category  ›' : 'Create a category first')}
                     </Text>
                   </Pressable>
                   <View style={styles.fieldPair}>
-                    <Field label="Price (â‚¹) *" value={price} onChangeText={setPrice} placeholder="0.00" keyboardType="decimal-pad" />
+                    <Field label="Price (₹) *" value={price} onChangeText={setPrice} placeholder="0.00" keyboardType="decimal-pad" />
                     <Field label="Compare-at price" value={compareAtPrice} onChangeText={setCompareAtPrice} placeholder="Optional" keyboardType="decimal-pad" />
                   </View>
                   <View style={styles.fieldPair}>
-                    <Field label="Unit *" value={unit} onChangeText={setUnit} placeholder="piece, kg, packâ€¦" />
+                    <Field label="Unit *" value={unit} onChangeText={setUnit} placeholder="piece, kg, pack…" />
                     <Field label="Stock quantity" value={stock} onChangeText={setStock} placeholder="0" keyboardType="decimal-pad" />
                   </View>
-                  <Field label="Description" value={description} onChangeText={setDescription} placeholder="Tell customers what makes it specialâ€¦" multiline />
+                  <Field label="Description" value={description} onChangeText={setDescription} placeholder="Tell customers what makes it special…" multiline />
                   <Pressable
                     disabled={saving || !business || !categories.length}
                     onPress={() => void createProduct()}
@@ -615,7 +672,7 @@ export default function ProductsScreen() {
                       styles.submitButton,
                       (saving || !business || !categories.length) && styles.disabledButton,
                     ]}>
-                    <Text style={styles.submitButtonText}>{saving ? 'Savingâ€¦' : 'Add product to catalog'}</Text>
+                    <Text style={styles.submitButtonText}>{saving ? 'Saving…' : 'Add product to catalog'}</Text>
                   </Pressable>
                 </>
               )}
@@ -641,7 +698,7 @@ export default function ProductsScreen() {
                 }}
                 style={styles.pickerOption}>
                 <Text style={styles.pickerOptionText}>{category.name}</Text>
-                {category.id === selectedCategoryId ? <Text style={styles.pickerCheck}>âœ“</Text> : null}
+                {category.id === selectedCategoryId ? <Text style={styles.pickerCheck}>✓</Text> : null}
               </Pressable>
             ))}
             {!categories.length ? (
@@ -662,16 +719,16 @@ function Metric({
 }: {
   label: string;
   value: string;
-  icon: string;
+  icon: IoniconName;
   accent?: boolean;
 }) {
   return (
     <View style={styles.metricCard}>
       <View style={[styles.metricIcon, accent && styles.metricIconAccent]}>
-        <Text style={[styles.metricIconText, accent && styles.metricIconTextAccent]}>{icon}</Text>
+        <Ionicons name={icon} size={15} color={accent ? '#bb7417' : GREEN} />
       </View>
       <Text style={styles.metricValue}>{value}</Text>
-      <Text style={styles.metricLabel}>{label}</Text>
+      <Text numberOfLines={2} style={[styles.metricLabel, { flexShrink: 1 }]}>{label}</Text>
     </View>
   );
 }

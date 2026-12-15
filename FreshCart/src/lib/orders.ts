@@ -1,3 +1,6 @@
+import { router } from 'expo-router';
+
+import { isSupplierAccount } from '@/lib/b2b';
 import { getErrorDetails, getErrorMessage } from '@/lib/errors';
 import { roundMoney } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
@@ -353,6 +356,11 @@ export async function fetchBusinessContext(): Promise<BusinessContext> {
   const user = sessionData.session?.user;
   if (!user) return { kind: 'signed-out' };
 
+  if (await isSupplierAccount(user.id)) {
+    router.replace('/b2b-supplier');
+    return { kind: 'not-business' };
+  }
+
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('id, role')
@@ -363,10 +371,14 @@ export async function fetchBusinessContext(): Promise<BusinessContext> {
 
   const { data: business, error: businessError } = await supabase
     .from('business_profiles')
-    .select('id, business_name, approval_status')
+    .select('id, business_name, business_type, approval_status')
     .eq('user_id', profile.id)
     .maybeSingle();
   if (businessError) throw businessError;
+  if (await isSupplierAccount(user.id, business?.business_type)) {
+    router.replace('/b2b-supplier');
+    return { kind: 'not-business' };
+  }
   if (!business || business.approval_status !== 'approved') return { kind: 'not-approved' };
   return { kind: 'ready', businessId: business.id, businessName: business.business_name };
 }

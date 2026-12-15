@@ -261,6 +261,15 @@ export default function ProfileScreen() {
                   <Text style={styles.shopButtonArrow}>→</Text>
                 </Pressable>
               ) : null}
+              {account && account.role !== 'admin' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push('/b2b-supplier')}
+                  style={({ pressed }) => [styles.shopButton, pressed && styles.pressed]}>
+                  <Text style={styles.shopButtonText}>Wholesale / B2B Partner</Text>
+                  <Text style={styles.shopButtonArrow}>→</Text>
+                </Pressable>
+              ) : null}
               {account && account.role === 'customer' ? (
                 <Pressable
                   accessibilityRole="button"
