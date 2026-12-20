@@ -34,7 +34,7 @@ export function FollowButton({ businessId, shopName, compact = false, stretch = 
             setShowCustomerOnly(true);
           }
         }}
-        style={[styles.button, compact && styles.compactButton, isFollowing && styles.following, (loading || busyId) && styles.disabled]}>
+        style={[styles.button, compact && styles.compactButton, stretch && styles.stretchButton, isFollowing && styles.following, (loading || busyId) && styles.disabled]}>
         <Text numberOfLines={1} style={[styles.text, isFollowing && styles.followingText]}>
           {loading ? 'Loading…' : busyId === businessId ? 'Saving…' : error ? 'Retry follow' : isFollowing ? `${t('following')} ✓` : `${t('follow')} +`}
         </Text>
@@ -58,6 +58,7 @@ const styles = StyleSheet.create({
   compactContainer: { alignItems: 'flex-end', maxWidth: 130 },
   stretchContainer: { alignSelf: 'stretch', maxWidth: undefined, marginTop: 0 },
   compactButton: { minHeight: 30, paddingHorizontal: 12 },
+  stretchButton: { height: 42, minHeight: 42, paddingHorizontal: 12, borderRadius: 21, borderWidth: 1, borderColor: '#138a39' },
   button: { minHeight: 38, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, borderRadius: 20, backgroundColor: '#138a39' },
   following: { backgroundColor: '#eaf5eb', borderWidth: 1, borderColor: '#9ac9a2' },
   text: { color: '#ffffff', fontWeight: '700', fontSize: 12 },

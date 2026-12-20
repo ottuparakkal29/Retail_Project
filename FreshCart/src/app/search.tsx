@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText as Text } from '@/components/app-text';
 import { useLanguage } from '@/context/LanguageContext';
+import { LocalizedText } from '@/components/localized-text';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { useCart, type CartProduct } from '@/contexts/cart-context';
 import { useNavigationState } from '@/contexts/navigation-context';
@@ -147,7 +148,7 @@ export default function SearchScreen() {
       .eq('auth_user_id', user.id)
       .maybeSingle();
     if (profileError) throw profileError;
-    if (!profile || profile.role !== 'customer') {
+    if (!profile || String(profile.role ?? '').trim().toLowerCase() !== 'customer') {
       setProfileId(null);
       setMyRequests([]);
       return;
@@ -177,23 +178,45 @@ export default function SearchScreen() {
   }, []);
 
   useEffect(() => {
-    void loadMyRequests().catch((error: unknown) =>
-      console.error('Unable to load product requests.', error),
-    );
+    const refresh = () =>
+      void loadMyRequests().catch((error: unknown) =>
+        console.error('Unable to load product requests.', error),
+      );
+    refresh();
+    const { data: sub } = supabase.auth.onAuthStateChange(() => {
+      setTimeout(refresh, 0);
+    });
+    return () => sub.subscription.unsubscribe();
   }, [loadMyRequests]);
+
+  async function resolveCustomerProfileId() {
+    if (profileId) return profileId;
+    const { data: userData } = await supabase.auth.getUser();
+    const user = userData.user;
+    if (!user?.id) return null;
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('id, role')
+      .eq('auth_user_id', user.id)
+      .maybeSingle();
+    if (!profile || String(profile.role ?? '').trim().toLowerCase() !== 'customer') return null;
+    setProfileId(profile.id);
+    return profile.id as string;
+  }
 
   async function sendRequest() {
     if (!term) return;
-    if (!profileId) {
-      setRequestError('Sign in with a customer account to send a request.');
-      return;
-    }
     setSending(true);
     setRequestError('');
     setRequestNotice('');
     try {
+      const customerId = await resolveCustomerProfileId();
+      if (!customerId) {
+        setRequestError('Sign in with a customer account to send a request.');
+        return;
+      }
       const { error } = await supabase.from('product_requests').insert({
-        customer_id: profileId,
+        customer_id: customerId,
         product_name: term,
         notes: notes.trim() || null,
         district: district || null,
@@ -335,17 +358,17 @@ export default function SearchScreen() {
                         </View>
                       )}
                       <View style={styles.cardBody}>
-                        <Text numberOfLines={2} style={styles.productName}>{row.name}</Text>
+                        <LocalizedText numberOfLines={2} style={styles.productName} text={row.name} />
                         <Text style={styles.price}>
                           ₹{Number(row.price).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                          <Text style={styles.muted}> / {row.unit}</Text>
+                          <LocalizedText style={styles.muted} prefix=" / " text={row.unit} />
                         </Text>
                         <Text style={soldOut ? styles.errorText : styles.stockText}>
                           {soldOut ? 'Out of stock' : stock !== null && stock <= 5 ? `Only ${stock} left` : 'In stock'}
                         </Text>
                         {shop ? (
                           <View style={styles.shopBadge}>
-                            <Text numberOfLines={1} style={styles.shopBadgeName}>{shop.business_name}</Text>
+                            <LocalizedText numberOfLines={1} style={styles.shopBadgeName} text={shop.business_name} />
                             <Text numberOfLines={1} style={styles.shopBadgeLocation}>
                               ⌖ {formatLocation([shop.village, shop.taluk, shop.district])}
                             </Text>
@@ -386,7 +409,7 @@ export default function SearchScreen() {
                     onPress={() => router.push({ pathname: '/shop', params: { id: shop.id } })}
                     style={styles.card}>
                     <View style={styles.cardBody}>
-                      <Text style={styles.productName}>{shop.business_name}</Text>
+                      <LocalizedText style={styles.productName} text={shop.business_name} />
                       <Text style={styles.muted}>{shop.business_type || 'Business'}</Text>
                       <Text style={styles.shopBadgeLocation}>
                         ⌖ {formatLocation([shop.village, shop.taluk, shop.district]) || 'Location not listed'}

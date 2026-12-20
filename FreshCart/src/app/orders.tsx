@@ -8,6 +8,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog';
 import { CustomerOrderCard } from '@/components/customer-order-card';
 import { SkeletonBlock, SkeletonGroup } from '@/components/skeleton';
 import { Palette } from '@/constants/palette';
+import { useLanguage } from '@/context/LanguageContext';
 import { useNavigationState } from '@/contexts/navigation-context';
 import { useCustomerOrders } from '@/hooks/use-customer-orders';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
@@ -17,6 +18,7 @@ import { supabase } from '@/lib/supabase';
 
 export default function OrdersScreen() {
   const isDesktop = useResponsiveBreakpoint(760);
+  const { t } = useLanguage();
   const { setAuthRequest } = useNavigationState();
   const {
     status,
@@ -154,25 +156,10 @@ export default function OrdersScreen() {
         contentContainerStyle={[styles.pageScroll, { paddingBottom: isDesktop ? 42 : 110 }]}
         showsVerticalScrollIndicator={false}>
         <View style={styles.content}>
-          <View style={styles.header}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.replace('/')}
-              style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
-              <Text style={styles.headerButtonText}>‹ Continue shopping</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => router.push('/cart')}
-              style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
-              <Text style={styles.headerButtonText}>My cart</Text>
-            </Pressable>
-          </View>
-
           <View style={styles.heading}>
             <View style={styles.headingCopy}>
               <Text style={styles.eyebrow}>YOUR PURCHASES</Text>
-              <Text style={styles.title}>My orders</Text>
+              <Text style={[styles.title, { flexShrink: 1 }]}>{t('myOrders')}</Text>
               <Text style={styles.subtitle}>
                 {status === 'ready' && orders.length
                   ? `${orders.length} ${orders.length === 1 ? 'order' : 'orders'}${
@@ -194,7 +181,7 @@ export default function OrdersScreen() {
                 {refreshing ? (
                   <ActivityIndicator color={Palette.darkGreen} size="small" />
                 ) : (
-                  <Text style={styles.refreshText}>↻ Refresh</Text>
+                  <Text style={[styles.refreshText, { flexShrink: 1 }]}>{t('refresh')}</Text>
                 )}
               </Pressable>
             ) : null}

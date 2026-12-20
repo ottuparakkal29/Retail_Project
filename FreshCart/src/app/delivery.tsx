@@ -46,7 +46,7 @@ export default function DeliveryScreen() {
   if (status === 'signed-out' || status === 'error') {
     return (
       <SafeAreaView style={styles.center}>
-        <Text style={styles.title}>{status === 'signed-out' ? t('signInDeliveryPartner') : 'Something went wrong'}</Text>
+        <Text style={[styles.title, { flexShrink: 1 }]}>{status === 'signed-out' ? t('signInDeliveryPartner') : t('somethingWentWrong')}</Text>
         <Text style={styles.message}>{status === 'signed-out' ? 'Use the email your shop owner added under Delivery Team. Choose “Login as Delivery Partner”, or create a Delivery Partner account.' : error}</Text>
         <Pressable onPress={() => status === 'signed-out' ? router.replace('/') : void refresh()} style={styles.button}><Text style={styles.buttonText}>{status === 'signed-out' ? 'Go to sign in' : 'Try again'}</Text></Pressable>
       </SafeAreaView>
@@ -55,12 +55,12 @@ export default function DeliveryScreen() {
   if (status === 'unlinked' || !partner) {
     return (
       <SafeAreaView style={styles.center}>
-        <Text style={styles.title}>Link your delivery account</Text>
+        <Text style={[styles.title, { flexShrink: 1 }]}>{t('linkDeliveryAccount')}</Text>
         <Text style={styles.message}>We couldn’t find a delivery profile for your account yet. Enter the phone number your shop owner registered, or ask them to add your email/phone under Delivery Team.</Text>
         <View style={styles.linkBox}>
           <TextInput keyboardType="phone-pad" maxLength={15} onChangeText={setLinkPhone} placeholder="Enter Registered Phone Number to Link" placeholderTextColor="#8b958d" style={styles.linkInput} value={linkPhone} />
           <Pressable disabled={linking} onPress={() => void linkAccount()} style={[styles.button, linking && styles.disabled]}>
-            {linking ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.buttonText}>Link my account</Text>}
+            {linking ? <ActivityIndicator color="#ffffff" /> : <Text style={[styles.buttonText, { flexShrink: 1 }]}>{t('linkMyAccount')}</Text>}
           </Pressable>
           {linkMessage ? <Text style={styles.message}>{linkMessage}</Text> : null}
         </View>
@@ -84,7 +84,7 @@ export default function DeliveryScreen() {
         <View style={styles.tabs}>
           {([['active', `Active Deliveries (${active.length})`], ['completed', `Completed Deliveries (${completed.length})`]] as const).map(([key, label]) => (
             <Pressable key={key} onPress={() => setTab(key)} style={[styles.tab, tab === key && styles.tabSelected]}>
-              <Text style={[styles.tabText, tab === key && styles.tabTextSelected]}>{label}</Text>
+              <Text style={[styles.tabText, { flexShrink: 1 }, tab === key && styles.tabTextSelected]}>{label}</Text>
             </Pressable>
           ))}
         </View>
@@ -102,6 +102,7 @@ function OrderCard({ order, otp, setOtp, verify, verifying }: {
 }) {
   const isActive = order.status === 'out_for_delivery' || order.status === 'preparing' || order.status === 'accepted';
   const paid = order.paymentMethod !== 'cod';
+  const { t } = useLanguage();
   return (
     <View style={styles.card}>
       <Text style={styles.orderNumber}>{order.orderNumber}</Text>
@@ -117,8 +118,8 @@ function OrderCard({ order, otp, setOtp, verify, verifying }: {
       </View>
       {isActive ? (
         <View style={styles.verifyBox}>
-          <Text style={styles.verifyTitle}>Customer Verification</Text>
-          <Text style={styles.verifyHint}>Ask the customer for their 4-digit delivery code.</Text>
+          <Text style={[styles.verifyTitle, { flexShrink: 1 }]}>{t('customerVerification')}</Text>
+                    <Text style={[styles.verifyHint, { flexShrink: 1 }]}>{t('deliveryCodeHint')}</Text>
           <TextInput keyboardType="number-pad" maxLength={4} onChangeText={setOtp} placeholder="••••" placeholderTextColor="#b6c2b8" style={styles.otpInput} value={otp} />
           <Pressable disabled={otp.length !== 4 || verifying} onPress={() => verify(order, otp)} style={[styles.verifyButton, (otp.length !== 4 || verifying) && styles.disabled]}>
             <Text style={styles.verifyButtonText}>{verifying ? 'Checking…' : 'Verify Code & Mark Delivered'}</Text>

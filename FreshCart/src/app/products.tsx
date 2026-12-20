@@ -17,6 +17,7 @@ import { AppText as Text } from '@/components/app-text';
 import { BusinessMobileMenu, BusinessSidebar } from '@/components/business-sidebar';
 import { CustomerRequestsPanel } from '@/components/customer-requests-panel';
 import { useLanguage } from '@/context/LanguageContext';
+import { LocalizedText } from '@/components/localized-text';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { supabase } from '@/lib/supabase';
 import { isSupplierAccount } from '@/lib/b2b';
@@ -518,7 +519,7 @@ export default function ProductsScreen() {
                         </View>
                       )}
                       <View style={styles.productDetails}>
-                        <Text style={styles.productName} numberOfLines={1}>{product.name}</Text>
+                        <LocalizedText numberOfLines={1} style={styles.productName} text={product.name} />
                         <Text style={styles.productMeta} numberOfLines={1}>
                           {categoryNames.get(product.category_id) ?? 'Uncategorised'}
                           {product.brand ? ` · ${product.brand}` : ''}
@@ -580,7 +581,7 @@ export default function ProductsScreen() {
                           <Text style={styles.categoryIconText}>{category.name.slice(0, 1).toUpperCase()}</Text>
                         </View>
                       )}
-                      <Text style={styles.categoryName} numberOfLines={1}>{category.name}</Text>
+                      <LocalizedText numberOfLines={1} style={styles.categoryName} text={category.name} />
                       <Text style={styles.categoryArrow}>›</Text>
                     </View>
                   );
@@ -697,7 +698,7 @@ export default function ProductsScreen() {
                   setCategoryPickerVisible(false);
                 }}
                 style={styles.pickerOption}>
-                <Text style={styles.pickerOptionText}>{category.name}</Text>
+                <LocalizedText style={styles.pickerOptionText} text={category.name} />
                 {category.id === selectedCategoryId ? <Text style={styles.pickerCheck}>✓</Text> : null}
               </Pressable>
             ))}

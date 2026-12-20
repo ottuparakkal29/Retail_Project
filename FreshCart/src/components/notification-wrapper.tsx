@@ -22,7 +22,14 @@ const typeStyles: Record<string, { accent: string; background: string; icon: str
   admin_message: { accent: '#9b6b10', background: '#fff8e8', icon: '✦' },
 };
 
-export default function NotificationWrapper() {
+type NotificationWrapperProps = {
+  hideTrigger?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onUnreadChange?: (count: number) => void;
+};
+
+export default function NotificationWrapper({ hideTrigger = false, open: externalOpen, onOpenChange, onUnreadChange }: NotificationWrapperProps = {}) {
   const isWide = useResponsiveBreakpoint(760);
   const [userId, setUserId] = useState<string | null>(null);
   const [profileId, setProfileId] = useState<string | null>(null);
@@ -36,6 +43,19 @@ export default function NotificationWrapper() {
     () => notifications.filter((notification) => !notification.is_read).length,
     [notifications],
   );
+
+  useEffect(() => {
+    onUnreadChange?.(unreadCount);
+  }, [unreadCount, onUnreadChange]);
+
+  useEffect(() => {
+    if (externalOpen !== undefined) setOpen(externalOpen);
+  }, [externalOpen]);
+
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    onOpenChange?.(next);
+  }
 
   useEffect(() => {
     let active = true;
@@ -211,11 +231,12 @@ export default function NotificationWrapper() {
 
   return (
     <>
+      {hideTrigger ? null : (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Notifications, ${unreadCount} unread`}
         accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(true)}
+        onPress={() => changeOpen(true)}
         style={({ pressed }) => [styles.bellButton, pressed && styles.pressed]}>
         <Text style={styles.bellIcon}>🔔</Text>
         {unreadCount > 0 ? (
@@ -224,17 +245,18 @@ export default function NotificationWrapper() {
           </View>
         ) : null}
       </Pressable>
+      )}
 
       <Modal
         animationType={isWide ? 'fade' : 'slide'}
         transparent
         visible={open}
-        onRequestClose={() => setOpen(false)}>
+        onRequestClose={() => changeOpen(false)}>
         <View style={[styles.overlay, isWide && styles.webOverlay]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Close notifications"
-            onPress={() => setOpen(false)}
+            onPress={() => changeOpen(false)}
             style={StyleSheet.absoluteFill}
           />
           <View style={[styles.panel, isWide && styles.webPanel]}>
@@ -248,7 +270,7 @@ export default function NotificationWrapper() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close notifications"
-                onPress={() => setOpen(false)}
+                onPress={() => changeOpen(false)}
                 style={styles.closeButton}>
                 <Text style={styles.closeButtonText}>×</Text>
               </Pressable>

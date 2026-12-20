@@ -17,6 +17,8 @@ import {
   type CartItem,
   type CartItemIssue,
 } from '@/contexts/cart-context';
+import { useLanguage } from '@/context/LanguageContext';
+import { LocalizedText } from '@/components/localized-text';
 import { useNavigationState } from '@/contexts/navigation-context';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { formatCurrency, formatQuantity } from '@/lib/format';
@@ -36,6 +38,7 @@ function issueMessage(issue: CartItemIssue, item: CartItem) {
 export default function CartScreen() {
   const isWide = useResponsiveBreakpoint(850);
   const isDesktop = useResponsiveBreakpoint(760);
+  const { t } = useLanguage();
   const { setAuthRequest } = useNavigationState();
   const {
     status,
@@ -128,10 +131,10 @@ export default function CartScreen() {
         <View style={styles.itemList}>
           {shop ? (
             <View style={styles.shopBanner}>
-              <Text style={styles.shopBannerLabel}>ORDERING FROM</Text>
-              <Text numberOfLines={1} style={styles.shopBannerName}>{shop.name}</Text>
+              <Text style={styles.shopBannerLabel}>{t('orderingFrom')}</Text>
+              <LocalizedText numberOfLines={1} style={styles.shopBannerName} text={shop.name} />
               {shop.location ? (
-                <Text numberOfLines={1} style={styles.shopBannerLocation}>⌖ {shop.location}</Text>
+                <LocalizedText numberOfLines={1} style={styles.shopBannerLocation} prefix="⌖ " text={shop.location} />
               ) : null}
             </View>
           ) : null}
@@ -149,7 +152,7 @@ export default function CartScreen() {
         </View>
 
         <View style={[styles.summaryCard, isWide && styles.summaryCardWide]}>
-          <Text style={styles.summaryTitle}>Order summary</Text>
+          <Text style={styles.summaryTitle}>{t('orderSummary')}</Text>
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Items</Text>
             <Text style={styles.summaryValue}>{formatQuantity(itemCount)}</Text>
@@ -167,7 +170,7 @@ export default function CartScreen() {
           </Text>
           <View style={styles.summaryDivider} />
           <View style={styles.summaryRow}>
-            <Text style={styles.totalLabel}>Subtotal</Text>
+            <Text style={styles.totalLabel}>{t('subtotal')}</Text>
             <Text style={styles.totalValue}>{formatCurrency(subtotal)}</Text>
           </View>
           {checkoutBlocked ? (
@@ -186,7 +189,7 @@ export default function CartScreen() {
               styles.checkoutButton,
               (pressed || checkoutBlocked || isBusy) && styles.dimmed,
             ]}>
-            <Text style={styles.checkoutButtonText}>Proceed to checkout</Text>
+            <Text style={[styles.checkoutButtonText, { flexShrink: 1 }]}>{t('proceedToCheckout')}</Text>
             <Text style={styles.checkoutArrow}>→</Text>
           </Pressable>
           <Text style={styles.checkoutNote}>
@@ -205,25 +208,10 @@ export default function CartScreen() {
         contentContainerStyle={[styles.pageScroll, { paddingBottom: isDesktop ? 42 : 110 }]}
         showsVerticalScrollIndicator={false}>
         <View style={[styles.content, isWide && styles.contentWide]}>
-          <View style={styles.header}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.replace('/')}
-              style={({ pressed }) => [styles.continueButton, pressed && styles.pressed]}>
-              <Text style={styles.continueButtonText}>‹ Continue shopping</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => router.push('/orders')}
-              style={({ pressed }) => [styles.continueButton, pressed && styles.pressed]}>
-              <Text style={styles.continueButtonText}>My orders</Text>
-            </Pressable>
-          </View>
-
           <View style={styles.heading}>
             <View>
               <Text style={styles.eyebrow}>YOUR FRESH PICKS</Text>
-              <Text style={styles.title}>Shopping cart</Text>
+              <Text style={[styles.title, { flexShrink: 1 }]}>{t('shoppingCart')}</Text>
               <Text style={styles.subtitle}>
                 {formatQuantity(itemCount)} {itemCount === 1 ? 'item' : 'items'} in your cart
               </Text>
@@ -234,7 +222,7 @@ export default function CartScreen() {
                 disabled={isBusy}
                 onPress={() => setConfirmingClear(true)}
                 style={[styles.clearButton, isBusy && styles.dimmed]}>
-                <Text style={styles.clearButtonText}>Clear cart</Text>
+                <Text style={[styles.clearButtonText, { flexShrink: 1 }]}>{t('clearCart')}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -320,8 +308,8 @@ function CartItemRow({
     <View style={[styles.itemCard, issue && styles.itemCardIssue]}>
       <ProductImage fallbackFontSize={26} name={product.name} style={styles.productImage} uri={product.image} />
       <View style={styles.itemInfo}>
-        <Text numberOfLines={2} style={styles.productName}>{product.name}</Text>
-        <Text style={styles.productDetail}>{product.unit}</Text>
+        <LocalizedText numberOfLines={2} style={styles.productName} text={product.name} />
+        <LocalizedText style={styles.productDetail} text={product.unit} />
         <Text style={styles.productPrice}>{formatCurrency(product.price)}</Text>
         {issue ? <Text style={styles.issueText}>{issueMessage(issue, item)}</Text> : null}
         {!isWide ? (
