@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText as Text } from '@/components/app-text';
 import { Button, Card, Chips, Field, Notice, StatusBadge, Tabs, ui } from '@/components/b2b-ui';
 import { BusinessMobileMenu, BusinessSidebar } from '@/components/business-sidebar';
+import { LocalizedText } from '@/components/localized-text';
 import { Palette } from '@/constants/palette';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import {
@@ -194,8 +195,8 @@ function SupplierCatalog({ business, supplier, say, onBack, onPlaced }: {
                   <Text style={[s.marginBadge, margin <= 0 && { backgroundColor: Palette.danger }]}>{percent.toFixed(0)}% margin</Text>
                 </View>
                 <View style={s.cardBody}>
-                  <Text numberOfLines={2} style={ui.cardTitle}>{p.name}{p.brand ? ` · ${p.brand}` : ''}</Text>
-                  <Text style={ui.meta}>{p.pack_size ?? 'Pack'} · {p.units_per_pack} units/pack</Text>
+                  <LocalizedText numberOfLines={2} style={ui.cardTitle} text={p.name} suffix={p.brand ? ` · ${p.brand}` : ''} />
+                  <LocalizedText style={ui.meta} text={p.pack_size ?? 'Pack'} suffix={` · ${p.units_per_pack} units/pack`} />
                   <View style={s.chipRow}>
                     <Text style={s.chip}>Min {p.min_order_qty}</Text>
                     <Text style={s.chip}>{p.available_stock} in stock</Text>

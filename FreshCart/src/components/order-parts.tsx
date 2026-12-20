@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { AppText as Text } from '@/components/app-text';
+import { LocalizedText } from '@/components/localized-text';
 import { Palette } from '@/constants/palette';
 import { formatCurrency, formatQuantity } from '@/lib/format';
 import { getFulfillmentLabel, getPaymentLabel, type Order, type OrderItem } from '@/lib/orders';
@@ -19,7 +20,7 @@ export function OrderItemsList({
       {items.map((item) => (
         <View key={item.id} style={styles.itemRow}>
           <View style={styles.itemCopy}>
-            <Text numberOfLines={2} style={styles.itemName}>{item.name}</Text>
+            <LocalizedText numberOfLines={2} style={styles.itemName} text={item.name} />
             <Text style={styles.itemDetail}>
               {formatQuantity(item.quantity)} × {formatCurrency(item.unitPrice)}
             </Text>

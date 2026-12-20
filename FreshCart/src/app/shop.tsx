@@ -7,6 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText as Text } from '@/components/app-text';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { FollowButton } from '@/components/follow-button';
+import { LocalizedText } from '@/components/localized-text';
+import { useLanguage } from '@/context/LanguageContext';
 import { useCart, type CartProduct } from '@/contexts/cart-context';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { supabase } from '@/lib/supabase';
@@ -66,6 +68,7 @@ export default function ShopStorefrontScreen() {
   const isWide = useResponsiveBreakpoint(1200);
   const isTablet = useResponsiveBreakpoint(700);
   const isDesktop = useResponsiveBreakpoint(760);
+  const { t } = useLanguage();
   const { addItem, error: cartError, dismissError } = useCart();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const catalogOffset = useRef(0);
@@ -236,9 +239,7 @@ export default function ShopStorefrontScreen() {
                 <View pointerEvents="none" style={styles.heroCircleSmall} />
                 <View style={[styles.heroCopy, isDesktop && styles.heroCopyWide]}>
                   <Text style={styles.eyebrow}>✦  YOUR LOCAL STOREFRONT</Text>
-                  <Text numberOfLines={2} style={[styles.heroTitle, isDesktop && styles.heroTitleWide]}>
-                    {shop.business_name}
-                  </Text>
+                  <LocalizedText numberOfLines={2} style={[styles.heroTitle, isDesktop && styles.heroTitleWide]} text={shop.business_name} />
                   <Text style={styles.heroSubtitle}>
                     Discover products from this FreshCart business.
                   </Text>
@@ -249,10 +250,13 @@ export default function ShopStorefrontScreen() {
                       </Text>
                     </View>
                     <FollowButton businessId={shop.id} shopName={shop.business_name} />
-                    <Text numberOfLines={1} style={styles.shopLocation}>
-                      ⌖ {[shop.village, shop.taluk, shop.district].filter(Boolean).join(', ') ||
+                    <LocalizedText
+                      numberOfLines={1}
+                      style={styles.shopLocation}
+                      prefix="⌖ "
+                      text={[shop.village, shop.taluk, shop.district].filter(Boolean).join(', ') ||
                         'Location not listed'}
-                    </Text>
+                    />
                   </View>
                   <Pressable
                     accessibilityRole="button"
@@ -280,9 +284,7 @@ export default function ShopStorefrontScreen() {
                       </Text>
                     </View>
                     <Text style={styles.heroIdentityLabel}>LOCAL BUSINESS</Text>
-                    <Text numberOfLines={1} style={styles.heroIdentityName}>
-                      {shop.business_name}
-                    </Text>
+                    <LocalizedText numberOfLines={1} style={styles.heroIdentityName} text={shop.business_name} />
                     <View style={styles.heroIdentityDivider} />
                     <Text style={styles.heroIdentityCount}>
                       {products.length} {products.length === 1 ? 'product' : 'products'} to explore
@@ -384,8 +386,8 @@ export default function ShopStorefrontScreen() {
                           </View>
                         ) : null}
                         <View style={styles.productInfo}>
-                          <Text numberOfLines={2} style={styles.productName}>{product.name}</Text>
-                          <Text style={styles.productUnit}>{product.unit}</Text>
+                          <LocalizedText numberOfLines={2} style={styles.productName} text={product.name} />
+                          <LocalizedText style={styles.productUnit} text={product.unit} />
                           <View style={[styles.productFooter, !isTablet && styles.productFooterStacked]}>
                             <View style={styles.priceGroup}>
                               <Text style={styles.productPrice}>
@@ -410,8 +412,8 @@ export default function ShopStorefrontScreen() {
                                 styles.addButton,
                                 pressed && styles.pressed,
                               ]}>
-                              <Text style={styles.addButtonText}>
-                                {addedProductId === product.id ? 'Added ✓' : 'Add to cart +'}
+                              <Text style={[styles.addButtonText, { flexShrink: 1 }]}>
+                                                              {addedProductId === product.id ? `${t('added')} ✓` : `${t('addToCart')} +`}
                               </Text>
                             </Pressable>
                           </View>
@@ -476,7 +478,7 @@ function CategoryTile({
           <Text style={styles.categoryFallbackText}>✳</Text>
         </View>
       )}
-      <Text numberOfLines={1} style={styles.categoryTileText}>{label}</Text>
+      <LocalizedText numberOfLines={1} style={styles.categoryTileText} text={label} />
     </Pressable>
   );
 }

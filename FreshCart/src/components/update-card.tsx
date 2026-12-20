@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { AppText as Text } from '@/components/app-text';
+import { LocalizedText } from '@/components/localized-text';
 import { relativeTime, UPDATE_STYLES, type UpdateType } from '@/lib/shop-updates';
 
 export type UpdateCardData = {
@@ -59,13 +60,13 @@ export function UpdateCard({ update, shopName, location, now, followSlot, onShop
       <View style={styles.body}>
         <View style={styles.header}>
           <View style={styles.shopInfo}>
-            <Text numberOfLines={1} style={styles.shop}>{shopName} <Text style={styles.verified}>✓</Text></Text>
-            <Text numberOfLines={1} style={styles.location}>{location}</Text>
+            <LocalizedText numberOfLines={1} style={styles.shop} text={shopName} suffix=" ✓" />
+                        <LocalizedText numberOfLines={1} style={styles.location} text={location} />
           </View>
           {followSlot}
         </View>
-        <Text numberOfLines={2} style={styles.title}>{update.title}</Text>
-        <Text numberOfLines={2} style={styles.description}>{update.description || ' '}</Text>
+        <LocalizedText numberOfLines={2} style={styles.title} text={update.title} />
+                <LocalizedText numberOfLines={2} style={styles.description} text={update.description || ' '} />
         <Pressable accessibilityRole="link" accessibilityLabel={`Shop now at ${shopName}`} disabled={!onShop} onPress={onShop} style={styles.cta}>
           <Text style={styles.ctaText}>Shop Now →</Text>
         </Pressable>

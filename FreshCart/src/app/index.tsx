@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
@@ -24,10 +25,31 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText as Text } from '@/components/app-text';
 import { KeralaLocationSelectors } from '@/components/kerala-location-selectors';
 import { FollowButton } from '@/components/follow-button';
+import { LocalizedText } from '@/components/localized-text';
 import { useNavigationState } from '@/contexts/navigation-context';
 import { useKeralaLocations } from '@/hooks/use-kerala-locations';
 import { useResponsiveBreakpoint } from '@/hooks/use-responsive-breakpoint';
 import { supabase } from '@/lib/supabase';
+
+type IconName = keyof typeof Ionicons.glyphMap;
+
+const HOME_CATEGORIES: { label: string; icon: IconName }[] = [
+  { label: 'All', icon: 'grid' },
+  { label: 'Fruits', icon: 'nutrition-outline' },
+  { label: 'Vegetables', icon: 'leaf-outline' },
+  { label: 'Groceries', icon: 'basket-outline' },
+  { label: 'Dairy', icon: 'water-outline' },
+  { label: 'Grains', icon: 'flower-outline' },
+  { label: 'Beverages', icon: 'cafe-outline' },
+  { label: 'Offers', icon: 'pricetag-outline' },
+];
+
+const TRUST_POINTS: { label: string; icon: IconName }[] = [
+  { label: 'Secure & Trusted', icon: 'shield-checkmark-outline' },
+  { label: 'Fast & Reliable', icon: 'flash-outline' },
+  { label: '24/7 Support', icon: 'headset-outline' },
+  { label: 'Grow Your Business', icon: 'trending-up-outline' },
+];
 
 const GREEN = '#138a39';
 const DARK_GREEN = '#07552c';
@@ -56,7 +78,10 @@ function getErrorMessage(error: unknown, fallback: string) {
 }
 
 export default function HomeScreen() {
+  const isDesktop = useResponsiveBreakpoint(1100);
   const isWide = useResponsiveBreakpoint(760);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [shopsTop, setShopsTop] = useState(0);
   const isTablet = useResponsiveBreakpoint(600);
   const { query, setQuery, district: selectedDistrict, setDistrict: setSelectedDistrict, taluk: selectedTaluk, setTaluk: setSelectedTaluk, village: selectedVillage, setVillage: setSelectedVillage, authRequest, setAuthRequest } = useNavigationState();
   const {
@@ -434,11 +459,65 @@ export default function HomeScreen() {
     }
   }
 
+  const gridItems = useMemo(() => {
+    const items: ({ promo: true } | { promo?: false; shop: Shop })[] = visibleShops.map((shop) => ({ shop }));
+    const promoIndex = isDesktop ? Math.min(3, items.length) : items.length;
+    items.splice(promoIndex, 0, { promo: true });
+    return items;
+  }, [visibleShops, isDesktop]);
+
   return (
     <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safeArea}>
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[styles.page, { paddingBottom: isWide ? 36 : 92 }]}
         showsVerticalScrollIndicator={false}>
+      <View style={[styles.hero, isWide && styles.heroWide]}>
+        <Image
+          source={require('../../assets/images/store/hero-banner.png')}
+          style={styles.heroImage}
+          contentFit="cover"
+          contentPosition={{ right: 0, bottom: 0 }}
+        />
+        <View style={styles.heroInner}>
+        <View style={[styles.heroCopy, isWide && styles.heroCopyWide]}>
+          <View style={styles.welcomePill}>
+            <Ionicons name="leaf" size={14} color="#16a34a" />
+            <Text style={styles.welcomePillText}>Welcome to FreshCart</Text>
+          </View>
+          <Text style={styles.directoryTitle}>
+            <Text style={[styles.directoryTitleDark, isWide && styles.directoryTitleDarkWide]}>Your Trusted{'\n'}</Text>
+            <Text style={[styles.directoryTitleGreen, isWide && styles.directoryTitleGreenWide]}>B2B & B2C</Text>
+            <Text style={[styles.directoryTitleDark, isWide && styles.directoryTitleDarkWide]}> Marketplace</Text>
+          </Text>
+          <Text style={styles.directorySubtitle}>
+            Connect with verified businesses and grow your business with FreshCart.
+          </Text>
+          <View style={styles.heroButtons}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => scrollRef.current?.scrollTo({ y: Math.max(shopsTop - 12, 0), animated: true })}
+              style={({ pressed }) => [styles.heroButton, pressed && styles.authPressed]}>
+              <Text style={styles.heroButtonText}>Explore Shop</Text>
+              <Ionicons name="arrow-forward" size={16} color="#ffffff" />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/offers')}
+              style={({ pressed }) => [styles.heroButtonOutline, pressed && styles.authPressed]}>
+              <Ionicons name="play-circle-outline" size={18} color="#16a34a" />
+              <Text style={styles.heroButtonOutlineText}>Know More</Text>
+            </Pressable>
+          </View>
+        </View>
+        </View>
+        <View pointerEvents="none" style={styles.heroDotsRow}>
+          <View style={[styles.heroDot, styles.heroDotActive]} />
+          <View style={styles.heroDot} />
+          <View style={styles.heroDot} />
+        </View>
+      </View>
+
         <View style={styles.content}>
           {homeNotice ? (
             <View
@@ -453,32 +532,25 @@ export default function HomeScreen() {
             </View>
           ) : null}
 
-          <View style={[styles.hero, isWide && styles.heroWide]}>
-            <Image
-              source={require('../../assets/images/store/fresh-vegetable-basket.png')}
-              style={styles.heroImage}
-              contentFit="cover"
-            />
-            <View style={styles.heroWash} />
-            <View style={[styles.heroCopy, isWide && styles.heroCopyWide]}>
-              <Text style={styles.directoryEyebrow}>—  SHOP LOCAL, SHOP FRESH  —</Text>
-              <Text style={[styles.directoryTitle, isWide && styles.directoryTitleWide]}>
-                <Text style={[styles.directoryTitleDark, isWide && styles.directoryTitleDarkWide]}>Find your next </Text>
-                <Text style={[styles.directoryTitleGreen, isWide && styles.directoryTitleGreenWide]}>favourite </Text>
-                <Text style={[styles.directoryTitleDark, isWide && styles.directoryTitleDarkWide]}>shop</Text>
-              </Text>
-              <Text style={styles.directorySubtitle}>
-                Browse approved FreshCart businesses by district, taluk, and village.
-              </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>
+            {HOME_CATEGORIES.map((category) => (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => router.push('/shop')}
-                style={({ pressed }) => [styles.heroButton, pressed && styles.authPressed]}>
-                <Text style={styles.heroButtonText}>Explore Shops  →</Text>
+                key={category.label}
+                onPress={() => {
+                  if (category.label === 'All') {
+                    setQuery('');
+                  } else {
+                    setQuery(category.label);
+                    router.push('/search');
+                  }
+                }}
+                style={[styles.categoryChip, category.label === 'All' && styles.categoryChipActive]}>
+                <Ionicons name={category.icon} size={16} color={category.label === 'All' ? '#ffffff' : '#16a34a'} />
+                <Text style={[styles.categoryText, category.label === 'All' && styles.categoryTextActive]}>{category.label}</Text>
               </Pressable>
-            </View>
-          </View>
-
+            ))}
+          </ScrollView>
           <View style={styles.locationFilters}>
             <KeralaLocationSelectors
               district={selectedDistrict}
@@ -499,7 +571,7 @@ export default function HomeScreen() {
             ) : null}
           </View>
 
-          <View style={styles.shopSection}>
+          <View style={styles.shopSection} onLayout={(event) => setShopsTop(event.nativeEvent.layout.y)}>
             <View style={styles.shopSectionHeading}>
             <View style={styles.shopHeadingCopy}>
               <View style={styles.shopHeadingIcon}>
@@ -553,12 +625,39 @@ export default function HomeScreen() {
               </View>
             ) : visibleShops.length ? (
               <View style={styles.shopGrid}>
-                {visibleShops.map((shop) => (
+                {gridItems.map((item) => item.promo ? (
+                  <View
+                    key="special-offers"
+                    style={[styles.offerPromoCard, { flexBasis: isDesktop ? '23.5%' : isTablet ? '47.5%' : '100%' }]}>
+                    <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 100">
+                      <Defs>
+                        <LinearGradient id="promoGradient" x1="0" y1="0" x2="1" y2="1">
+                          <Stop offset="0" stopColor="#15803d" />
+                          <Stop offset="1" stopColor="#22c55e" />
+                        </LinearGradient>
+                      </Defs>
+                      <Rect x="0" y="0" width="100" height="100" fill="url(#promoGradient)" />
+                    </Svg>
+                    <Text style={styles.offerPromoEyebrow}>Special Offers</Text>
+                    <Text style={styles.offerPromoTitle}>Grow More{'\n'}Save More!</Text>
+                    <Pressable accessibilityRole="button" onPress={() => router.push('/offers')} style={styles.offerPromoButton}>
+                      <Text style={styles.offerPromoButtonText}>Explore Offers</Text>
+                      <Ionicons name="arrow-forward" size={14} color="#15803d" />
+                    </Pressable>
+                    <Image
+                      accessibilityElementsHidden
+                      contentFit="cover"
+                      contentPosition={{ right: 0, bottom: 0 }}
+                      source={require('../../assets/images/store/hero-banner.png')}
+                      style={styles.offerPromoImage}
+                    />
+                  </View>
+                ) : (() => { const shop = item.shop; return (
                   <View
                     key={shop.id}
                     style={[
                       styles.shopCard,
-                      { flexBasis: isWide ? '31.5%' : isTablet ? '47.5%' : '100%' },
+                      { flexBasis: isDesktop ? '23.5%' : isTablet ? '47.5%' : '100%' },
                       isWide && styles.shopCardWide,
                       isTablet && !isWide && styles.shopCardTablet,
                     ]}>
@@ -601,25 +700,24 @@ export default function HomeScreen() {
                           {shop.business_name.slice(0, 1).toUpperCase()}
                         </Text>
                         <View style={styles.verifiedMark}>
-                          <Text style={styles.verifiedMarkText}>✓</Text>
+                          <Ionicons name="checkmark" size={11} color="#ffffff" />
                         </View>
                       </View>
                       <Text numberOfLines={1} style={styles.businessTypeBadge}>
                         {shop.business_type || 'Business'}
                       </Text>
                     </View>
-                    <Image
-                      accessibilityElementsHidden
-                      contentFit="contain"
-                      source={require('../../assets/images/store/storefront-illustration.png')}
-                      style={styles.shopIllustration}
-                    />
-                    <Text numberOfLines={2} style={styles.shopName}>{shop.business_name}</Text>
+                    <View accessibilityElementsHidden style={styles.shopStoreIcon}>
+                      <Ionicons name="storefront" size={64} color="#16a34a" />
+                    </View>
+                    <LocalizedText numberOfLines={2} style={styles.shopName} text={shop.business_name} />
                     <View style={styles.shopLocationRow}>
-                      <Text style={styles.locationPin}>●</Text>
-                      <Text numberOfLines={1} style={styles.shopLocation}>
-                        {[shop.district, shop.taluk].filter(Boolean).join(', ') || 'Kerala'}
-                      </Text>
+                      <Ionicons name="location" size={14} color="#16a34a" />
+                                          <LocalizedText
+                                            numberOfLines={1}
+                                            style={styles.shopLocation}
+                                            text={[shop.district, shop.taluk].filter(Boolean).join(', ') || 'Kerala'}
+                                          />
                     </View>
                     </Pressable>
                     <View style={styles.shopActions}>
@@ -628,7 +726,8 @@ export default function HomeScreen() {
                         accessibilityLabel={`Visit ${shop.business_name}`}
                         onPress={() => router.push({ pathname: '/shop', params: { id: shop.id } })}
                         style={styles.shopCardLinkPill}>
-                        <Text style={styles.shopCardLink}>▣  Visit Shop <Text style={styles.buttonArrow}>→</Text></Text>
+                        <Text style={styles.shopCardLink}>Visit Shop</Text>
+                        <Ionicons name="arrow-forward" size={13} color="#16a34a" />
                       </Pressable>
                       <View style={styles.shopFollowSlot}>
                         <FollowButton stretch businessId={shop.id} shopName={shop.business_name} />
@@ -636,7 +735,7 @@ export default function HomeScreen() {
                     </View>
                     </View>
                   </View>
-                ))}
+                ); })())}
               </View>
             ) : (
               <View style={styles.directoryEmpty}>
@@ -647,6 +746,14 @@ export default function HomeScreen() {
                 </Text>
               </View>
             )}
+          </View>
+          <View style={[styles.trustStrip, !isTablet && styles.trustStripStacked]}>
+            {TRUST_POINTS.map((point) => (
+              <View key={point.label} style={styles.trustItem}>
+                <Ionicons name={point.icon} size={24} color="#16a34a" />
+                <Text style={styles.trustText}>{point.label}</Text>
+              </View>
+            ))}
           </View>
         </View>
       </ScrollView>
@@ -1165,15 +1272,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   hero: {
-    height: 270,
-    marginTop: 8,
+    width: '100%',
+    height: 300,
     marginBottom: 18,
     overflow: 'hidden',
-    borderRadius: 20,
     backgroundColor: '#edf7eb',
   },
   heroWide: {
-    height: 288,
+    height: 340,
   },
   heroImage: {
     position: 'absolute',
@@ -1193,16 +1299,22 @@ const styles = StyleSheet.create({
   },
   heroCopy: {
     position: 'relative',
-    width: '62%',
+    width: '70%',
     height: '100%',
     justifyContent: 'center',
-    paddingLeft: 24,
+    paddingLeft: 20,
     paddingRight: 12,
   },
+  heroInner: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 1320,
+    alignSelf: 'center',
+  },
   heroCopyWide: {
-    width: '50%',
-    maxWidth: 560,
-    paddingLeft: 38,
+    width: '60%',
+    maxWidth: 720,
+    paddingLeft: 20,
     paddingRight: 24,
   },
   directoryEyebrow: {
@@ -1230,12 +1342,12 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   directoryTitleDarkWide: {
-    fontSize: 38,
-    lineHeight: 44,
+    fontSize: 44,
+    lineHeight: 52,
   },
   directoryTitleGreenWide: {
-    fontSize: 38,
-    lineHeight: 44,
+    fontSize: 44,
+    lineHeight: 52,
   },
   directorySubtitle: {
     maxWidth: 430,
@@ -1245,6 +1357,8 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   heroButton: {
+    flexDirection: 'row',
+    gap: 8,
     alignSelf: 'flex-start',
     minHeight: 46,
     alignItems: 'center',
@@ -1259,7 +1373,89 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
-  locationFilters: {
+  welcomePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.8)',
+  },
+  welcomePillText: { color: '#0b5d2a', fontSize: 11, fontWeight: '700' },
+  heroButtons: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
+  heroButtonOutline: {
+    flexDirection: 'row',
+    gap: 8,
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
+    paddingHorizontal: 20,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    borderColor: GREEN,
+    backgroundColor: 'rgba(255,255,255,0.85)',
+  },
+  heroButtonOutlineText: { color: GREEN, fontSize: 12, fontWeight: '800' },
+  heroDotsRow: { position: 'absolute', bottom: 12, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  heroDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.75)' },
+  heroDotActive: { width: 20, backgroundColor: '#16a34a' },
+  shopStoreIcon: { height: 96, alignItems: 'center', justifyContent: 'center' },
+  offerPromoCard: { minHeight: 350, overflow: 'hidden', borderRadius: 16, padding: 20, backgroundColor: '#15803d' },
+  offerPromoEyebrow: { color: '#dcfce7', fontSize: 13, fontWeight: '700' },
+  offerPromoTitle: { color: '#ffffff', fontSize: 28, lineHeight: 34, fontWeight: '800', marginTop: 6 },
+  offerPromoButton: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', height: 38, paddingHorizontal: 16, marginTop: 16, borderRadius: 19, backgroundColor: '#ffffff', zIndex: 1 },
+  offerPromoButtonText: { color: '#15803d', fontSize: 12, fontWeight: '800' },
+  offerPromoImage: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 170 },
+  categoryRow: { gap: 10, paddingBottom: 18, paddingRight: 8 },
+  categoryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    height: 42,
+    paddingHorizontal: 16,
+    borderRadius: 21,
+    borderWidth: 1,
+    borderColor: '#dbe7dc',
+    backgroundColor: '#ffffff',
+  },
+  categoryChipActive: { backgroundColor: GREEN, borderColor: GREEN },
+  categoryEmoji: { fontSize: 15 },
+  categoryText: { color: '#26392c', fontSize: 13, fontWeight: '600' },
+  categoryTextActive: { color: '#ffffff', fontWeight: '800' },
+  offerBanner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 14,
+    padding: 22,
+    marginBottom: 18,
+    borderRadius: 20,
+    backgroundColor: '#138a39',
+  },
+  offerCopy: { gap: 4 },
+  offerEyebrow: { color: '#d4f5d9', fontSize: 12, fontWeight: '700' },
+  offerTitle: { color: '#ffffff', fontSize: 26, fontWeight: '800' },
+  offerButton: { paddingHorizontal: 20, height: 42, justifyContent: 'center', borderRadius: 21, backgroundColor: '#ffffff' },
+  offerButtonText: { color: '#0b5d2a', fontSize: 12, fontWeight: '800' },
+  trustStrip: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-around',
+    gap: 14,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    marginBottom: 28,
+    borderRadius: 18,
+    backgroundColor: '#eef8ec',
+  },
+  trustStripStacked: { justifyContent: 'flex-start' },
+  trustItem: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  trustIcon: { fontSize: 20 },
+  trustText: { color: '#1f3a28', fontSize: 13, fontWeight: '700' },  locationFilters: {
     width: '100%',
     flexDirection: 'column',
     gap: 12,
@@ -1386,7 +1582,7 @@ const styles = StyleSheet.create({
     position: 'relative',
     borderWidth: 1,
     borderColor: '#dfe6df',
-    borderRadius: 20,
+    borderRadius: 16,
     backgroundColor: '#ffffff',
     shadowColor: '#18351f',
     shadowOffset: { width: 0, height: 5 },
@@ -1523,16 +1719,18 @@ const styles = StyleSheet.create({
   },
   shopCardLink: {
     color: '#28773a',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   shopCardLinkPill: {
     flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 999,
+    paddingHorizontal: 12,
+    borderRadius: 21,
     borderWidth: 1,
     borderColor: GREEN,
     backgroundColor: '#ffffff',
@@ -2320,3 +2518,5 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 });
+
+

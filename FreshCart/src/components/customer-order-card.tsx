@@ -5,6 +5,7 @@ import { OrderStatusBadge } from '@/components/order-status-badge';
 import { FlipkartOrderTracker } from '@/components/flipkart-order-tracker';
 import { OrderChips, OrderItemsList, OrderTotals } from '@/components/order-parts';
 import { Palette } from '@/constants/palette';
+import { useLanguage } from '@/context/LanguageContext';
 import { formatDateTime } from '@/lib/format';
 import { getStatusMeta, type Order } from '@/lib/orders';
 
@@ -25,6 +26,7 @@ export function CustomerOrderCard({
 }: CustomerOrderCardProps) {
   const note = getStatusMeta(order.status).customerNote;
   const itemCount = order.items.length;
+  const { t } = useLanguage();
 
   return (
     <View style={styles.card}>
@@ -83,13 +85,13 @@ export function CustomerOrderCard({
 
       {order.fulfillmentType === 'delivery' && order.deliveryAddress ? (
         <View style={styles.detailBlock}>
-          <Text style={styles.detailLabel}>Delivery address</Text>
+          <Text style={[styles.detailLabel, { flexShrink: 1 }]}>{t('deliveryAddress')}</Text>
           <Text style={styles.detailValue}>{order.deliveryAddress}</Text>
         </View>
       ) : null}
       {order.customerPhone ? (
         <View style={styles.detailBlock}>
-          <Text style={styles.detailLabel}>Contact number</Text>
+          <Text style={[styles.detailLabel, { flexShrink: 1 }]}>{t('contactNumber')}</Text>
           <Text style={styles.detailValue}>{order.customerPhone}</Text>
         </View>
       ) : null}
@@ -111,7 +113,7 @@ export function CustomerOrderCard({
           {cancelling ? (
             <ActivityIndicator color={Palette.danger} size="small" />
           ) : (
-            <Text style={styles.cancelButtonText}>Cancel order</Text>
+            <Text style={[styles.cancelButtonText, { flexShrink: 1 }]}>{t('cancelOrder')}</Text>
           )}
         </Pressable>
       ) : null}
