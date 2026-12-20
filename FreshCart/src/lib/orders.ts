@@ -412,11 +412,13 @@ export type DeliveryStaff = {
   fullName: string;
   phone: string;
   email: string;
+  pairingCode: string;
   isActive: boolean;
   createdAt: string;
 };
 
 type DeliveryStaffRow = {
+  pairing_code?: string | null;
   id: string;
   business_id: string;
   user_id: string | null;
@@ -435,6 +437,7 @@ function toDeliveryStaff(row: DeliveryStaffRow): DeliveryStaff {
     fullName: row.full_name,
     phone: row.phone,
     email: row.email ?? '',
+    pairingCode: row.pairing_code ?? '',
     isActive: row.is_active,
     createdAt: row.created_at,
   };
@@ -443,7 +446,7 @@ function toDeliveryStaff(row: DeliveryStaffRow): DeliveryStaff {
 export async function fetchDeliveryStaff(businessId: string) {
   const { data, error } = await supabase
     .from('delivery_staff')
-    .select('id, business_id, user_id, full_name, phone, email, is_active, created_at')
+    .select('id, business_id, user_id, full_name, phone, email, pairing_code, is_active, created_at')
     .eq('business_id', businessId)
     .order('full_name');
   if (error) throw error;
@@ -452,6 +455,11 @@ export async function fetchDeliveryStaff(businessId: string) {
 
 export async function claimDeliveryStaffProfile(phone: string) {
   const { error } = await supabase.rpc('claim_delivery_staff_profile', { p_phone: phone.trim() });
+  if (error) throw error;
+}
+
+export async function leaveDeliveryTeam(userId: string) {
+  const { error } = await supabase.from('delivery_staff').update({ user_id: null }).eq('user_id', userId);
   if (error) throw error;
 }
 

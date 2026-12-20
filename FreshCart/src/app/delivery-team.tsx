@@ -18,6 +18,7 @@ export default function DeliveryTeamScreen() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [success, setSuccess] = useState('');
+  const [newCode, setNewCode] = useState<{ code: string; name: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -47,38 +48,52 @@ export default function DeliveryTeamScreen() {
   async function addStaff() {
     const phoneDigits = phone.replace(/\D/g, '');
     const cleanEmail = email.trim().toLowerCase();
-    if (!business || !name.trim() || phoneDigits.length !== 10 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    if (!business || !name.trim() || phoneDigits.length !== 10 || (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))) {
       setSuccess('');
-      setFeedback('Enter the full name, a 10-digit phone number and a valid login email.');
+      setFeedback('Enter the full name and a 10-digit phone number.');
       return;
     }
     setSaving(true);
     setFeedback('');
     setSuccess('');
+    setNewCode(null);
     try {
-      // Best effort: link right away if the deliveryman already has an account; otherwise they link on first sign-in.
-      const { data: byEmail } = await supabase.from('profiles').select('auth_user_id').ilike('email', cleanEmail).limit(1).maybeSingle();
-      const existing = byEmail ?? (await supabase.from('profiles').select('auth_user_id').eq('phone', phoneDigits).limit(1).maybeSingle()).data;
-      const { error } = await supabase.from('delivery_staff').insert({
+      const { data, error } = await supabase.from('delivery_staff').insert({
         business_id: business.id,
-        user_id: existing?.auth_user_id ?? null,
         full_name: name.trim(),
         phone: phoneDigits,
-        email: cleanEmail,
+        email: cleanEmail || null,
         is_active: true,
-      });
+      }).select('pairing_code').single();
       if (error) throw error;
+      setNewCode({ code: (data as { pairing_code: string | null } | null)?.pairing_code ?? '', name: name.trim() });
       setName('');
       setPhone('');
       setEmail('');
-      setSuccess(existing?.auth_user_id
-        ? 'Deliveryman added and linked! They can now view assigned orders.'
-        : 'Deliveryman added! Ask them to sign up/login using this email to view assigned orders.');
       await load();
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : 'Unable to add this delivery person.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function copyCode(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setSuccess('Code copied!');
+    } catch {
+      setSuccess(`Code: ${value}`);
+    }
+  }
+
+  async function regenerateCode(person: DeliveryStaff) {
+    try {
+      const { error } = await supabase.rpc('regenerate_delivery_pairing_code', { p_staff_id: person.id });
+      if (error) throw error;
+      await load();
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Unable to generate a new code.');
     }
   }
 
@@ -118,13 +133,20 @@ export default function DeliveryTeamScreen() {
           <TextInput value={name} onChangeText={setName} placeholder="Full name" placeholderTextColor="#8b958d" style={styles.input} />
           <Text style={styles.label}>Phone Number * (10 digits)</Text>
           <TextInput value={phone} onChangeText={(value) => setPhone(value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit phone number" placeholderTextColor="#8b958d" keyboardType="phone-pad" maxLength={10} style={styles.input} />
-          <Text style={styles.label}>Login Email *</Text>
+          <Text style={styles.label}>Email (optional)</Text>
           <TextInput value={email} onChangeText={setEmail} placeholder="deliveryman@example.com" placeholderTextColor="#8b958d" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" style={styles.input} />
-          <Text style={styles.hint}>The deliveryman signs up or logs in with this email (Delivery Partner option) and their account links automatically.</Text>
           <Pressable disabled={saving} onPress={() => void addStaff()} style={[styles.button, saving && styles.disabled]}>
             {saving ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.buttonText}>Add Deliveryman</Text>}
           </Pressable>
         </View>
+        {newCode ? (
+          <View style={styles.codeCard}>
+            <Text style={styles.codeTitle}>✓ {newCode.name} added!</Text>
+            <Text style={styles.codeDigits}>{formatCode(newCode.code)}</Text>
+            <Pressable onPress={() => void copyCode(newCode.code)} style={styles.copyButton}><Text style={styles.buttonText}>Copy Code</Text></Pressable>
+            <Text style={styles.codeHint}>Share this 6-digit code with your deliveryman. They can tap &apos;Delivery Partner&apos; and enter this code to join your shop immediately without creating an account.</Text>
+          </View>
+        ) : null}
         {success ? <Text style={styles.success}>{success}</Text> : null}
         {feedback ? <Text style={styles.feedback}>{feedback}</Text> : null}
         {loading ? <ActivityIndicator color={Palette.green} /> : staff.map((person) => (
@@ -133,8 +155,12 @@ export default function DeliveryTeamScreen() {
               <Text style={styles.personName}>{person.fullName}</Text>
               <Text style={styles.personPhone}>{person.phone}{person.email ? ` · ${person.email}` : ''}</Text>
               <View style={styles.badges}>
-                <Text style={[styles.badge, person.userId ? styles.badgeLinked : styles.badgePending]}>{person.userId ? 'Linked' : 'Pending First Login'}</Text>
+                <Text style={[styles.badge, person.userId ? styles.badgeLinked : styles.badgePending]}>{person.userId ? 'Connected / Paired' : 'Waiting for Pairing'}</Text>
                 <Text style={[styles.badge, person.isActive ? styles.badgeLinked : styles.badgeInactive]}>{person.isActive ? 'Active' : 'Inactive'}</Text>
+              </View>
+              <View style={styles.badges}>
+                <Text style={styles.personCode}>Code: {formatCode(person.pairingCode) || '—'}</Text>
+                <Pressable onPress={() => void regenerateCode(person)}><Text style={styles.action}>New Code</Text></Pressable>
               </View>
             </View>
             <Pressable onPress={() => void toggleStaff(person)}><Text style={styles.action}>{person.isActive ? 'Set Inactive' : 'Set Active'}</Text></Pressable>
@@ -147,7 +173,17 @@ export default function DeliveryTeamScreen() {
   );
 }
 
+function formatCode(code: string) {
+  return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+}
+
 const styles = StyleSheet.create({
+  codeCard: { gap: 8, padding: 18, alignItems: 'center', borderRadius: 16, backgroundColor: '#eaf7e9', borderWidth: 2, borderColor: Palette.green },
+  codeTitle: { color: Palette.darkGreen, fontSize: 14, fontWeight: '800' },
+  codeDigits: { color: Palette.darkGreen, fontSize: 44, fontWeight: '900', letterSpacing: 6 },
+  codeHint: { color: Palette.darkGreen, fontSize: 12, lineHeight: 17, textAlign: 'center' },
+  copyButton: { minHeight: 40, paddingHorizontal: 22, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: Palette.green },
+  personCode: { color: Palette.text, fontSize: 12, fontWeight: '800', letterSpacing: 1 },
   safeArea: { flex: 1, backgroundColor: '#f5f8f3' },
   frame: { flex: 1, flexDirection: 'row' },
   main: { flex: 1 },
