@@ -7,62 +7,100 @@ import { AppText as Text } from '@/components/app-text';
 import { useLanguage } from '@/context/LanguageContext';
 import { OrderItemsList } from '@/components/order-parts';
 import { Palette } from '@/constants/palette';
+import { useNavigationState } from '@/contexts/navigation-context';
 import { useDeliveryOrders } from '@/hooks/use-delivery-orders';
 import { formatCurrency } from '@/lib/format';
-import { claimDeliveryStaffProfile, getOrderErrorMessage } from '@/lib/orders';
+import { getOrderErrorMessage, leaveDeliveryTeam } from '@/lib/orders';
+import { supabase } from '@/lib/supabase';
 
 type DeliveryOrder = ReturnType<typeof useDeliveryOrders>['orders'][number];
 
 export default function DeliveryScreen() {
   const { orders, partner, status, error, feedback, dismissFeedback, verify, verifyingId, refresh } = useDeliveryOrders();
   const { t } = useLanguage();
+  const { setAuthRequest } = useNavigationState();
   const [enteredOtp, setEnteredOtp] = useState<Record<string, string>>({});
   const [tab, setTab] = useState<'active' | 'completed'>('active');
-  const [linkPhone, setLinkPhone] = useState('');
-  const [linking, setLinking] = useState(false);
-  const [linkMessage, setLinkMessage] = useState('');
+  const [code, setCode] = useState('');
+  const [joining, setJoining] = useState(false);
+  const [joinMessage, setJoinMessage] = useState('');
+  const [joinedShop, setJoinedShop] = useState('');
   const active = orders.filter((order) => order.status !== 'delivered' && order.status !== 'cancelled' && order.status !== 'rejected');
   const completed = orders.filter((order) => !active.includes(order));
 
-  async function linkAccount() {
-    if (linkPhone.replace(/\D/g, '').length < 10) {
-      setLinkMessage('Enter the 10-digit phone number your shop owner registered.');
+  async function joinTeam() {
+    if (code.length !== 6) {
+      setJoinMessage('Enter the 6-digit code from your shopkeeper.');
       return;
     }
-    setLinking(true);
-    setLinkMessage('');
+    setJoining(true);
+    setJoinMessage('');
     try {
-      await claimDeliveryStaffProfile(linkPhone);
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData.session) {
+        setJoinMessage('Please sign in first.');
+        return;
+      }
+      const { data, error: rpcError } = await supabase.rpc('join_delivery_team_with_code', { p_pairing_code: code });
+      if (rpcError) throw rpcError;
+      const result = (data ?? {}) as { success?: boolean; message?: string; business_name?: string; shop_name?: string };
+      if (result.success !== true) {
+        setJoinMessage(result.message || 'Invalid or expired code. Please check with your shopkeeper.');
+        return;
+      }
+      setJoinedShop(result.business_name || result.shop_name || 'your shop');
+      setCode('');
       await refresh();
-      setLinkMessage('Checked. If the number matches a delivery team member, your deliveries will appear.');
-    } catch (linkError) {
-      setLinkMessage(getOrderErrorMessage(linkError, 'Unable to link this phone number.'));
+    } catch (joinError) {
+      setJoinMessage(getOrderErrorMessage(joinError, 'Unable to join the delivery team.'));
     } finally {
-      setLinking(false);
+      setJoining(false);
+    }
+  }
+
+  async function leaveShop() {
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.user) await leaveDeliveryTeam(data.session.user.id);
+      setJoinedShop('');
+      await refresh();
+    } catch (leaveError) {
+      setJoinMessage(getOrderErrorMessage(leaveError, 'Unable to leave this shop.'));
     }
   }
 
   if (status === 'loading') return <SafeAreaView style={styles.center}><ActivityIndicator color={Palette.green} /></SafeAreaView>;
-  if (status === 'signed-out' || status === 'error') {
+  if (status === 'signed-out') {
     return (
       <SafeAreaView style={styles.center}>
-        <Text style={[styles.title, { flexShrink: 1 }]}>{status === 'signed-out' ? t('signInDeliveryPartner') : t('somethingWentWrong')}</Text>
-        <Text style={styles.message}>{status === 'signed-out' ? 'Use the email your shop owner added under Delivery Team. Choose “Login as Delivery Partner”, or create a Delivery Partner account.' : error}</Text>
-        <Pressable onPress={() => status === 'signed-out' ? router.replace('/') : void refresh()} style={styles.button}><Text style={styles.buttonText}>{status === 'signed-out' ? 'Go to sign in' : 'Try again'}</Text></Pressable>
+        <Text style={[styles.title, { flexShrink: 1 }]}>Become a Delivery Partner</Text>
+        <Text style={styles.message}>Sign in or create a customer account to join a shop as a delivery partner.</Text>
+        <Pressable onPress={() => { setAuthRequest('login'); router.replace('/'); }} style={styles.button}>
+          <Text style={styles.buttonText}>Sign in or Create a Customer Account to Join as a Delivery Partner</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
+  }
+  if (status === 'error') {
+    return (
+      <SafeAreaView style={styles.center}>
+        <Text style={[styles.title, { flexShrink: 1 }]}>{t('somethingWentWrong')}</Text>
+        <Text style={styles.message}>{error}</Text>
+        <Pressable onPress={() => void refresh()} style={styles.button}><Text style={styles.buttonText}>Try again</Text></Pressable>
       </SafeAreaView>
     );
   }
   if (status === 'unlinked' || !partner) {
     return (
       <SafeAreaView style={styles.center}>
-        <Text style={[styles.title, { flexShrink: 1 }]}>{t('linkDeliveryAccount')}</Text>
-        <Text style={styles.message}>We couldn’t find a delivery profile for your account yet. Enter the phone number your shop owner registered, or ask them to add your email/phone under Delivery Team.</Text>
+        <Text style={[styles.title, { flexShrink: 1 }]}>Become a Delivery Partner</Text>
+        <Text style={styles.message}>Enter the 6-digit pairing code your shop owner gave you. You can keep using your customer account as usual.</Text>
         <View style={styles.linkBox}>
-          <TextInput keyboardType="phone-pad" maxLength={15} onChangeText={setLinkPhone} placeholder="Enter Registered Phone Number to Link" placeholderTextColor="#8b958d" style={styles.linkInput} value={linkPhone} />
-          <Pressable disabled={linking} onPress={() => void linkAccount()} style={[styles.button, linking && styles.disabled]}>
-            {linking ? <ActivityIndicator color="#ffffff" /> : <Text style={[styles.buttonText, { flexShrink: 1 }]}>{t('linkMyAccount')}</Text>}
+          <TextInput keyboardType="number-pad" maxLength={6} onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))} placeholder="Enter 6-digit code from shopkeeper" placeholderTextColor="#8b958d" style={[styles.linkInput, styles.codeInput]} value={code} />
+          <Pressable disabled={joining || code.length !== 6} onPress={() => void joinTeam()} style={[styles.button, (joining || code.length !== 6) && styles.disabled]}>
+            {joining ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.buttonText}>Verify Code & Join Shop</Text>}
           </Pressable>
-          {linkMessage ? <Text style={styles.message}>{linkMessage}</Text> : null}
+          {joinMessage ? <Text style={[styles.message, { color: Palette.danger }]}>{joinMessage}</Text> : null}
         </View>
       </SafeAreaView>
     );
@@ -72,14 +110,16 @@ export default function DeliveryScreen() {
   return (
     <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+        {joinedShop ? <View style={styles.feedback}><Text style={styles.feedbackText}>✓ Joined {joinedShop}!</Text></View> : null}
         <View style={styles.header}>
           <View style={styles.headerCopy}>
             <Text style={styles.eyebrow}>{t('deliveryPartner').toUpperCase()}</Text>
             <Text style={styles.title}>Hi, {partner.name}</Text>
             <Text style={styles.subtitle}>Delivering for {partner.shopNames.join(', ') || 'your shop'}</Text>
           </View>
-          <Pressable onPress={() => router.replace('/profile')}><Text style={styles.back}>{t('profile')}</Text></Pressable>
+          <Pressable onPress={() => void leaveShop()}><Text style={styles.back}>Switch / Leave Shop</Text></Pressable>
         </View>
+        {joinMessage ? <Text style={[styles.message, { color: Palette.danger }]}>{joinMessage}</Text> : null}
         {feedback ? <Pressable onPress={dismissFeedback} style={[styles.feedback, feedback.tone === 'error' && styles.feedbackError]}><Text style={[styles.feedbackText, feedback.tone === 'error' && styles.feedbackErrorText]}>{feedback.tone === 'success' ? '✓ ' : ''}{feedback.text}</Text></Pressable> : null}
         <View style={styles.tabs}>
           {([['active', `Active Deliveries (${active.length})`], ['completed', `Completed Deliveries (${completed.length})`]] as const).map(([key, label]) => (
@@ -146,6 +186,7 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   linkBox: { width: '100%', maxWidth: 380, gap: 10 },
   linkInput: { minHeight: 46, paddingHorizontal: 14, borderWidth: 1, borderColor: '#d5e0d6', borderRadius: 12, color: Palette.text, fontSize: 13, backgroundColor: Palette.surface },
+  codeInput: { minHeight: 64, borderWidth: 2, borderColor: Palette.green, fontSize: 24, fontWeight: '900', letterSpacing: 6, textAlign: 'center' },
   tabs: { flexDirection: 'row', gap: 8 },
   tab: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Palette.border, borderRadius: 21, backgroundColor: Palette.surface },
   tabSelected: { borderColor: Palette.green, backgroundColor: Palette.green },
