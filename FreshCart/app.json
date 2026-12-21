@@ -22,7 +22,10 @@
     },
     "web": {
       "output": "server",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/favicon.png",
+      "name": "FreshCart",
+      "display": "standalone",
+      "themeColor": "#15803d"
     },
     "plugins": [
       "expo-router",
