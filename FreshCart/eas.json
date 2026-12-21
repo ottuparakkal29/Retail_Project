@@ -1,24 +1,23 @@
 {
   "cli": {
-    "version": ">= 27.11.0",
+    "version": ">= 12.0.0",
     "appVersionSource": "remote"
   },
   "build": {
-    "development": {
-      "developmentClient": true,
-      "distribution": "internal"
-    },
     "preview": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "PASTE_YOUR_SUPABASE_URL_HERE",
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "PASTE_YOUR_SUPABASE_PUBLISHABLE_KEY_HERE"
       }
     },
     "production": {
-      "autoIncrement": true
+      "android": {
+        "buildType": "app-bundle"
+      }
     }
-  },
-  "submit": {
-    "production": {}
   }
 }
