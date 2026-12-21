@@ -21,7 +21,7 @@
       "package": "com.ottuparakkal.FreshCart"
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png",
       "name": "FreshCart",
       "display": "standalone",
