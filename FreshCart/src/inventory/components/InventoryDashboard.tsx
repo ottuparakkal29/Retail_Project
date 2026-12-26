@@ -16,6 +16,7 @@ import {
   TransactionReason,
 } from '../types/inventory';
 import { formatRupees, getStockStatus } from '../utils/format';
+import { EditableNumber } from './EditableNumber';
 import { ProductThumbnail } from './ProductThumbnail';
 import { StockStatusLabel } from './StockStatusLabel';
 
@@ -23,6 +24,9 @@ interface InventoryDashboardProps {
   products: Product[];
   variants: ProductVariant[];
   onAdjustStock: (variantId: string, delta: number, reason: TransactionReason) => void;
+  // Each resolves to true when saved.
+  onSetStock: (variantId: string, quantity: number) => Promise<boolean>;
+  onSetPrice: (variantId: string, price: number) => Promise<boolean>;
   onOpenPrintModal: (items: PrintableLabelItem[]) => void;
   onNavigateCreate: () => void;
 }
@@ -33,6 +37,8 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   products,
   variants,
   onAdjustStock,
+  onSetStock,
+  onSetPrice,
   onOpenPrintModal,
   onNavigateCreate,
 }) => {
@@ -427,7 +433,16 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                   </p>
                                 </td>
                                 <td className="py-2.5 px-4 text-right font-mono text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
-                                  {formatRupees(variant.price_rupees)}
+                                  <EditableNumber
+                                    value={variant.price_rupees}
+                                    display={formatRupees(variant.price_rupees)}
+                                    label={`price for ${variant.label}`}
+                                    prefix="₹"
+                                    decimals={2}
+                                    min={0.01}
+                                    max={999999}
+                                    onSave={(price) => onSetPrice(variant.id, price)}
+                                  />
                                 </td>
                                 <td className="py-2.5 px-4 text-right whitespace-nowrap">
                                   <div className="inline-flex items-center gap-1.5">
@@ -441,9 +456,15 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                     >
                                       <Minus className="h-3.5 w-3.5" />
                                     </button>
-                                    <span className="min-w-[2.5rem] text-center font-mono text-sm font-semibold tabular-nums text-slate-900">
-                                      {variant.stock_quantity}
-                                    </span>
+                                    <EditableNumber
+                                      value={variant.stock_quantity}
+                                      display={String(variant.stock_quantity)}
+                                      label={`stock for ${variant.label}`}
+                                      decimals={3}
+                                      min={0}
+                                      max={99999}
+                                      onSave={(quantity) => onSetStock(variant.id, quantity)}
+                                    />
                                     <button
                                       type="button"
                                       onClick={() => onAdjustStock(variant.id, 1, 'RESTOCK')}

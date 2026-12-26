@@ -137,6 +137,25 @@ export async function adjustStock(variantId: string, delta: number, reason: Tran
   return data as StockChange;
 }
 
+/** Sets the stock to a counted number. The transaction is null when it was already that. */
+export async function setStock(variantId: string, quantity: number) {
+  const { data, error } = await supabase.rpc('set_variant_stock', {
+    p_variant_id: variantId,
+    p_quantity: quantity,
+  });
+  if (error) throw error;
+  return data as { variant: ProductVariant; transaction: InventoryTransaction | null };
+}
+
+export async function setPrice(variantId: string, price: number) {
+  const { data, error } = await supabase.rpc('set_variant_price', {
+    p_variant_id: variantId,
+    p_price: price,
+  });
+  if (error) throw error;
+  return data as ProductVariant;
+}
+
 interface StockChange {
   variant: ProductVariant;
   transaction: InventoryTransaction;
