@@ -1,11 +1,3 @@
-export type CategoryId =
-  | 'all'
-  | 'vegetables'
-  | 'rice-grains'
-  | 'oils-spices'
-  | 'dairy-bakery'
-  | 'organic-picks';
-
 export type NavTab = 'home' | 'categories' | 'shops';
 
 export type ProfileMenuKey =
@@ -17,53 +9,37 @@ export type ProfileMenuKey =
 
 export type PaymentMode = 'upi' | 'cod';
 
-export type IllustrationKey = 'a2-milk' | 'okra' | 'appam-batter';
-
-export interface Category {
-  id: CategoryId;
-  label: string;
-}
-
 export interface Shop {
   id: string;
   name: string;
-  shortName: string;
-  neighborhood: string;
-  specialty: string;
-  rating: number;
-  reviewCount: number;
-  deliveryEta: string;
-  verified: boolean;
-  openUntil: string;
-  distanceKm: number;
+  district: string;
 }
 
 export interface WeightVariant {
   id: string;
   label: string;
-  packDescription: string;
   price: number;
-  mrp: number;
-  baseUnitQty: number;
-  baseUnitLabel: 'kg' | 'L';
+  stock: number;
+  /** Price per kg or litre, when the pack is sold by weight or volume. */
+  unitPrice?: { price: number; per: 'kg' | 'L' };
 }
 
 export interface Product {
   id: string;
   name: string;
-  localSubtitle: string;
+  category: string;
   shopId: string;
-  primaryCategory: Exclude<CategoryId, 'all'>;
-  categories: Exclude<CategoryId, 'all'>[];
   imageUrl?: string;
-  illustrationKey?: IllustrationKey;
-  rating: number;
-  reviewCount: number;
-  stockLeft: number;
+  /** Never empty. */
   variants: WeightVariant[];
   defaultVariantIndex: number;
   /** Optional free-text description entered by the shop owner. */
   description?: string;
+}
+
+export interface Catalog {
+  products: Product[];
+  shops: Shop[];
 }
 
 export interface CartItem {
@@ -100,8 +76,6 @@ export interface OrderRecord {
   eta: string;
   itemCount: number;
   grandTotal: number;
-  mrpTotal: number;
-  discount: number;
   deliveryFee: number;
   handlingFee: number;
   items: {

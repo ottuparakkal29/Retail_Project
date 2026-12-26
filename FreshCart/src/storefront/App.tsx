@@ -1,34 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpDown,
   BadgeCheck,
-  Clock,
   Leaf,
   MapPin,
+  Store,
   RotateCcw,
-  Star,
   X,
 } from 'lucide-react';
 import {
   CartItem,
-  CategoryId,
+  Catalog,
   NavTab,
   NotificationItem,
   OrderRecord,
   Product,
   ProfileMenuKey,
+  Shop,
 } from './types/store';
-import {
-  CATEGORIES,
-  HERO_IMAGE_URL,
-  INITIAL_CART_ITEMS,
-  INITIAL_NOTIFICATIONS,
-  PRODUCTS,
-  SHOPS,
-  getProductById,
-  getShopById,
-} from './data/mockStoreData';
+import { loadCatalog } from './data/catalog';
+import { HERO_IMAGE_URL } from './data/mockStoreData';
 import { Navbar } from './components/Navbar';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
@@ -36,16 +28,18 @@ import { CartDrawerModal } from './components/CartDrawerModal';
 import { ProfileActionModal } from './components/ProfileActionModal';
 import { ToastBanner, ToastMessage } from './components/ToastBanner';
 
+const ALL_CATEGORIES = 'all';
+const EMPTY_CATALOG: Catalog = { products: [], shops: [] };
 const CART_STORAGE_KEY = 'freshcart_cart_v1';
 
-type SortOption = 'featured' | 'price-asc' | 'price-desc' | 'rating';
+type SortOption = 'featured' | 'price-asc' | 'price-desc';
 
 function loadInitialCart(): CartItem[] {
   try {
     const saved = window.localStorage.getItem(CART_STORAGE_KEY);
-    if (!saved) return INITIAL_CART_ITEMS;
+    if (!saved) return [];
     const parsed = JSON.parse(saved);
-    if (!Array.isArray(parsed)) return INITIAL_CART_ITEMS;
+    if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (item): item is CartItem =>
         typeof item === 'object' &&
@@ -56,8 +50,14 @@ function loadInitialCart(): CartItem[] {
         item.quantity > 0
     );
   } catch {
-    return INITIAL_CART_ITEMS;
+    return [];
   }
+}
+
+function findVariant(catalog: Catalog, productId: string, variantId: string) {
+  const product = catalog.products.find((p) => p.id === productId);
+  const variant = product?.variants.find((v) => v.id === variantId);
+  return product && variant ? { product, variant } : undefined;
 }
 
 interface AppProps {
@@ -68,25 +68,20 @@ interface AppProps {
 export default function App({ onNavigate }: AppProps = {}) {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<CategoryId>('all');
+  const [selectedCategory, setSelectedCategory] = useState(ALL_CATEGORIES);
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [shopFilter, setShopFilter] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
   // Per-product selected weight variant on the grid cards
-  const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>(
-    () => {
-      const initial: Record<string, string> = {};
-      for (const product of PRODUCTS) {
-        const defaultVariant =
-          product.variants[product.defaultVariantIndex] ?? product.variants[0];
-        initial[product.id] = defaultVariant.id;
-      }
-      return initial;
-    }
-  );
+  const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
 
-  // Global cart state (pre-loaded with 2 realistic items on first visit)
+  // Live products; null until the first load finishes
+  const [loadedCatalog, setLoadedCatalog] = useState<Catalog | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const catalog = loadedCatalog ?? EMPTY_CATALOG;
+
+  // Global cart state
   const [cartItems, setCartItems] = useState<CartItem[]>(loadInitialCart);
   const [cartOpen, setCartOpen] = useState(false);
 
@@ -97,11 +92,9 @@ export default function App({ onNavigate }: AppProps = {}) {
   } | null>(null);
 
   // Profile dropdown modals & notifications
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
-    INITIAL_NOTIFICATIONS
-  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [activeProfilePanel, setActiveProfilePanel] = useState<
-    Exclude<ProfileMenuKey, 'logout'> | null
+    Exclude<ProfileMenuKey, 'dashboard' | 'logout'> | null
   >(null);
   const [recentOrders, setRecentOrders] = useState<OrderRecord[]>([]);
 
@@ -114,7 +107,29 @@ export default function App({ onNavigate }: AppProps = {}) {
   const categoriesRef = useRef<HTMLElement>(null);
   const storeRef = useRef<HTMLElement>(null);
 
-  const primaryShop = SHOPS[0];
+  const refreshCatalog = useCallback(async () => {
+    try {
+      const next = await loadCatalog();
+      setLoadedCatalog(next);
+      setLoadFailed(false);
+      // Drop items that are gone or sold out, and never keep more than is in stock.
+      setCartItems((prev) =>
+        prev.flatMap((item) => {
+          const stock = findVariant(next, item.productId, item.variantId)?.variant.stock ?? 0;
+          return stock > 0 ? [{ ...item, quantity: Math.min(item.quantity, stock) }] : [];
+        })
+      );
+    } catch {
+      // Keeps showing products that already loaded.
+      setLoadFailed(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshCatalog();
+    window.addEventListener('focus', refreshCatalog);
+    return () => window.removeEventListener('focus', refreshCatalog);
+  }, [refreshCatalog]);
 
   useEffect(() => {
     try {
@@ -172,8 +187,17 @@ export default function App({ onNavigate }: AppProps = {}) {
     variantId: string,
     quantityToAdd = 1
   ) {
-    const product = getProductById(productId);
-    const variant = product?.variants.find((v) => v.id === variantId);
+    const found = findVariant(catalog, productId, variantId);
+    if (!found) return;
+    const { product, variant } = found;
+    const quantity = Math.min(
+      quantityToAdd,
+      variant.stock - getQuantityInCart(productId, variantId)
+    );
+    if (quantity <= 0) {
+      showToast(`Only ${variant.stock} of ${product.name} (${variant.label}) in stock`, 'info');
+      return;
+    }
 
     setCartItems((prev) => {
       const idx = prev.findIndex(
@@ -183,17 +207,15 @@ export default function App({ onNavigate }: AppProps = {}) {
         const next = [...prev];
         next[idx] = {
           ...next[idx],
-          quantity: next[idx].quantity + quantityToAdd,
+          quantity: next[idx].quantity + quantity,
         };
         return next;
       }
-      return [...prev, { productId, variantId, quantity: quantityToAdd }];
+      return [...prev, { productId, variantId, quantity }];
     });
 
-    if (product && variant) {
-      const qtyLabel = quantityToAdd > 1 ? `${quantityToAdd} × ` : '';
-      showToast(`Added ${qtyLabel}${product.name} (${variant.label}) to cart`);
-    }
+    const qtyLabel = quantity > 1 ? `${quantity} × ` : '';
+    showToast(`Added ${qtyLabel}${product.name} (${variant.label}) to cart`);
   }
 
   function handleUpdateQuantity(
@@ -201,11 +223,12 @@ export default function App({ onNavigate }: AppProps = {}) {
     variantId: string,
     delta: number
   ) {
+    const stock = findVariant(catalog, productId, variantId)?.variant.stock ?? 0;
     setCartItems((prev) =>
       prev
         .map((item) =>
           item.productId === productId && item.variantId === variantId
-            ? { ...item, quantity: item.quantity + delta }
+            ? { ...item, quantity: Math.min(stock, item.quantity + delta) }
             : item
         )
         .filter((item) => item.quantity > 0)
@@ -213,7 +236,7 @@ export default function App({ onNavigate }: AppProps = {}) {
   }
 
   function handleRemoveItem(productId: string, variantId: string) {
-    const product = getProductById(productId);
+    const product = catalog.products.find((p) => p.id === productId);
     setCartItems((prev) =>
       prev.filter(
         (item) => !(item.productId === productId && item.variantId === variantId)
@@ -229,20 +252,9 @@ export default function App({ onNavigate }: AppProps = {}) {
     showToast('Cleared all items from your cart', 'info');
   }
 
-  function handleRestoreSampleCart() {
-    setCartItems(INITIAL_CART_ITEMS);
-    showToast('Loaded sample basket (2 items)');
-  }
-
-  function handleSelectFreshPicks() {
-    setSelectedCategory('organic-picks');
-    setActiveTab('shops');
-    storeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
   function handleResetFilters() {
     setSearchQuery('');
-    setSelectedCategory('all');
+    setSelectedCategory(ALL_CATEGORIES);
     setSortBy('featured');
     setShopFilter(null);
   }
@@ -256,8 +268,8 @@ export default function App({ onNavigate }: AppProps = {}) {
       onNavigate('/delivery');
       return;
     }
-    if (action === 'dashboard' && onNavigate) {
-      onNavigate('/inventory');
+    if (action === 'dashboard') {
+      onNavigate?.('/inventory');
       return;
     }
     setActiveProfilePanel(action);
@@ -288,15 +300,29 @@ export default function App({ onNavigate }: AppProps = {}) {
     let count = 0;
     let subtotal = 0;
     for (const item of cartItems) {
-      const product = getProductById(item.productId);
-      const variant = product?.variants.find((v) => v.id === item.variantId);
-      if (variant) {
+      const found = findVariant(catalog, item.productId, item.variantId);
+      if (found) {
         count += item.quantity;
-        subtotal += variant.price * item.quantity;
+        subtotal += found.variant.price * item.quantity;
       }
     }
     return { count, subtotal };
-  }, [cartItems]);
+  }, [cartItems, catalog]);
+
+  const shopById = useMemo(
+    () => new Map<string, Shop>(catalog.shops.map((shop) => [shop.id, shop])),
+    [catalog]
+  );
+  const categories = useMemo(
+    () => [...new Set(catalog.products.map((p) => p.category))].sort(),
+    [catalog]
+  );
+  // The shop named above the products: the chosen one, or the only one.
+  const headingShop = shopFilter
+    ? shopById.get(shopFilter)
+    : catalog.shops.length === 1
+      ? catalog.shops[0]
+      : undefined;
 
   const unreadNotifications = useMemo(
     () => notifications.filter((n) => !n.read).length,
@@ -305,14 +331,14 @@ export default function App({ onNavigate }: AppProps = {}) {
 
   const filteredProducts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    const list = PRODUCTS.filter((product) => {
-      const shop = getShopById(product.shopId);
+    const list = catalog.products.filter((product) => {
+      const shop = shopById.get(product.shopId);
 
       if (shopFilter && product.shopId !== shopFilter) return false;
 
       if (
-        selectedCategory !== 'all' &&
-        !product.categories.includes(selectedCategory)
+        selectedCategory !== ALL_CATEGORIES &&
+        product.category !== selectedCategory
       ) {
         return false;
       }
@@ -321,9 +347,9 @@ export default function App({ onNavigate }: AppProps = {}) {
 
       return (
         product.name.toLowerCase().includes(query) ||
-        product.localSubtitle.toLowerCase().includes(query) ||
-        shop.name.toLowerCase().includes(query) ||
-        shop.neighborhood.toLowerCase().includes(query) ||
+        product.category.toLowerCase().includes(query) ||
+        (shop?.name ?? '').toLowerCase().includes(query) ||
+        (shop?.district ?? '').toLowerCase().includes(query) ||
         (product.description ?? '').toLowerCase().includes(query)
       );
     });
@@ -340,22 +366,17 @@ export default function App({ onNavigate }: AppProps = {}) {
         b.variants[b.defaultVariantIndex] ??
         b.variants[0];
 
-      if (sortBy === 'price-asc') return varA.price - varB.price;
-      if (sortBy === 'price-desc') return varB.price - varA.price;
-      return b.rating - a.rating;
+      return sortBy === 'price-asc' ? varA.price - varB.price : varB.price - varA.price;
     });
-  }, [searchQuery, selectedCategory, sortBy, selectedVariants, shopFilter]);
+  }, [catalog, shopById, searchQuery, selectedCategory, sortBy, selectedVariants, shopFilter]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
-    selectedCategory !== 'all' ||
+    selectedCategory !== ALL_CATEGORIES ||
     sortBy !== 'featured' ||
     shopFilter !== null;
 
-  const activeCategoryLabel =
-    selectedCategory === 'all'
-      ? null
-      : (CATEGORIES.find((c) => c.id === selectedCategory)?.label ?? null);
+  const activeCategoryLabel = selectedCategory === ALL_CATEGORIES ? null : selectedCategory;
 
   return (
     <div
@@ -439,10 +460,10 @@ export default function App({ onNavigate }: AppProps = {}) {
               </button>
               <button
                 type="button"
-                onClick={handleSelectFreshPicks}
+                onClick={() => handleSelectTab('categories')}
                 className="inline-flex h-11 items-center justify-center rounded-xl border border-[#D1E7D6] bg-white/90 px-6 text-sm font-semibold text-[#14532D] backdrop-blur-sm transition-colors hover:border-[#15803D] hover:bg-white active:scale-[0.99]"
               >
-                Organic Picks
+                Browse Categories
               </button>
             </div>
 
@@ -474,33 +495,33 @@ export default function App({ onNavigate }: AppProps = {}) {
             role="tablist"
             aria-label="Filter products by category"
           >
-            {CATEGORIES.map((category) => {
-              const isSelected = selectedCategory === category.id;
+            {[ALL_CATEGORIES, ...categories].map((category) => {
+              const isSelected = selectedCategory === category;
               return (
                 <button
-                  key={category.id}
+                  key={category}
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
-                  onClick={() => setSelectedCategory(category.id)}
+                  onClick={() => setSelectedCategory(category)}
                   className={`shrink-0 whitespace-nowrap rounded-lg border px-3.5 py-2 text-[13px] font-medium transition-colors ${
                     isSelected
                       ? 'border-[#15803D] bg-[#15803D] text-white'
                       : 'border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#BBF7D0] hover:bg-[#F0FDF4] hover:text-[#14532D]'
                   }`}
                 >
-                  {category.label}
+                  {category === ALL_CATEGORIES ? 'All Items' : category}
                 </button>
               );
             })}
           </div>
         </section>
 
-        {/* B5 Products Shop Header + Product Grid */}
+        {/* Shop Header + Product Grid */}
         <section
           ref={storeRef}
-          id="b5-products"
-          aria-label="B5 Products Catalog"
+          id="products"
+          aria-label="Products"
           className="scroll-mt-24 pt-7"
         >
           {/* Elevated Shop Storefront Masthead directly above products */}
@@ -510,17 +531,21 @@ export default function App({ onNavigate }: AppProps = {}) {
                 className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#14532D] font-display text-lg font-bold tracking-tight text-white"
                 aria-hidden="true"
               >
-                B5
+                {headingShop ? (
+                  headingShop.name.slice(0, 2).toUpperCase()
+                ) : (
+                  <Store className="h-5 w-5" />
+                )}
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-display text-xl font-bold tracking-tight text-[#111827] sm:text-2xl">
-                    {primaryShop.name}
+                    {headingShop?.name ?? 'All Shops'}
                   </h2>
-                  {primaryShop.verified && (
+                  {headingShop && (
                     <BadgeCheck
                       className="h-5 w-5 shrink-0 text-[#15803D]"
-                      aria-label="Verified shop"
+                      aria-label="Approved shop"
                     />
                   )}
                   {activeCategoryLabel && (
@@ -531,41 +556,14 @@ export default function App({ onNavigate }: AppProps = {}) {
                 </div>
 
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#4B5563]">
-                  <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-[#111827]">
-                    <Star
-                      className="h-3.5 w-3.5 fill-[#D97706] text-[#D97706]"
-                      aria-hidden="true"
-                    />
-                    {primaryShop.rating.toFixed(1)}
-                    <span className="font-normal text-[#6B7280]">
-                      ({primaryShop.reviewCount.toLocaleString('en-IN')})
-                    </span>
-                  </span>
-                  <span className="text-[#D1D5DB]" aria-hidden="true">
-                    •
-                  </span>
                   <span className="inline-flex items-center gap-1">
                     <MapPin
                       className="h-3.5 w-3.5 text-[#15803D]"
                       aria-hidden="true"
                     />
-                    {primaryShop.neighborhood}
-                  </span>
-                  <span className="text-[#D1D5DB]" aria-hidden="true">
-                    •
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Clock
-                      className="h-3.5 w-3.5 text-[#15803D]"
-                      aria-hidden="true"
-                    />
-                    {primaryShop.deliveryEta}
-                  </span>
-                  <span className="hidden text-[#D1D5DB] sm:inline" aria-hidden="true">
-                    •
-                  </span>
-                  <span className="hidden sm:inline">
-                    Open till {primaryShop.openUntil}
+                    {headingShop
+                      ? headingShop.district || 'Kerala'
+                      : `${catalog.shops.length} local shops`}
                   </span>
                 </div>
               </div>
@@ -583,9 +581,9 @@ export default function App({ onNavigate }: AppProps = {}) {
                   type="button"
                   onClick={() => setShopFilter(null)}
                   className="inline-flex items-center gap-1 rounded-full border border-[#BBF7D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-medium text-[#15803D] transition-colors hover:bg-[#DCFCE7]"
-                  aria-label={`Clear shop filter: ${getShopById(shopFilter).name}`}
+                  aria-label={`Clear shop filter: ${shopById.get(shopFilter)?.name}`}
                 >
-                  {getShopById(shopFilter).name}
+                  {shopById.get(shopFilter)?.name}
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
               )}
@@ -604,7 +602,6 @@ export default function App({ onNavigate }: AppProps = {}) {
                   <option value="featured">Sort: Featured</option>
                   <option value="price-asc">Price: Low to High</option>
                   <option value="price-desc">Price: High to Low</option>
-                  <option value="rating">Top Rated</option>
                 </select>
               </div>
 
@@ -622,7 +619,29 @@ export default function App({ onNavigate }: AppProps = {}) {
           </div>
 
           {/* Product Grid */}
-          {filteredProducts.length === 0 ? (
+          {!loadedCatalog || catalog.products.length === 0 ? (
+            <div
+              className="mt-5 rounded-xl border border-[#E5E7EB] bg-white px-6 py-14 text-center text-sm text-[#4B5563]"
+              role="status"
+            >
+              {loadedCatalog ? (
+                'No products yet. Please check back soon.'
+              ) : loadFailed ? (
+                <>
+                  <p>Products could not be loaded. Check your internet connection.</p>
+                  <button
+                    type="button"
+                    onClick={() => void refreshCatalog()}
+                    className="mt-5 rounded-xl bg-[#15803D] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#166534]"
+                  >
+                    Try Again
+                  </button>
+                </>
+              ) : (
+                'Loading products…'
+              )}
+            </div>
+          ) : filteredProducts.length === 0 ? (
             <div className="mt-5 flex flex-col items-center justify-center rounded-xl border border-[#E5E7EB] bg-white px-6 py-14 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#ECFDF5] text-[#15803D]">
                 <RotateCcw className="h-5 w-5" aria-hidden="true" />
@@ -632,7 +651,7 @@ export default function App({ onNavigate }: AppProps = {}) {
               </h3>
               <p className="mt-1 max-w-sm text-sm text-[#4B5563]">
                 Try clearing your search term or switching back to all
-                categories in B5 Products.
+                categories.
               </p>
               <button
                 type="button"
@@ -645,7 +664,8 @@ export default function App({ onNavigate }: AppProps = {}) {
           ) : (
             <div className="mt-5 grid grid-cols-2 gap-3.5 sm:gap-5 lg:grid-cols-4">
               {filteredProducts.map((product) => {
-                const shop = getShopById(product.shopId);
+                const shop = shopById.get(product.shopId);
+                if (!shop) return null;
                 const activeVariantId =
                   selectedVariants[product.id] ??
                   product.variants[product.defaultVariantIndex]?.id ??
@@ -686,7 +706,7 @@ export default function App({ onNavigate }: AppProps = {}) {
               FreshCart
             </span>
             <span aria-hidden="true">·</span>
-            <span>Featuring {primaryShop.name}, Thrissur</span>
+            <span>Fresh from your local shops</span>
           </div>
 
           <div className="flex flex-wrap items-center gap-5">
@@ -702,7 +722,7 @@ export default function App({ onNavigate }: AppProps = {}) {
               onClick={() => handleSelectTab('shops')}
               className="font-medium hover:text-[#15803D]"
             >
-              {primaryShop.name}
+              Shops
             </button>
             <button
               type="button"
@@ -719,7 +739,9 @@ export default function App({ onNavigate }: AppProps = {}) {
       <ProductDetailModal
         product={quickViewState?.product ?? null}
         shop={
-          quickViewState ? getShopById(quickViewState.product.shopId) : null
+          quickViewState
+            ? (shopById.get(quickViewState.product.shopId) ?? null)
+            : null
         }
         initialVariantId={quickViewState?.variantId ?? null}
         onClose={() => setQuickViewState(null)}
@@ -727,7 +749,7 @@ export default function App({ onNavigate }: AppProps = {}) {
         onFilterByShop={(shopId) => {
           setShopFilter(shopId);
           setSearchQuery('');
-          setSelectedCategory('all');
+          setSelectedCategory(ALL_CATEGORIES);
           storeRef.current?.scrollIntoView({
             behavior: 'smooth',
             block: 'start',
@@ -739,11 +761,11 @@ export default function App({ onNavigate }: AppProps = {}) {
       <CartDrawerModal
         open={cartOpen}
         onClose={() => setCartOpen(false)}
+        catalog={catalog}
         cartItems={cartItems}
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
         onClearCart={handleClearCart}
-        onRestoreSampleCart={handleRestoreSampleCart}
         onPlaceOrder={handlePlaceOrder}
       />
 
