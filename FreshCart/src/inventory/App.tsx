@@ -9,6 +9,7 @@ import {
   clearBill,
   completeBill,
   createProduct,
+  deleteProducts,
   errorCode,
   errorMessage,
   InventoryData,
@@ -372,6 +373,25 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
       };
     });
 
+  const handleDeleteProducts = (productIds: string[]) =>
+    saveEdit('Nothing was deleted', async () => {
+      await deleteProducts(productIds);
+      const ids = new Set(productIds);
+      const names = store.products.filter((p) => ids.has(p.id)).map((p) => p.name);
+      // Also makes a refresh that started before the delete get ignored.
+      refreshId.current++;
+      setStore((prev) => ({
+        ...prev,
+        products: prev.products.filter((p) => !ids.has(p.id)),
+        variants: prev.variants.filter((v) => !ids.has(v.product_id)),
+      }));
+      return {
+        title: ids.size === 1 ? 'Product deleted' : `${ids.size} products deleted`,
+        description:
+          names.length > 3 ? `${names.slice(0, 3).join(', ')} and more` : names.join(', '),
+      };
+    });
+
   /** Saves a change to the shared bill. Resolves to an error message, or null when saved. */
   const updateBill = useCallback(
     async (save: () => Promise<void>): Promise<string | null> => {
@@ -495,6 +515,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               }
               onSetStock={handleSetStock}
               onSetPrice={handleSetPrice}
+              onDeleteProducts={handleDeleteProducts}
               onOpenPrintModal={setPrintModalItems}
               onNavigateCreate={() => handleSelectTab('create')}
             />
@@ -502,6 +523,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
 
           {activeTab === 'create' && (
             <CreateProductView
+              shopId={shop.id}
               products={store.products}
               variants={store.variants}
               onAddStock={handleMutateStock}

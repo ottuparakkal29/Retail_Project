@@ -5,7 +5,6 @@ import {
   InventoryTransaction,
   OpenBill,
   Product,
-  ProductCategory,
   ProductVariant,
   Sale,
   TransactionReason,
@@ -77,7 +76,7 @@ function toProduct(row: ProductRow): Product {
     org_id: row.business_id,
     name: row.name,
     description: row.description ?? '',
-    category: (row.categories?.name ?? 'Uncategorised') as ProductCategory,
+    category: row.categories?.name ?? 'Uncategorised',
     base_unit: (row.unit ?? 'unit') as Product['base_unit'],
     is_active: row.is_active,
     created_at: row.created_at,
@@ -245,6 +244,37 @@ export async function setProductImage(productId: string, imagePath: string) {
   if (error) throw error;
   // Access rules make a blocked update succeed with no rows.
   if (data.length === 0) throw new Error('The photo could not be linked to the product.');
+}
+
+/** Deletes products with all their packs, or none of them if one is on the open bill. */
+export async function deleteProducts(productIds: string[]) {
+  const { data, error } = await supabase.rpc('delete_products', { p_product_ids: productIds });
+  if (error) throw error;
+  const images = data as string[];
+  if (images.length === 0) return;
+  // The products are gone already; a photo left behind does no harm.
+  await supabase.storage
+    .from(IMAGE_BUCKET)
+    .remove(images)
+    .catch(() => {});
+}
+
+/** The shop's own categories and the ones shared by all shops. */
+export async function loadCategories(businessId: string): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('categories')
+    .select('name')
+    .eq('is_active', true)
+    .or(`business_id.is.null,business_id.eq.${businessId}`);
+  if (error) throw error;
+  return data.map((row) => row.name);
+}
+
+/** Saves a category and returns its name, or the existing one when it is already there. */
+export async function createCategory(name: string): Promise<string> {
+  const { data, error } = await supabase.rpc('create_category', { p_name: name });
+  if (error) throw error;
+  return data;
 }
 
 let channelCount = 0;

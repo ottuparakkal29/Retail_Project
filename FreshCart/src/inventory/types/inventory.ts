@@ -9,13 +9,8 @@ export type TransactionReason =
   | 'RETURN'
   | 'DAMAGE';
 
-export type ProductCategory =
-  | 'Grains & Pulses'
-  | 'Fresh Vegetables'
-  | 'Oils & Spices'
-  | 'Dairy';
-
-export const PRODUCT_CATEGORIES: ProductCategory[] = [
+/** Always offered, next to the categories saved in the database. */
+export const DEFAULT_CATEGORIES = [
   'Grains & Pulses',
   'Fresh Vegetables',
   'Oils & Spices',
@@ -37,7 +32,7 @@ export interface Product {
   org_id: string;
   name: string;
   description: string;
-  category: ProductCategory;
+  category: string;
   base_unit: BaseUnit;
   is_active: boolean;
   created_at: string;

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -11,10 +11,9 @@ import {
   BASE_UNITS,
   BarcodeFormat,
   BaseUnit,
-  PRODUCT_CATEGORIES,
+  DEFAULT_CATEGORIES,
   PrintableLabelItem,
   Product,
-  ProductCategory,
   ProductVariant,
   StockMutationResult,
   TransactionReason,
@@ -26,7 +25,9 @@ import {
   validateBarcode,
 } from '../utils/barcode';
 import { createId, formatRupees } from '../utils/format';
+import { createCategory, errorMessage, loadCategories } from '../api';
 import { BarcodeLabel } from './BarcodeLabel';
+import { CategoryPicker } from './CategoryPicker';
 import { ProductImagePicker } from './ProductImagePicker';
 import { ProductThumbnail } from './ProductThumbnail';
 import { ScanToAddStock } from './ScanToAddStock';
@@ -46,6 +47,7 @@ interface VariantDraft {
 }
 
 interface CreateProductViewProps {
+  shopId: string;
   products: Product[];
   variants: ProductVariant[];
   onAddStock: (
@@ -73,6 +75,7 @@ const WEIGHT_PRESETS: { label: string; value: number; unit: BaseUnit }[] = [
 ];
 
 export const CreateProductView: React.FC<CreateProductViewProps> = ({
+  shopId,
   products,
   variants,
   onAddStock,
@@ -82,7 +85,9 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
   onNavigateInventory,
 }) => {
   const [name, setName] = useState('');
-  const [category, setCategory] = useState<ProductCategory>('Grains & Pulses');
+  const [category, setCategory] = useState(DEFAULT_CATEGORIES[0]);
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [savedCategories, setSavedCategories] = useState<string[]>([]);
   const [baseUnit, setBaseUnit] = useState<BaseUnit>('g');
   const [description, setDescription] = useState('');
   const [image, setImage] = useState<Blob | null>(null);
@@ -104,6 +109,42 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
       },
     ];
   });
+
+  useEffect(() => {
+    let cancelled = false;
+    loadCategories(shopId).then(
+      (names) => {
+        // Keeps one that was added while these were loading.
+        if (!cancelled) setSavedCategories((prev) => [...prev, ...names]);
+      },
+      () => {
+        // The default categories and those of the shop's products can still be chosen.
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [shopId]);
+
+  const categories = useMemo(() => {
+    const byName = new Map<string, string>();
+    const names = [...savedCategories, ...products.map((p) => p.category), ...DEFAULT_CATEGORIES];
+    for (const name of names) {
+      if (!byName.has(name.toLowerCase())) byName.set(name.toLowerCase(), name);
+    }
+    return [...byName.values()].sort((a, b) => a.localeCompare(b));
+  }, [savedCategories, products]);
+
+  const handleAddCategory = async (newName: string): Promise<string | null> => {
+    try {
+      const saved = await createCategory(newName);
+      setSavedCategories((prev) => [saved, ...prev]);
+      setCategory(saved);
+      return null;
+    } catch (error) {
+      return errorMessage(error);
+    }
+  };
 
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -274,7 +315,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitAttempted(true);
-    if (validation.hasError || savingRef.current) return;
+    if (validation.hasError || addingCategory || savingRef.current) return;
 
     const now = new Date().toISOString();
     const productId = createId('prod');
@@ -316,7 +357,8 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
   const handleResetForm = () => {
     const freshBarcode = generateEan13(existingBarcodes);
     setName('');
-    setCategory('Grains & Pulses');
+    setCategory(DEFAULT_CATEGORIES[0]);
+    setAddingCategory(false);
     setBaseUnit('g');
     setDescription('');
     setImage(null);
@@ -489,21 +531,15 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
             </div>
 
             <div className="md:col-span-3">
-              <label htmlFor="product-category" className="block text-xs font-medium text-slate-700">
-                Category
-              </label>
-              <select
-                id="product-category"
-                value={category}
-                onChange={(e) => setCategory(e.target.value as ProductCategory)}
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
-              >
-                {PRODUCT_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
+              <CategoryPicker
+                categories={categories}
+                value={categories.find((c) => c.toLowerCase() === category.toLowerCase()) ?? category}
+                onChange={setCategory}
+                adding={addingCategory}
+                onAddingChange={setAddingCategory}
+                onAdd={handleAddCategory}
+                unfinished={submitAttempted && addingCategory}
+              />
             </div>
 
             <div className="md:col-span-3">
