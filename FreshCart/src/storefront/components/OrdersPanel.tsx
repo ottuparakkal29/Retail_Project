@@ -1,7 +1,15 @@
 import { useState } from 'react';
 
 import { errorMessage } from '@/inventory/api';
-import { customerStatus, formatOrderTime, isOpenOrder, Order, setOrderStatus } from '@/lib/orders';
+import {
+  customerStatus,
+  formatOrderTime,
+  isOpenOrder,
+  Order,
+  orderCharges,
+  setOrderStatus,
+  slotText,
+} from '@/lib/orders';
 
 import { formatRupees } from '../data/mockStoreData';
 
@@ -73,6 +81,20 @@ export function OrdersPanel({ orders, onChanged }: OrdersPanelProps) {
                 </span>
               </div>
               <p className="mt-2 text-sm text-[#4B5563]">{status.detail}</p>
+              {isOpenOrder(order) && slotText(order) && (
+                <p className="mt-1 text-sm text-[#4B5563]">{slotText(order)}</p>
+              )}
+              {isOpenOrder(order) &&
+                order.fulfillment_type === 'delivery' &&
+                order.delivery_otp && (
+                  <p className="mt-2 rounded-lg bg-[#F0FDF4] px-3 py-2 text-sm text-[#14532D]">
+                    Delivery code{' '}
+                    <span className="font-bold tracking-widest tabular-nums">
+                      {order.delivery_otp}
+                    </span>
+                    . Tell it to the rider when your order arrives.
+                  </p>
+                )}
 
               <ul className="mt-3 space-y-1 border-t border-[#E5E7EB] pt-3 text-sm text-[#4B5563]">
                 {order.order_items.map((item) => (
@@ -84,12 +106,12 @@ export function OrdersPanel({ orders, onChanged }: OrdersPanelProps) {
                     <span className="tabular-nums">{formatRupees(item.total_price)}</span>
                   </li>
                 ))}
-                {order.delivery_charge > 0 && (
-                  <li className="flex justify-between gap-3">
-                    <span>Delivery</span>
-                    <span className="tabular-nums">{formatRupees(order.delivery_charge)}</span>
+                {orderCharges(order).map((charge) => (
+                  <li key={charge.label} className="flex justify-between gap-3">
+                    <span>{charge.label}</span>
+                    <span className="tabular-nums">{formatRupees(charge.amount)}</span>
                   </li>
-                )}
+                ))}
               </ul>
               <p className="mt-2 flex justify-between text-sm font-bold text-[#111827]">
                 <span>Total</span>
