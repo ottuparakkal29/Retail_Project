@@ -6,6 +6,7 @@ import {
   Plus,
   Printer,
   Search,
+  Trash2,
   PackagePlus,
 } from 'lucide-react';
 import {
@@ -16,6 +17,7 @@ import {
   TransactionReason,
 } from '../types/inventory';
 import { formatRupees, getStockStatus } from '../utils/format';
+import { DeleteProductsModal } from './DeleteProductsModal';
 import { EditableNumber } from './EditableNumber';
 import { ProductThumbnail } from './ProductThumbnail';
 import { StockStatusLabel } from './StockStatusLabel';
@@ -27,6 +29,7 @@ interface InventoryDashboardProps {
   // Each resolves to true when saved.
   onSetStock: (variantId: string, quantity: number) => Promise<boolean>;
   onSetPrice: (variantId: string, price: number) => Promise<boolean>;
+  onDeleteProducts: (productIds: string[]) => Promise<boolean>;
   onOpenPrintModal: (items: PrintableLabelItem[]) => void;
   onNavigateCreate: () => void;
 }
@@ -39,6 +42,7 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   onAdjustStock,
   onSetStock,
   onSetPrice,
+  onDeleteProducts,
   onOpenPrintModal,
   onNavigateCreate,
 }) => {
@@ -46,6 +50,10 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set(products.map((p) => p.id)));
+  // Tick boxes are shown only after pressing Delete items.
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [restockingVariantId, setRestockingVariantId] = useState<string | null>(null);
   const [restockAmount, setRestockAmount] = useState<string>('10');
 
@@ -112,6 +120,32 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
   }, [products, variantsByProduct, searchQuery, categoryFilter, statusFilter]);
+
+  // Only what is on screen counts, so a filter never hides something about to be deleted.
+  const selectedProducts = filteredProducts
+    .map(({ product }) => product)
+    .filter((product) => selectedIds.has(product.id));
+  const allSelected =
+    filteredProducts.length > 0 && selectedProducts.length === filteredProducts.length;
+
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelectedIds(new Set());
+  };
+
+  const handleDelete = async () => {
+    const deleted = await onDeleteProducts(selectedProducts.map((product) => product.id));
+    if (deleted) stopSelecting();
+    return deleted;
+  };
+
+  const toggleSelected = (productId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(productId)) next.add(productId);
+      return next;
+    });
+  };
 
   const toggleExpand = (productId: string) => {
     setExpandedIds((prev) => {
@@ -276,6 +310,17 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
           >
             {allExpanded ? 'Collapse All' : 'Expand All'}
           </button>
+
+          {!selecting && products.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelecting(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-red-300 hover:text-red-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Delete items
+            </button>
+          )}
         </div>
       </div>
 
@@ -311,6 +356,47 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
           </div>
         ) : (
           <div className="divide-y divide-slate-200">
+            {selecting && (
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-5 py-2.5">
+                <label className="flex cursor-pointer items-center gap-3 py-1.5 text-sm font-medium text-slate-900">
+                  <input
+                    type="checkbox"
+                    autoFocus
+                    checked={allSelected}
+                    ref={(box) => {
+                      if (box) box.indeterminate = selectedProducts.length > 0 && !allSelected;
+                    }}
+                    onChange={() =>
+                      setSelectedIds(
+                        allSelected ? new Set() : new Set(filteredProducts.map((fp) => fp.product.id))
+                      )
+                    }
+                    className="h-[18px] w-[18px] cursor-pointer accent-emerald-700"
+                  />
+                  {selectedProducts.length > 0
+                    ? `${selectedProducts.length} selected`
+                    : 'Select items to delete'}
+                </label>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={stopSelecting}
+                    className="rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedProducts.length === 0}
+                    onClick={() => setConfirmingDelete(true)}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-red-700 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-800 disabled:bg-slate-200 disabled:text-slate-500"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    Delete
+                  </button>
+                </div>
+              </div>
+            )}
             {filteredProducts.map(({ product, variants: visibleVariants, allVariants }) => {
               const isExpanded = expandedIds.has(product.id) || hasActiveFilters;
               const totalStock = allVariants.reduce((sum, v) => sum + v.stock_quantity, 0);
@@ -327,63 +413,76 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
               return (
                 <div key={product.id}>
                   {/* Master Product Row */}
-                  <button
-                    type="button"
-                    onClick={() => toggleExpand(product.id)}
-                    aria-expanded={isExpanded}
-                    className="w-full flex items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-slate-50/80 transition-colors"
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <span className="text-slate-400 shrink-0">
-                        {isExpanded ? (
-                          <ChevronDown className="h-4 w-4" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4" />
-                        )}
-                      </span>
-                      <ProductThumbnail src={product.image_url} alt={product.name} size="md" />
-                      <div className="min-w-0">
-                        <p className="truncate text-[15px] font-semibold text-slate-900 font-display">
-                          {product.name}
-                        </p>
-                        <p className="mt-0.5 truncate text-xs text-slate-500">
-                          <span>{product.category}</span>
-                          <span className="mx-1.5" aria-hidden="true">·</span>
-                          <span>Base unit: {product.base_unit}</span>
-                          <span className="mx-1.5" aria-hidden="true">·</span>
-                          <span className="tabular-nums">
-                            {allVariants.length} {allVariants.length === 1 ? 'variant' : 'variants'}
-                          </span>
-                        </p>
+                  <div className={`flex items-stretch ${selectedIds.has(product.id) ? 'bg-emerald-50/60' : ''}`}>
+                    {selecting && (
+                      <label className="flex shrink-0 cursor-pointer items-center pl-5">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(product.id)}
+                          onChange={() => toggleSelected(product.id)}
+                          aria-label={`Select ${product.name}`}
+                          className="h-[18px] w-[18px] cursor-pointer accent-emerald-700"
+                        />
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(product.id)}
+                      aria-expanded={isExpanded}
+                      className="min-w-0 flex-1 flex items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-slate-50/80 transition-colors"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <span className="text-slate-400 shrink-0">
+                          {isExpanded ? (
+                            <ChevronDown className="h-4 w-4" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4" />
+                          )}
+                        </span>
+                        <ProductThumbnail src={product.image_url} alt={product.name} size="md" />
+                        <div className="min-w-0">
+                          <p className="truncate text-[15px] font-semibold text-slate-900 font-display">
+                            {product.name}
+                          </p>
+                          <p className="mt-0.5 truncate text-xs text-slate-500">
+                            <span>{product.category}</span>
+                            <span className="mx-1.5" aria-hidden="true">·</span>
+                            <span>Base unit: {product.base_unit}</span>
+                            <span className="mx-1.5" aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                              {allVariants.length} {allVariants.length === 1 ? 'variant' : 'variants'}
+                            </span>
+                          </p>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-6 shrink-0 text-right">
-                      <div className="hidden md:block">
-                        <p className="text-xs text-slate-500">Price range</p>
-                        <p className="text-sm font-medium text-slate-900 tabular-nums">{priceRange}</p>
+                      <div className="flex items-center gap-6 shrink-0 text-right">
+                        <div className="hidden md:block">
+                          <p className="text-xs text-slate-500">Price range</p>
+                          <p className="text-sm font-medium text-slate-900 tabular-nums">{priceRange}</p>
+                        </div>
+                        <div className="min-w-[80px]">
+                          <p className="text-xs text-slate-500">Total stock</p>
+                          <p className="text-sm font-semibold text-slate-900 tabular-nums">
+                            {totalStock} units
+                          </p>
+                        </div>
+                        <div className="hidden sm:block min-w-[116px] text-right">
+                          {outInGroup > 0 ? (
+                            <span className="text-xs font-medium text-red-700 tabular-nums">
+                              {outInGroup} out of stock
+                            </span>
+                          ) : lowInGroup > 0 ? (
+                            <span className="text-xs font-medium text-amber-700 tabular-nums">
+                              {lowInGroup} low stock
+                            </span>
+                          ) : (
+                            <span className="text-xs font-medium text-emerald-700">All healthy</span>
+                          )}
+                        </div>
                       </div>
-                      <div className="min-w-[80px]">
-                        <p className="text-xs text-slate-500">Total stock</p>
-                        <p className="text-sm font-semibold text-slate-900 tabular-nums">
-                          {totalStock} units
-                        </p>
-                      </div>
-                      <div className="hidden sm:block min-w-[116px] text-right">
-                        {outInGroup > 0 ? (
-                          <span className="text-xs font-medium text-red-700 tabular-nums">
-                            {outInGroup} out of stock
-                          </span>
-                        ) : lowInGroup > 0 ? (
-                          <span className="text-xs font-medium text-amber-700 tabular-nums">
-                            {lowInGroup} low stock
-                          </span>
-                        ) : (
-                          <span className="text-xs font-medium text-emerald-700">All healthy</span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
+                    </button>
+                  </div>
 
                   {/* Expanded Variants Table */}
                   {isExpanded && (
@@ -550,6 +649,14 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
           </div>
         )}
       </div>
+
+      {confirmingDelete && selectedProducts.length > 0 && (
+        <DeleteProductsModal
+          products={selectedProducts}
+          onClose={() => setConfirmingDelete(false)}
+          onDelete={handleDelete}
+        />
+      )}
     </div>
   );
 };
