@@ -7,6 +7,8 @@ interface CustomerFormProps {
   initialName: string;
   initialPhone: string;
   submitLabel: string;
+  /** One field per line, for a narrow column. */
+  stacked?: boolean;
   /** Shown as a second button when given. */
   onSkip?: () => Promise<void>;
   onSubmit: (name: string, phone: string) => Promise<void>;
@@ -19,6 +21,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
   initialName,
   initialPhone,
   submitLabel,
+  stacked = false,
   onSkip,
   onSubmit,
 }) => {
@@ -47,7 +50,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
         else void save(() => onSubmit(name.trim(), digits));
       }}
     >
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className={`grid grid-cols-1 gap-4 ${stacked ? '' : 'sm:grid-cols-2'}`}>
         <label className="block text-sm font-medium text-slate-700">
           Customer name
           <input
@@ -81,7 +84,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
         <button
           type="submit"
           disabled={saving}
-          className="rounded-md bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+          className="rounded-md bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-60"
         >
           {submitLabel}
         </button>
