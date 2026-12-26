@@ -1,33 +1,21 @@
-import { useEffect, useState } from 'react';
-import {
-  BadgeCheck,
-  Bell,
-  Bike,
-  CheckCheck,
-  LayoutDashboard,
-  MapPin,
-  Package,
-  Store,
-  User,
-  X,
-} from 'lucide-react';
-import {
-  NotificationItem,
-  OrderRecord,
-  ProfileMenuKey,
-} from '../types/store';
-import {
-  DELIVERY_JOBS,
-  USER_PROFILE,
-  formatRupees,
-} from '../data/mockStoreData';
+import { useEffect } from 'react';
+import { Bell, CheckCheck, Package, User, X } from 'lucide-react';
+
+import { Order } from '@/lib/orders';
+
+import { Account } from '../data/account';
+import { NotificationItem, ProfilePanel } from '../types/store';
+import { OrdersPanel } from './OrdersPanel';
 
 interface ProfileActionModalProps {
-  activePanel: Exclude<ProfileMenuKey, 'dashboard' | 'logout'> | null;
+  activePanel: ProfilePanel | null;
   onClose: () => void;
   notifications: NotificationItem[];
   onMarkAllRead: () => void;
-  recentOrders: OrderRecord[];
+  account: Account | null;
+  /** null until they have loaded. */
+  orders: Order[] | null;
+  onOrdersChanged: () => Promise<void>;
 }
 
 export function ProfileActionModal({
@@ -35,10 +23,10 @@ export function ProfileActionModal({
   onClose,
   notifications,
   onMarkAllRead,
-  recentOrders,
+  account,
+  orders,
+  onOrdersChanged,
 }: ProfileActionModalProps) {
-  const [partnerOnline, setPartnerOnline] = useState(true);
-
   useEffect(() => {
     if (!activePanel) return;
 
@@ -54,9 +42,9 @@ export function ProfileActionModal({
 
   if (!activePanel) return null;
 
-  const panelTitle: Record<Exclude<ProfileMenuKey, 'dashboard' | 'logout'>, string> = {
+  const panelTitle: Record<ProfilePanel, string> = {
+    orders: 'My Orders',
     notification: 'Notifications',
-    deliveryman: 'Delivery Partner Mode',
     profile: 'Your Profile',
   };
 
@@ -79,8 +67,8 @@ export function ProfileActionModal({
             {activePanel === 'notification' && (
               <Bell className="h-5 w-5 text-[#15803D]" aria-hidden="true" />
             )}
-            {activePanel === 'deliveryman' && (
-              <Bike className="h-5 w-5 text-[#15803D]" aria-hidden="true" />
+            {activePanel === 'orders' && (
+              <Package className="h-5 w-5 text-[#15803D]" aria-hidden="true" />
             )}
             {activePanel === 'profile' && (
               <User className="h-5 w-5 text-[#15803D]" aria-hidden="true" />
@@ -153,104 +141,33 @@ export function ProfileActionModal({
             </div>
           )}
 
-          {activePanel === 'deliveryman' && (
+          {activePanel === 'orders' && <OrdersPanel orders={orders} onChanged={onOrdersChanged} />}
+
+          {activePanel === 'profile' && account && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between rounded-xl border border-[#BBF7D0] bg-[#ECFDF5] p-4">
-                <div>
-                  <p className="text-sm font-semibold text-[#111827]">
-                    Thrissur Partner Shift
-                  </p>
-                  <p className="text-xs text-[#4B5563]">
-                    {partnerOnline
-                      ? 'Accepting local pickups within 3 km'
-                      : 'Shift paused — no new dispatch alerts'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPartnerOnline((prev) => !prev)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                    partnerOnline
-                      ? 'bg-[#15803D] text-white'
-                      : 'border border-[#E5E7EB] bg-white text-[#4B5563]'
-                  }`}
-                >
-                  {partnerOnline ? 'Online' : 'Offline'}
-                </button>
-              </div>
-
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-semibold text-[#4B5563]">
-                  Active Local Pickups
-                </h3>
-                {DELIVERY_JOBS.map((job) => (
-                  <div
-                    key={job.id}
-                    className="rounded-xl border border-[#E5E7EB] bg-white p-3.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-[#111827]">
-                        {job.shopName}
-                      </span>
-                      <span className="text-xs font-bold tabular-nums text-[#15803D]">
-                        {formatRupees(job.payout)}
-                      </span>
-                    </div>
-                    <p className="mt-1 flex items-center gap-1 text-xs text-[#4B5563]">
-                      <MapPin className="h-3 w-3 text-[#15803D]" aria-hidden="true" />
-                      {job.dropArea} · {job.distanceKm} km · {job.itemsCount}{' '}
-                      items
-                    </p>
-                    <div className="mt-2.5 flex items-center justify-between border-t border-[#E5E7EB] pt-2 text-[11px]">
-                      <span className="font-mono text-[#6B7280]">{job.id}</span>
-                      <span className="font-semibold text-[#14532D]">
-                        {job.status}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {activePanel === 'profile' && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-3.5">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#ECFDF5] font-display text-xl font-bold text-[#15803D]">
-                  {USER_PROFILE.initials}
-                </div>
-                <div className="min-w-0">
-                  <p className="flex items-center gap-1.5 text-base font-bold text-[#111827]">
-                    {USER_PROFILE.name}
-                    <BadgeCheck
-                      className="h-4 w-4 text-[#15803D]"
-                      aria-label="Verified member"
-                    />
-                  </p>
-                  <p className="text-xs text-[#4B5563]">
-                    Member since {USER_PROFILE.memberSince} ·{' '}
-                    {USER_PROFILE.savedOrdersCount + recentOrders.length} orders
-                  </p>
-                </div>
-              </div>
-
               <div className="divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB] bg-[#FAFAF9] px-4 text-sm">
+                <div className="py-3">
+                  <p className="text-xs text-[#6B7280]">Name</p>
+                  <p className="font-medium text-[#111827]">{account.name || 'Not added'}</p>
+                </div>
                 <div className="py-3">
                   <p className="text-xs text-[#6B7280]">Phone</p>
                   <p className="font-medium tabular-nums text-[#111827]">
-                    {USER_PROFILE.phone}
+                    {account.phone || 'Not added'}
                   </p>
                 </div>
                 <div className="py-3">
                   <p className="text-xs text-[#6B7280]">Email</p>
                   <p className="font-medium text-[#111827]">
-                    {USER_PROFILE.email}
+                    {account.email}
                   </p>
                 </div>
                 <div className="py-3">
-                  <p className="text-xs text-[#6B7280]">Default Delivery Address</p>
+                  <p className="text-xs text-[#6B7280]">Last delivery address</p>
                   <p className="font-medium text-[#111827]">
-                    {USER_PROFILE.address}
+                    {orders?.find((order) => order.delivery_address)?.delivery_address ||
+                      account.address ||
+                      'Not added'}
                   </p>
                 </div>
               </div>

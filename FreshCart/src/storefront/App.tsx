@@ -9,18 +9,23 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { customerStatus, formatOrderTime, loadCustomerOrders, Order, watchOrders } from '@/lib/orders';
 import {
   CartItem,
   Catalog,
   NavTab,
   NotificationItem,
-  OrderRecord,
   Product,
   ProfileMenuKey,
+  ProfilePanel,
   Shop,
 } from './types/store';
+import { Account, loadAccount, signOut } from './data/account';
+import { errorMessage } from '@/inventory/api';
 import { loadCatalog } from './data/catalog';
 import { HERO_IMAGE_URL } from './data/mockStoreData';
+import { AccountModal } from './components/AccountModal';
 import { Navbar } from './components/Navbar';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
@@ -31,6 +36,7 @@ import { ToastBanner, ToastMessage } from './components/ToastBanner';
 const ALL_CATEGORIES = 'all';
 const EMPTY_CATALOG: Catalog = { products: [], shops: [] };
 const CART_STORAGE_KEY = 'freshcart_cart_v1';
+const READ_UPDATES_KEY = 'freshcart_read_updates_v1';
 
 type SortOption = 'featured' | 'price-asc' | 'price-desc';
 
@@ -49,6 +55,15 @@ function loadInitialCart(): CartItem[] {
         typeof item.quantity === 'number' &&
         item.quantity > 0
     );
+  } catch {
+    return [];
+  }
+}
+
+function loadReadUpdates(): string[] {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(READ_UPDATES_KEY) ?? '[]');
+    return Array.isArray(saved) ? saved : [];
   } catch {
     return [];
   }
@@ -91,12 +106,13 @@ export default function App({ onNavigate }: AppProps = {}) {
     variantId: string;
   } | null>(null);
 
-  // Profile dropdown modals & notifications
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [activeProfilePanel, setActiveProfilePanel] = useState<
-    Exclude<ProfileMenuKey, 'dashboard' | 'logout'> | null
-  >(null);
-  const [recentOrders, setRecentOrders] = useState<OrderRecord[]>([]);
+  // Account, its orders, and which order updates have been read
+  const [session, setSession] = useState<{ userId: string; email: string } | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
+  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [signInReason, setSignInReason] = useState<string | null>(null);
+  const [readUpdates, setReadUpdates] = useState<string[]>(loadReadUpdates);
+  const [activeProfilePanel, setActiveProfilePanel] = useState<ProfilePanel | null>(null);
 
   // Floating toast banner
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -130,6 +146,64 @@ export default function App({ onNavigate }: AppProps = {}) {
     window.addEventListener('focus', refreshCatalog);
     return () => window.removeEventListener('focus', refreshCatalog);
   }, [refreshCatalog]);
+
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
+      const user = next?.user;
+      // Keeps the same object while the same person stays signed in.
+      setSession((prev) =>
+        prev?.userId === user?.id
+          ? prev
+          : user
+            ? { userId: user.id, email: user.email ?? '' }
+            : null
+      );
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    setAccount(null);
+    setOrders(null);
+    if (!session) return;
+    let cancelled = false;
+    loadAccount(session.userId, session.email).then(
+      (loaded) => {
+        if (cancelled) return;
+        setAccount(loaded);
+        setSignInReason(null);
+      },
+      (error) => {
+        if (cancelled) return;
+        // Signing in again then tries again.
+        setSession(null);
+        showToast(errorMessage(error), 'info');
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
+
+  const accountId = account?.id;
+  const currentAccountId = useRef(accountId);
+  currentAccountId.current = accountId;
+  const refreshOrders = useCallback(async () => {
+    if (!accountId) return;
+    try {
+      const loaded = await loadCustomerOrders(accountId);
+      // Someone else may have signed in meanwhile.
+      if (currentAccountId.current === accountId) setOrders(loaded);
+    } catch {
+      // Keeps showing the orders that already loaded; the next check tries again.
+    }
+  }, [accountId]);
+
+  useEffect(() => {
+    if (!accountId) return;
+    void refreshOrders();
+    return watchOrders('customer_id', accountId, refreshOrders);
+  }, [accountId, refreshOrders]);
 
   useEffect(() => {
     try {
@@ -261,40 +335,70 @@ export default function App({ onNavigate }: AppProps = {}) {
 
   function handleSelectProfileMenu(action: ProfileMenuKey) {
     if (action === 'logout') {
-      showToast('Signed out of preview session — Ananya Menon', 'info');
+      signOut();
+      showToast('You are signed out', 'info');
       return;
     }
-    if (action === 'deliveryman' && onNavigate) {
-      onNavigate('/delivery');
+    if (action === 'login') {
+      setSignInReason('Order from your local shops and follow your orders.');
+      return;
+    }
+    if (action === 'deliveryman') {
+      onNavigate?.('/delivery');
       return;
     }
     if (action === 'dashboard') {
       onNavigate?.('/inventory');
       return;
     }
+    if (!account) {
+      setSignInReason('Sign in to see your account and orders.');
+      return;
+    }
     setActiveProfilePanel(action);
   }
 
   function handleMarkAllNotificationsRead() {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    const read = notifications.map((n) => n.id);
+    setReadUpdates(read);
+    try {
+      window.localStorage.setItem(READ_UPDATES_KEY, JSON.stringify(read));
+    } catch {
+      // Ignore storage quota errors
+    }
     showToast('All notifications marked as read');
   }
 
-  function handlePlaceOrder(order: OrderRecord) {
-    setRecentOrders((prev) => [order, ...prev]);
-    setCartItems([]);
-    setNotifications((prev) => [
-      {
-        id: `notif-${order.orderId}`,
-        title: `Order #${order.orderId} confirmed`,
-        message: `Estimated arrival in ${order.eta}. Share delivery OTP ${order.otp} at doorstep.`,
-        timeAgo: 'Just now',
-        read: false,
-        type: 'order',
-      },
-      ...prev,
-    ]);
+  function openCart() {
+    // The message would cover the checkout button on a phone.
+    setToast(null);
+    setCartOpen(true);
   }
+
+  function handleOrdered() {
+    setCartItems([]);
+    void refreshOrders();
+    void refreshCatalog();
+  }
+
+  // One notification per order, for its latest step.
+  const notifications = useMemo<NotificationItem[]>(
+    () =>
+      (orders ?? [])
+        .filter((order) => order.status !== 'pending' && order.status !== 'cancelled')
+        .map((order) => {
+          const id = `${order.id}:${order.status}`;
+          const { label, detail } = customerStatus(order);
+          return {
+            id,
+            title: `${label} · ${order.order_number}`,
+            message: detail,
+            timeAgo: formatOrderTime(order.updated_at),
+            read: readUpdates.includes(id),
+          };
+        }),
+    [orders, readUpdates]
+  );
 
   const cartSummary = useMemo(() => {
     let count = 0;
@@ -391,12 +495,10 @@ export default function App({ onNavigate }: AppProps = {}) {
         onSearchChange={setSearchQuery}
         cartCount={cartSummary.count}
         cartSubtotal={cartSummary.subtotal}
-        onOpenCart={() => setCartOpen(true)}
+        onOpenCart={openCart}
         unreadNotifications={unreadNotifications}
         onSelectProfileMenu={handleSelectProfileMenu}
-        onLocationClick={() =>
-          showToast('Delivering to Ayyanthole, Thrissur in ~25 mins', 'info')
-        }
+        account={account}
       />
 
       {/* Main Content Container */}
@@ -434,7 +536,7 @@ export default function App({ onNavigate }: AppProps = {}) {
           <div className="flex flex-col px-5 pb-[226px] pt-6 sm:px-8 sm:pb-[300px] sm:pt-8 md:min-h-[400px] md:w-[54%] md:justify-center md:px-9 md:py-10 lg:min-h-[440px] lg:w-[52%] lg:px-12 xl:px-14">
             <p className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#BBF7D0] bg-white/80 px-3 py-1 text-[11px] font-semibold tracking-wide text-[#15803D] backdrop-blur-sm sm:text-xs">
               <Leaf className="h-3.5 w-3.5" aria-hidden="true" />
-              Thrissur Fresh Delivery · Daily Morning Harvest
+              Fresh from your local shops
             </p>
 
             <h1 className="mt-3.5 max-w-[560px] font-display text-[clamp(1.75rem,4.2vw,3rem)] font-bold leading-[1.08] tracking-tight text-[#0F172A] [text-wrap:balance]">
@@ -445,8 +547,7 @@ export default function App({ onNavigate }: AppProps = {}) {
 
             <p className="mt-3 max-w-[460px] text-sm leading-relaxed text-[#475569] sm:text-[15px] md:max-w-[400px] lg:max-w-[460px]">
               Verified pack weights, transparent per-kg pricing, and live store
-              stock from trusted local shops, delivered to your doorstep in 25
-              minutes.
+              stock from trusted local shops, delivered to your doorstep.
             </p>
 
             <div className="mt-5 flex flex-wrap items-center gap-2.5 sm:mt-6 sm:gap-3">
@@ -468,7 +569,7 @@ export default function App({ onNavigate }: AppProps = {}) {
             </div>
 
             <ul className="mt-5 flex flex-wrap items-center gap-2 sm:mt-7">
-              {['20–25 min arrival', 'Free delivery above ₹299', 'Quality checked daily'].map(
+              {['Free delivery above ₹299', 'Cash on delivery', 'Collect from shop'].map(
                 (item) => (
                   <li
                     key={item}
@@ -726,7 +827,7 @@ export default function App({ onNavigate }: AppProps = {}) {
             </button>
             <button
               type="button"
-              onClick={() => setCartOpen(true)}
+              onClick={openCart}
               className="font-medium hover:text-[#15803D]"
             >
               Your Cart ({cartSummary.count})
@@ -766,17 +867,28 @@ export default function App({ onNavigate }: AppProps = {}) {
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
         onClearCart={handleClearCart}
-        onPlaceOrder={handlePlaceOrder}
+        account={account}
+        orders={orders}
+        onSignIn={() => setSignInReason('Sign in or create an account to place your order.')}
+        onOrdered={handleOrdered}
+        onViewOrders={() => setActiveProfilePanel('orders')}
+        onCartOutdated={() => void refreshCatalog()}
       />
 
-      {/* Interactive Profile Menu Preview Panels */}
+      {/* Orders, notifications and profile panels */}
       <ProfileActionModal
-        activePanel={activeProfilePanel}
+        activePanel={account ? activeProfilePanel : null}
         onClose={() => setActiveProfilePanel(null)}
         notifications={notifications}
         onMarkAllRead={handleMarkAllNotificationsRead}
-        recentOrders={recentOrders}
+        account={account}
+        orders={orders}
+        onOrdersChanged={refreshOrders}
       />
+
+      {signInReason && !account && (
+        <AccountModal reason={signInReason} onClose={() => setSignInReason(null)} />
+      )}
 
       {/* Floating Toast Confirmation */}
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />

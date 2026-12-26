@@ -1,26 +1,23 @@
 import { useEffect, useState } from 'react';
 import {
-  Banknote,
+  ArrowLeft,
   CheckCircle2,
-  MapPin,
   Minus,
   Plus,
   ShoppingBasket,
-  Smartphone,
   Store,
   Trash2,
   Truck,
   X,
 } from 'lucide-react';
-import { CartItem, Catalog, OrderRecord, PaymentMode } from '../types/store';
-import {
-  FREE_DELIVERY_THRESHOLD,
-  HANDLING_FEE,
-  ORDERS_OPEN,
-  STANDARD_DELIVERY_FEE,
-  USER_PROFILE,
-  formatRupees,
-} from '../data/mockStoreData';
+
+import { deliveryCharge, FREE_DELIVERY_THRESHOLD, Order } from '@/lib/orders';
+
+import { Account } from '../data/account';
+import { formatRupees } from '../data/mockStoreData';
+import { CartItem, Catalog } from '../types/store';
+import { CheckoutForm } from './CheckoutForm';
+import { PRIMARY_BUTTON_CLASS } from './formStyles';
 import { ProductVisual } from './ProductVisual';
 
 interface CartDrawerModalProps {
@@ -31,7 +28,13 @@ interface CartDrawerModalProps {
   onUpdateQuantity: (productId: string, variantId: string, delta: number) => void;
   onRemoveItem: (productId: string, variantId: string) => void;
   onClearCart: () => void;
-  onPlaceOrder: (order: OrderRecord) => void;
+  /** null when nobody is signed in. */
+  account: Account | null;
+  orders: Order[] | null;
+  onSignIn: () => void;
+  onOrdered: () => void;
+  onViewOrders: () => void;
+  onCartOutdated: () => void;
 }
 
 export function CartDrawerModal({
@@ -42,12 +45,16 @@ export function CartDrawerModal({
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
-  onPlaceOrder,
+  account,
+  orders,
+  onSignIn,
+  onOrdered,
+  onViewOrders,
+  onCartOutdated,
 }: CartDrawerModalProps) {
-  const [paymentMode, setPaymentMode] = useState<PaymentMode>('upi');
-  const [address, setAddress] = useState(USER_PROFILE.address);
-  const [editingAddress, setEditingAddress] = useState(false);
-  const [orderSuccess, setOrderSuccess] = useState<OrderRecord | null>(null);
+  const [checkingOut, setCheckingOut] = useState(false);
+  /** How many orders were just placed, one per shop. */
+  const [placedCount, setPlacedCount] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -90,56 +97,27 @@ export function CartDrawerModal({
 
   const totalUnits = resolvedItems.reduce((sum, i) => sum + i.quantity, 0);
   const subtotal = resolvedItems.reduce((sum, i) => sum + i.linePrice, 0);
-  const qualifiesFreeDelivery = subtotal >= FREE_DELIVERY_THRESHOLD;
-  const amountNeededForFree = Math.max(0, FREE_DELIVERY_THRESHOLD - subtotal);
-  const deliveryFee =
-    resolvedItems.length === 0
-      ? 0
-      : qualifiesFreeDelivery
-        ? 0
-        : STANDARD_DELIVERY_FEE;
-  const handlingFee = resolvedItems.length === 0 ? 0 : HANDLING_FEE;
-  const grandTotal = subtotal + deliveryFee + handlingFee;
-  const progressPct = Math.min(
-    100,
-    Math.round((subtotal / FREE_DELIVERY_THRESHOLD) * 100)
-  );
-
-  function handleCheckout() {
-    if (!ORDERS_OPEN || resolvedItems.length === 0) return;
-
-    const otp = String(Math.floor(1000 + Math.random() * 9000));
-    const orderId = `FC-${Math.floor(2100 + Math.random() * 7800)}`;
-
-    const newOrder: OrderRecord = {
-      orderId,
-      placedAt: new Date().toLocaleTimeString('en-IN', {
-        hour: 'numeric',
-        minute: '2-digit',
-      }),
-      otp,
-      paymentMode,
-      address: address.trim() || USER_PROFILE.address,
-      eta: '25 mins',
-      itemCount: totalUnits,
-      grandTotal,
-      deliveryFee,
-      handlingFee,
-      items: resolvedItems.map((entry) => ({
-        name: entry.product.name,
-        variantLabel: entry.variant.label,
-        shopName: entry.shop.name,
-        quantity: entry.quantity,
-        lineTotal: entry.linePrice,
-      })),
-    };
-
-    setOrderSuccess(newOrder);
-    onPlaceOrder(newOrder);
+  // Each shop is its own order with its own delivery.
+  const shopTotals = new Map<string, { name: string; subtotal: number }>();
+  for (const entry of resolvedItems) {
+    const shopTotal = shopTotals.get(entry.shop.id) ?? { name: entry.shop.name, subtotal: 0 };
+    shopTotal.subtotal += entry.linePrice;
+    shopTotals.set(entry.shop.id, shopTotal);
   }
+  const shops = [...shopTotals.values()];
+  const deliveryFee = shops.reduce(
+    (sum, shop) => sum + deliveryCharge(shop.subtotal, 'delivery'),
+    0
+  );
+  const shopBelowFree = shops.find((shop) => shop.subtotal < FREE_DELIVERY_THRESHOLD);
+  const progressPct = shopBelowFree
+    ? Math.round((shopBelowFree.subtotal / FREE_DELIVERY_THRESHOLD) * 100)
+    : 100;
+  const showCheckout = checkingOut && !!account && resolvedItems.length > 0;
 
   function handleCloseDrawer() {
-    setOrderSuccess(null);
+    setPlacedCount(0);
+    setCheckingOut(false);
     onClose();
   }
 
@@ -158,13 +136,20 @@ export function CartDrawerModal({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <h2
-              id="cart-drawer-title"
-              className="font-display text-xl font-bold text-[#111827]"
-            >
-              {orderSuccess ? 'Order Confirmed' : 'Your FreshCart'}
+            {showCheckout && placedCount === 0 && (
+              <button
+                type="button"
+                onClick={() => setCheckingOut(false)}
+                aria-label="Back to cart"
+                className="-ml-1.5 flex h-9 w-9 items-center justify-center rounded-full text-[#111827] hover:bg-[#F0FDF4]"
+              >
+                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+              </button>
+            )}
+            <h2 id="cart-drawer-title" className="font-display text-xl font-bold text-[#111827]">
+              {placedCount > 0 ? 'Order Placed' : showCheckout ? 'Checkout' : 'Your FreshCart'}
             </h2>
-            {!orderSuccess && (
+            {placedCount === 0 && !showCheckout && (
               <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-[#15803D]">
                 {totalUnits} {totalUnits === 1 ? 'item' : 'items'}
               </span>
@@ -172,7 +157,7 @@ export function CartDrawerModal({
           </div>
 
           <div className="flex items-center gap-2">
-            {!orderSuccess && resolvedItems.length > 0 && (
+            {placedCount === 0 && !showCheckout && resolvedItems.length > 0 && (
               <button
                 type="button"
                 onClick={onClearCart}
@@ -192,106 +177,36 @@ export function CartDrawerModal({
           </div>
         </div>
 
-        {/* ORDER SUCCESS STATE */}
-        {orderSuccess ? (
-          <div className="flex flex-1 flex-col overflow-y-auto px-5 py-6">
-            <div className="rounded-2xl border border-[#BBF7D0] bg-[#ECFDF5] p-5 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#15803D] text-white">
-                <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
-              </div>
-              <h3 className="mt-3 font-display text-xl font-bold text-[#14532D]">
-                Preparing your farm-fresh basket
-              </h3>
-              <p className="mt-1 text-sm text-[#4B5563]">
-                Order{' '}
-                <span className="font-semibold tabular-nums text-[#111827]">
-                  #{orderSuccess.orderId}
-                </span>{' '}
-                placed at {orderSuccess.placedAt} · Estimated arrival in{' '}
-                <span className="font-semibold text-[#15803D]">
-                  {orderSuccess.eta}
-                </span>
-              </p>
-
-              {/* 4-Digit Delivery Verification OTP */}
-              <div className="mt-4 rounded-xl border border-[#BBF7D0] bg-white p-4">
-                <p className="text-xs font-medium text-[#4B5563]">
-                  4-digit delivery verification OTP
-                </p>
-                <div
-                  className="mt-2 flex items-center justify-center gap-2.5"
-                  aria-label={`Delivery verification OTP ${orderSuccess.otp.split('').join(' ')}`}
-                >
-                  {orderSuccess.otp.split('').map((digit, idx) => (
-                    <span
-                      key={idx}
-                      className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#16A34A] bg-[#F0FDF4] font-display text-xl font-bold tabular-nums text-[#14532D]"
-                    >
-                      {digit}
-                    </span>
-                  ))}
-                </div>
-                <p className="mt-2 text-[11px] text-[#4B5563]">
-                  Share this code with your delivery partner at doorstep drop-off.
-                </p>
-              </div>
-            </div>
-
-            {/* Receipt Summary */}
-            <div className="mt-5 rounded-2xl border border-[#E5E7EB] bg-white p-4">
-              <h4 className="text-sm font-semibold text-[#111827]">
-                Order Receipt
-              </h4>
-              <ul className="mt-3 divide-y divide-[#E5E7EB] text-sm">
-                {orderSuccess.items.map((item, idx) => (
-                  <li
-                    key={`${item.name}-${idx}`}
-                    className="flex items-start justify-between gap-3 py-2.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-[#111827]">
-                        {item.quantity} × {item.name}
-                      </p>
-                      <p className="truncate text-xs text-[#4B5563]">
-                        {item.variantLabel} · {item.shopName}
-                      </p>
-                    </div>
-                    <span className="shrink-0 font-semibold tabular-nums text-[#111827]">
-                      {formatRupees(item.lineTotal)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="mt-3 border-t border-[#E5E7EB] pt-3 text-xs text-[#4B5563]">
-                <div className="flex justify-between py-1">
-                  <span>Payment Method</span>
-                  <span className="font-semibold text-[#111827]">
-                    {orderSuccess.paymentMode === 'upi'
-                      ? 'UPI (Instant)'
-                      : 'Cash on Delivery'}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-4 py-1">
-                  <span className="shrink-0">Deliver to</span>
-                  <span className="text-right font-medium text-[#111827]">
-                    {orderSuccess.address}
-                  </span>
-                </div>
-                <div className="mt-2 flex items-center justify-between border-t border-[#E5E7EB] pt-2.5 text-base font-bold text-[#111827]">
-                  <span>Total Paid</span>
-                  <span className="tabular-nums text-[#15803D]">
-                    {formatRupees(orderSuccess.grandTotal)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-auto flex flex-col gap-2.5 pt-6">
+        {placedCount > 0 ? (
+          <div
+            className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center"
+            role="status"
+          >
+            <CheckCircle2 className="h-14 w-14 text-[#15803D]" aria-hidden="true" />
+            <h3 className="mt-4 font-display text-xl font-bold text-[#111827]">
+              {placedCount === 1
+                ? 'Your order is with the shop'
+                : `${placedCount} orders sent, one to each shop`}
+            </h3>
+            <p className="mt-2 max-w-xs text-sm text-[#4B5563]">
+              You will see when the shop accepts it in My Orders. You pay in cash, nothing has been
+              charged.
+            </p>
+            <div className="mt-7 w-full max-w-xs space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  handleCloseDrawer();
+                  onViewOrders();
+                }}
+                className={PRIMARY_BUTTON_CLASS}
+              >
+                View My Orders
+              </button>
               <button
                 type="button"
                 onClick={handleCloseDrawer}
-                className="h-11 w-full rounded-xl bg-[#15803D] text-sm font-semibold text-white transition-colors hover:bg-[#166534]"
+                className="h-12 w-full rounded-xl text-sm font-semibold text-[#15803D] hover:bg-[#F0FDF4]"
               >
                 Continue Shopping
               </button>
@@ -319,6 +234,19 @@ export function CartDrawerModal({
               </button>
             </div>
           </div>
+        ) : showCheckout ? (
+          <CheckoutForm
+            account={account}
+            lastOrder={orders?.[0]}
+            items={resolvedItems.map(({ variantId, quantity }) => ({ variantId, quantity }))}
+            shopSubtotals={shops.map((shop) => shop.subtotal)}
+            onOrdered={(orderIds) => {
+              setPlacedCount(orderIds.length);
+              setCheckingOut(false);
+              onOrdered();
+            }}
+            onCartOutdated={onCartOutdated}
+          />
         ) : (
           /* POPULATED CART VIEW */
           <>
@@ -327,15 +255,15 @@ export function CartDrawerModal({
               <div className="rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] p-3.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#14532D]">
                   <Truck className="h-4 w-4 shrink-0 text-[#15803D]" aria-hidden="true" />
-                  {qualifiesFreeDelivery ? (
+                  {!shopBelowFree ? (
                     <span>You unlocked FREE doorstep delivery!</span>
                   ) : (
                     <span>
                       Add{' '}
                       <span className="tabular-nums text-[#15803D]">
-                        {formatRupees(amountNeededForFree)}
+                        {formatRupees(FREE_DELIVERY_THRESHOLD - shopBelowFree.subtotal)}
                       </span>{' '}
-                      more for FREE delivery
+                      more {shops.length > 1 && `from ${shopBelowFree.name} `}for FREE delivery
                     </span>
                   )}
                 </div>
@@ -346,7 +274,7 @@ export function CartDrawerModal({
                   />
                 </div>
                 <div className="mt-1.5 flex justify-between text-[11px] tabular-nums text-[#4B5563]">
-                  <span>{formatRupees(subtotal)} added</span>
+                  <span>{formatRupees(shopBelowFree?.subtotal ?? subtotal)} added</span>
                   <span>Free at {formatRupees(FREE_DELIVERY_THRESHOLD)}</span>
                 </div>
               </div>
@@ -354,10 +282,7 @@ export function CartDrawerModal({
               {/* Itemized Cart List */}
               <ul className="mt-4 divide-y divide-[#E5E7EB]">
                 {resolvedItems.map((entry) => (
-                  <li
-                    key={`${entry.productId}-${entry.variantId}`}
-                    className="flex gap-3.5 py-4"
-                  >
+                  <li key={`${entry.productId}-${entry.variantId}`} className="flex gap-3.5 py-4">
                     <div className="h-[72px] w-[72px] shrink-0 overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#FAFAF9]">
                       <ProductVisual product={entry.product} />
                     </div>
@@ -379,9 +304,7 @@ export function CartDrawerModal({
 
                         <button
                           type="button"
-                          onClick={() =>
-                            onRemoveItem(entry.productId, entry.variantId)
-                          }
+                          onClick={() => onRemoveItem(entry.productId, entry.variantId)}
                           aria-label={`Remove ${entry.product.name}`}
                           className="rounded-lg p-1.5 text-[#6B7280] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626]"
                         >
@@ -393,13 +316,7 @@ export function CartDrawerModal({
                         <div className="flex h-8 items-center overflow-hidden rounded-lg border border-[#16A34A] bg-[#F0FDF4]">
                           <button
                             type="button"
-                            onClick={() =>
-                              onUpdateQuantity(
-                                entry.productId,
-                                entry.variantId,
-                                -1
-                              )
-                            }
+                            onClick={() => onUpdateQuantity(entry.productId, entry.variantId, -1)}
                             aria-label={`Decrease quantity of ${entry.product.name}`}
                             className="flex h-full w-8 items-center justify-center text-[#15803D] transition-colors hover:bg-[#DCFCE7]"
                           >
@@ -410,13 +327,7 @@ export function CartDrawerModal({
                           </span>
                           <button
                             type="button"
-                            onClick={() =>
-                              onUpdateQuantity(
-                                entry.productId,
-                                entry.variantId,
-                                1
-                              )
-                            }
+                            onClick={() => onUpdateQuantity(entry.productId, entry.variantId, 1)}
                             disabled={entry.quantity >= entry.variant.stock}
                             aria-label={`Increase quantity of ${entry.product.name}`}
                             className="disabled:opacity-40 flex h-full w-8 items-center justify-center bg-[#15803D] text-white transition-colors hover:bg-[#166534]"
@@ -441,9 +352,7 @@ export function CartDrawerModal({
 
               {/* Complete Price & Bill Breakdown Card */}
               <div className="mt-2 rounded-2xl border border-[#E5E7EB] bg-[#FAFAF9] p-4">
-                <h3 className="text-sm font-semibold text-[#111827]">
-                  Bill Details
-                </h3>
+                <h3 className="text-sm font-semibold text-[#111827]">Bill Details</h3>
 
                 <dl className="mt-3 space-y-2.5 text-sm">
                   <div className="flex items-center justify-between text-[#4B5563]">
@@ -454,126 +363,37 @@ export function CartDrawerModal({
                   </div>
 
                   <div className="flex items-center justify-between text-[#4B5563]">
-                    <dt>Delivery Fee</dt>
+                    <dt>Delivery Fee{shops.length > 1 && ` (${shops.length} shops)`}</dt>
                     <dd className="font-semibold tabular-nums">
                       {deliveryFee === 0 ? (
                         <span className="text-[#15803D]">FREE</span>
                       ) : (
-                        <span className="text-[#111827]">
-                          {formatRupees(deliveryFee)}
-                        </span>
+                        <span className="text-[#111827]">{formatRupees(deliveryFee)}</span>
                       )}
                     </dd>
                   </div>
 
-                  <div className="flex items-center justify-between text-[#4B5563]">
-                    <dt>Handling / Platform Fee</dt>
-                    <dd className="font-medium tabular-nums text-[#111827]">
-                      {formatRupees(handlingFee)}
-                    </dd>
-                  </div>
-
                   <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-3">
-                    <dt className="text-base font-bold text-[#111827]">
-                      Grand Total
-                    </dt>
+                    <dt className="text-base font-bold text-[#111827]">Grand Total</dt>
                     <dd className="text-lg font-bold tabular-nums text-[#111827]">
-                      {formatRupees(grandTotal)}
+                      {formatRupees(subtotal + deliveryFee)}
                     </dd>
                   </div>
                 </dl>
-
               </div>
             </div>
 
             {/* Sticky Checkout Footer */}
             <div className="border-t border-[#E5E7EB] bg-white px-5 py-4 shadow-[0_-4px_16px_rgba(17,24,39,0.04)]">
-              {/* Delivery Address Summary */}
-              <div className="mb-3 rounded-xl border border-[#E5E7EB] bg-[#FAFAF9] p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-start gap-2">
-                    <MapPin
-                      className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]"
-                      aria-hidden="true"
-                    />
-                    {editingAddress ? (
-                      <input
-                        type="text"
-                        value={address}
-                        onChange={(e) => setAddress(e.target.value)}
-                        onBlur={() => setEditingAddress(false)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') setEditingAddress(false);
-                        }}
-                        autoFocus
-                        aria-label="Delivery address"
-                        className="w-full rounded-md border border-[#16A34A] bg-white px-2 py-1 text-xs text-[#111827] focus:outline-none"
-                      />
-                    ) : (
-                      <p className="truncate text-xs leading-snug text-[#4B5563]">
-                        <span className="font-semibold text-[#111827]">
-                          Delivering to:
-                        </span>{' '}
-                        {address}
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setEditingAddress((prev) => !prev)}
-                    className="shrink-0 text-xs font-semibold text-[#15803D] hover:underline"
-                  >
-                    {editingAddress ? 'Save' : 'Edit'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Payment Mode Selector */}
-              <div
-                className="mb-3 grid grid-cols-2 gap-2"
-                role="radiogroup"
-                aria-label="Select payment method"
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={paymentMode === 'upi'}
-                  onClick={() => setPaymentMode('upi')}
-                  className={`flex h-10 items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-colors ${
-                    paymentMode === 'upi'
-                      ? 'border-[#16A34A] bg-[#F0FDF4] text-[#15803D]'
-                      : 'border-[#E5E7EB] bg-white text-[#4B5563] hover:bg-[#FAFAF9]'
-                  }`}
-                >
-                  <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>UPI</span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={paymentMode === 'cod'}
-                  onClick={() => setPaymentMode('cod')}
-                  className={`flex h-10 items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-colors ${
-                    paymentMode === 'cod'
-                      ? 'border-[#16A34A] bg-[#F0FDF4] text-[#15803D]'
-                      : 'border-[#E5E7EB] bg-white text-[#4B5563] hover:bg-[#FAFAF9]'
-                  }`}
-                >
-                  <Banknote className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Cash on Delivery</span>
-                </button>
-              </div>
-
-              {/* Primary Checkout CTA */}
               <button
                 type="button"
-                onClick={handleCheckout}
-                disabled={!ORDERS_OPEN}
-                className="disabled:cursor-not-allowed disabled:bg-[#E5E7EB] disabled:text-[#4B5563] disabled:active:scale-100 flex h-12 w-full items-center justify-center rounded-xl bg-[#15803D] px-5 text-sm font-bold tabular-nums text-white transition-colors hover:bg-[#166534] active:scale-[0.99]"
+                onClick={() => {
+                  setCheckingOut(true);
+                  if (!account) onSignIn();
+                }}
+                className={PRIMARY_BUTTON_CLASS}
               >
-                {ORDERS_OPEN
-                  ? `Place Order • ${formatRupees(grandTotal)}`
-                  : 'Online ordering opens soon'}
+                {account ? 'Checkout' : 'Sign in to order'} • {formatRupees(subtotal + deliveryFee)}
               </button>
             </div>
           </>

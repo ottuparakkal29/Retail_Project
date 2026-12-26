@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { loadShopOrders, Order, OrderStatus, setOrderStatus, watchOrders } from '@/lib/orders';
 import { supabase } from '@/lib/supabase';
 
 import {
@@ -35,11 +36,13 @@ import {
 } from './types/inventory';
 import { openedForBilling } from './utils/device';
 import { createId, formatRupees } from './utils/format';
+import { playScanBeep } from './utils/sound';
 import { SignInView } from './components/SignInView';
 import { Sidebar } from './components/Sidebar';
 import { InventoryDashboard } from './components/InventoryDashboard';
 import { CreateProductView } from './components/CreateProductView';
 import { BillingView } from './components/BillingView';
+import { OrdersView } from './components/OrdersView';
 import { AuditAndLabelsView } from './components/AuditAndLabelsView';
 import { PrintLabelModal } from './components/PrintLabelModal';
 import { BarcodeLabel } from './components/BarcodeLabel';
@@ -147,6 +150,9 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
   const [bill, setBill] = useState<OpenBill | null>(null);
   // This device is a phone being used as the scanner.
   const [isScanner, setIsScanner] = useState(false);
+  // Online orders; null until they have loaded.
+  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [ordersProblem, setOrdersProblem] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [printModalItems, setPrintModalItems] = useState<PrintableLabelItem[]>([]);
   const [printSheetItems, setPrintSheetItems] = useState<PrintableLabelItem[]>([]);
@@ -217,6 +223,61 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
       window.setTimeout(() => dismissToast(id), 3800);
     },
     [dismissToast]
+  );
+
+  // Orders already announced, so each new one is announced once.
+  const knownOrderIds = useRef<Set<string> | null>(null);
+  const orderLoadId = useRef(0);
+  const refreshOrders = useCallback(async () => {
+    const id = ++orderLoadId.current;
+    try {
+      const loaded = await loadShopOrders(shop.id);
+      if (id !== orderLoadId.current) return;
+      const known = knownOrderIds.current;
+      const arrived = known
+        ? loaded.filter((order) => order.status === 'pending' && !known.has(order.id))
+        : [];
+      knownOrderIds.current = new Set(loaded.map((order) => order.id));
+      setOrders(loaded);
+      setOrdersProblem('');
+      if (arrived.length > 0) {
+        playScanBeep('success');
+        addToast({
+          type: 'info',
+          title: arrived.length === 1 ? 'New online order' : `${arrived.length} new online orders`,
+          description: arrived
+            .map(
+              (order) => `${order.customer_name ?? 'Customer'}, ${formatRupees(order.total_amount)}`
+            )
+            .join(' · '),
+        });
+      }
+    } catch (error) {
+      // Orders that already loaded stay on screen; the next check tries again.
+      setOrdersProblem(errorMessage(error));
+    }
+  }, [shop.id, addToast]);
+
+  useEffect(() => {
+    void refreshOrders();
+    return watchOrders('business_id', shop.id, refreshOrders);
+  }, [shop.id, refreshOrders]);
+
+  const handleSetOrderStatus = useCallback(
+    async (order: Order, status: OrderStatus, reason?: string): Promise<boolean> => {
+      let saved = true;
+      try {
+        await setOrderStatus(order.id, status, reason);
+      } catch (error) {
+        saved = false;
+        addToast({ type: 'error', title: 'Order not changed', description: errorMessage(error) });
+      }
+      await refreshOrders();
+      // A rejected order puts its items back in stock.
+      if (saved && status === 'rejected') refresh().catch(() => {});
+      return saved;
+    },
+    [addToast, refresh, refreshOrders]
   );
 
   const existingBarcodes = useMemo(
@@ -418,6 +479,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
         onMobileOpenChange={setMobileMenuOpen}
         onSelectTab={handleSelectTab}
         shopName={shop.name}
+        newOrderCount={(orders ?? []).filter((order) => order.status === 'pending').length}
         onSignOut={signOut}
       />
 
@@ -463,6 +525,14 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               }
               onClearBill={() => updateBill(clearBill)}
               onCompleteSale={handleCompleteSale}
+            />
+          )}
+
+          {activeTab === 'orders' && (
+            <OrdersView
+              orders={orders}
+              problem={ordersProblem}
+              onSetStatus={handleSetOrderStatus}
             />
           )}
 

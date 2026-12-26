@@ -6,6 +6,7 @@ import {
   Package,
   PlusSquare,
   ReceiptText,
+  ShoppingBag,
   X,
 } from 'lucide-react';
 import { ActiveTab } from '../types/inventory';
@@ -14,6 +15,7 @@ const NAV_ITEMS: { id: ActiveTab; label: string; Icon: typeof Package }[] = [
   { id: 'inventory', label: 'Inventory', Icon: Package },
   { id: 'create', label: 'Create Product', Icon: PlusSquare },
   { id: 'billing', label: 'Billing', Icon: ReceiptText },
+  { id: 'orders', label: 'Orders', Icon: ShoppingBag },
   { id: 'audit', label: 'Audit & Labels', Icon: ClipboardList },
 ];
 
@@ -23,6 +25,7 @@ interface SidebarProps {
   onMobileOpenChange: (open: boolean) => void;
   onSelectTab: (tab: ActiveTab) => void;
   shopName: string;
+  newOrderCount: number;
   onSignOut: () => void;
 }
 
@@ -32,6 +35,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onMobileOpenChange,
   onSelectTab,
   shopName,
+  newOrderCount,
   onSignOut,
 }) => {
   useEffect(() => {
@@ -75,6 +79,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 aria-hidden="true"
               />
               {label}
+              {id === 'orders' && newOrderCount > 0 && (
+                <span
+                  aria-label={`${newOrderCount} new`}
+                  className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-700 px-1.5 text-xs font-semibold tabular-nums text-white"
+                >
+                  {newOrderCount}
+                </span>
+              )}
             </button>
           );
         })}
