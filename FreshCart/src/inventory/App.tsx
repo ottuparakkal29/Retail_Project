@@ -14,7 +14,9 @@ import {
   loadBill,
   loadInventory,
   loadShop,
+  setPrice,
   setProductImage,
+  setStock,
   Shop,
   startBill,
   subscribeToChanges,
@@ -32,7 +34,7 @@ import {
   TransactionReason,
 } from './types/inventory';
 import { openedForBilling } from './utils/device';
-import { createId } from './utils/format';
+import { createId, formatRupees } from './utils/format';
 import { SignInView } from './components/SignInView';
 import { Sidebar } from './components/Sidebar';
 import { InventoryDashboard } from './components/InventoryDashboard';
@@ -259,6 +261,56 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
     [addToast, refresh]
   );
 
+  /** Runs an edit from the inventory table and confirms it. Resolves to true when saved. */
+  const saveEdit = useCallback(
+    async (
+      failedTitle: string,
+      save: () => Promise<{ title: string; description: string }>
+    ): Promise<boolean> => {
+      try {
+        addToast({ type: 'success', ...(await save()) });
+        return true;
+      } catch (error) {
+        addToast({ type: 'error', title: failedTitle, description: errorMessage(error) });
+        if (errorCode(error) === 'NOT_FOUND') refresh().catch(() => {});
+        return false;
+      }
+    },
+    [addToast, refresh]
+  );
+
+  const productName = (variant: ProductVariant) =>
+    store.products.find((p) => p.id === variant.product_id)?.name ?? 'Item';
+
+  const handleSetStock = (variantId: string, quantity: number) =>
+    saveEdit('Stock not changed', async () => {
+      const { variant, transaction } = await setStock(variantId, quantity);
+      setStore((prev) => ({
+        ...prev,
+        variants: prev.variants.map((v) => (v.id === variantId ? variant : v)),
+        transactions: transaction
+          ? [transaction, ...prev.transactions.filter((t) => t.id !== transaction.id)]
+          : prev.transactions,
+      }));
+      return {
+        title: 'Stock updated',
+        description: `${productName(variant)} (${variant.label}) is now at ${variant.stock_quantity} units.`,
+      };
+    });
+
+  const handleSetPrice = (variantId: string, price: number) =>
+    saveEdit('Price not changed', async () => {
+      const variant = await setPrice(variantId, price);
+      setStore((prev) => ({
+        ...prev,
+        variants: prev.variants.map((v) => (v.id === variantId ? variant : v)),
+      }));
+      return {
+        title: 'Price updated',
+        description: `${productName(variant)} (${variant.label}) is now ${formatRupees(variant.price_rupees)}.`,
+      };
+    });
+
   /** Saves a change to the shared bill. Resolves to an error message, or null when saved. */
   const updateBill = useCallback(
     async (save: () => Promise<void>): Promise<string | null> => {
@@ -379,6 +431,8 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               onAdjustStock={(variantId, delta, reason) =>
                 handleMutateStock(variantId, delta, reason)
               }
+              onSetStock={handleSetStock}
+              onSetPrice={handleSetPrice}
               onOpenPrintModal={setPrintModalItems}
               onNavigateCreate={() => handleSelectTab('create')}
             />
