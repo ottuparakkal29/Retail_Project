@@ -1,9 +1,5 @@
-import { Text, View } from 'react-native';
+import StorefrontDom from '@/storefront/StorefrontDom';
 
 export default function Home() {
-  return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-      <Text>FreshCart — fresh start</Text>
-    </View>
-  );
+  return <StorefrontDom dom={{ style: { flex: 1 }, scrollEnabled: true }} />;
 }
