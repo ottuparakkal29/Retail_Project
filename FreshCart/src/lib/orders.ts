@@ -118,7 +118,7 @@ export const isOpenOrder = (order: Order) => OPEN_STATUSES.includes(order.status
 
 /** Must match order_delivery_charge in the database. */
 export const FREE_DELIVERY_THRESHOLD = 299;
-const DELIVERY_FEE = 25;
+export const DELIVERY_FEE = 25;
 
 export function deliveryCharge(subtotal: number, fulfillment: Fulfillment): number {
   return fulfillment === 'delivery' && subtotal < FREE_DELIVERY_THRESHOLD ? DELIVERY_FEE : 0;
