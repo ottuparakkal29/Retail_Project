@@ -14,29 +14,6 @@
   }
 }
 
-@keyframes scanline-sweep {
-  0% {
-    transform: translateY(0%);
-  }
-  50% {
-    transform: translateY(100%);
-  }
-  100% {
-    transform: translateY(0%);
-  }
-}
-
-.animate-scanline {
-  animation: scanline-sweep 2.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-scanline {
-    animation: none;
-    transform: translateY(50%);
-  }
-}
-
 @media print {
   @page {
     size: auto;

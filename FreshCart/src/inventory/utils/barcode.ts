@@ -1,4 +1,4 @@
-import { BarcodeFormat } from '../types/inventory';
+import { BarcodeFormat, ProductVariant } from '../types/inventory';
 
 // EAN-13 parity and encoding tables (ISO/IEC 15420)
 const EAN_PARITY: string[] = [
@@ -359,4 +359,16 @@ export function buildThermalStickerSvg(params: {
   ${barsSvg}
   ${textSvg}
 </svg>`;
+}
+
+// Some readers send a 12-digit UPC code, others the same code as 13 digits with a leading 0.
+const normaliseBarcode = (value: string) =>
+  value.trim().toUpperCase().replace(/^0(?=\d{12}$)/, '');
+
+export function findByBarcode(
+  variants: ProductVariant[],
+  scanned: string
+): ProductVariant | undefined {
+  const code = normaliseBarcode(scanned);
+  return variants.find((v) => normaliseBarcode(v.barcode_value) === code);
 }
