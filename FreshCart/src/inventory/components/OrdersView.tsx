@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
 
-import { formatOrderTime, isOpenOrder, Order, OrderStatus } from '@/lib/orders';
+import {
+  formatOrderTime,
+  isOpenOrder,
+  Order,
+  orderCharges,
+  OrderStatus,
+  slotText,
+} from '@/lib/orders';
 
 import { formatRupees } from '../utils/format';
 
@@ -11,6 +18,8 @@ interface OrdersViewProps {
   problem: string;
   /** Resolves to true when saved. */
   onSetStatus: (order: Order, status: OrderStatus, reason?: string) => Promise<boolean>;
+  /** Finishes a home delivery. Resolves to an error message, or null when saved. */
+  onConfirmDelivery: (order: Order, code: string) => Promise<string | null>;
 }
 
 type Filter = 'new' | 'active' | 'finished';
@@ -59,7 +68,12 @@ function nextStep(order: Order): { status: OrderStatus; label: string } | null {
   }
 }
 
-export const OrdersView: React.FC<OrdersViewProps> = ({ orders, problem, onSetStatus }) => {
+export const OrdersView: React.FC<OrdersViewProps> = ({
+  orders,
+  problem,
+  onSetStatus,
+  onConfirmDelivery,
+}) => {
   const [filter, setFilter] = useState<Filter>('new');
   const shown = (orders ?? []).filter((order) => filterOf(order) === filter);
 
@@ -102,7 +116,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ orders, problem, onSetSt
       ) : (
         <ul className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
           {shown.map((order) => (
-            <OrderCard key={order.id} order={order} onSetStatus={onSetStatus} />
+            <OrderCard
+              key={order.id}
+              order={order}
+              onSetStatus={onSetStatus}
+              onConfirmDelivery={onConfirmDelivery}
+            />
           ))}
         </ul>
       )}
@@ -110,19 +129,30 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ orders, problem, onSetSt
   );
 };
 
-const OrderCard: React.FC<{ order: Order; onSetStatus: OrdersViewProps['onSetStatus'] }> = ({
-  order,
-  onSetStatus,
-}) => {
+const OrderCard: React.FC<
+  { order: Order } & Pick<OrdersViewProps, 'onSetStatus' | 'onConfirmDelivery'>
+> = ({ order, onSetStatus, onConfirmDelivery }) => {
   const [saving, setSaving] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
+  const [code, setCode] = useState('');
+  const [codeProblem, setCodeProblem] = useState('');
+  const needsCode = order.status === 'out_for_delivery' && order.fulfillment_type === 'delivery';
   const next = nextStep(order);
 
   const change = async (status: OrderStatus, why?: string) => {
     setSaving(true);
     await onSetStatus(order, status, why);
     setSaving(false);
+  };
+
+  const confirmCode = async () => {
+    if (saving) return;
+    if (code.length !== 4) return setCodeProblem('Enter the 4 digits.');
+    setSaving(true);
+    const message = await onConfirmDelivery(order, code);
+    setSaving(false);
+    setCodeProblem(message ?? '');
   };
 
   return (
@@ -158,6 +188,7 @@ const OrderCard: React.FC<{ order: Order; onSetStatus: OrdersViewProps['onSetSta
         {order.delivery_address && (
           <p className="whitespace-pre-line break-words">{order.delivery_address}</p>
         )}
+        {slotText(order) && <p className="font-medium text-slate-900">{slotText(order)}</p>}
         {order.customer_notes && (
           <p className="break-words rounded-md bg-amber-50 px-3 py-2 text-amber-900">
             Note: {order.customer_notes}
@@ -178,12 +209,12 @@ const OrderCard: React.FC<{ order: Order; onSetStatus: OrdersViewProps['onSetSta
               <span className="tabular-nums">{formatRupees(item.total_price)}</span>
             </li>
           ))}
-          {order.delivery_charge > 0 && (
-            <li className="flex justify-between gap-3">
-              <span>Delivery</span>
-              <span className="tabular-nums">{formatRupees(order.delivery_charge)}</span>
+          {orderCharges(order).map((charge) => (
+            <li key={charge.label} className="flex justify-between gap-3">
+              <span>{charge.label}</span>
+              <span className="tabular-nums">{formatRupees(charge.amount)}</span>
             </li>
-          )}
+          ))}
         </ul>
         <p className="flex justify-between border-t border-slate-200 pt-3 text-base font-bold text-slate-900">
           <span>{isOpenOrder(order) ? 'Cash to collect' : 'Total'}</span>
@@ -191,7 +222,49 @@ const OrderCard: React.FC<{ order: Order; onSetStatus: OrdersViewProps['onSetSta
         </p>
       </div>
 
-      {rejecting ? (
+      {needsCode ? (
+        <form
+          noValidate
+          className="border-t border-slate-200 px-5 py-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void confirmCode();
+          }}
+        >
+          <label className="block text-sm font-medium text-slate-700">
+            Customer’s 4-digit delivery code
+            <span className="mt-1.5 flex gap-3">
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={4}
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value.replace(/\D/g, ''));
+                  setCodeProblem('');
+                }}
+                className="w-24 rounded-md border border-slate-300 px-3 py-2.5 text-center font-mono text-base tracking-widest focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+              />
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex-1 rounded-md bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-60"
+              >
+                {saving ? 'Saving…' : 'Delivered, cash received'}
+              </button>
+            </span>
+          </label>
+          {codeProblem && (
+            <p role="alert" className="mt-2 text-sm text-red-700">
+              {codeProblem}
+            </p>
+          )}
+          <p className="mt-2 text-[13px] text-slate-600">
+            The customer sees the code in My Orders. Ask for it at the door.
+          </p>
+        </form>
+      ) : rejecting ? (
         <form
           className="space-y-3 border-t border-slate-200 px-5 py-4"
           onSubmit={(e) => {

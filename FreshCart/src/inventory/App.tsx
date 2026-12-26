@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { loadShopOrders, Order, OrderStatus, setOrderStatus, watchOrders } from '@/lib/orders';
+import {
+  confirmDelivery,
+  loadShopOrders,
+  Order,
+  OrderStatus,
+  setOrderStatus,
+  watchOrders,
+} from '@/lib/orders';
 import { supabase } from '@/lib/supabase';
 
 import {
@@ -281,6 +288,16 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
     [addToast, refresh, refreshOrders]
   );
 
+  const handleConfirmDelivery = async (order: Order, code: string): Promise<string | null> => {
+    try {
+      await confirmDelivery(order.id, code);
+    } catch (error) {
+      return errorMessage(error);
+    }
+    await refreshOrders();
+    return null;
+  };
+
   const existingBarcodes = useMemo(
     () => new Set(store.variants.map((v) => v.barcode_value.trim())),
     [store.variants]
@@ -555,6 +572,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               orders={orders}
               problem={ordersProblem}
               onSetStatus={handleSetOrderStatus}
+              onConfirmDelivery={handleConfirmDelivery}
             />
           )}
 

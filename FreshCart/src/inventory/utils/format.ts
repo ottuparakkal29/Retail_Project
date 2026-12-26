@@ -1,6 +1,7 @@
 import { ProductVariant, StockStatus } from '../types/inventory';
 
 export function formatRupees(amount: number): string {
+  if (amount < 0) return `-${formatRupees(-amount)}`;
   return `₹${amount.toLocaleString('en-IN', {
     minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,

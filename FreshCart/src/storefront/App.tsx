@@ -871,6 +871,11 @@ export default function App({ onNavigate }: AppProps = {}) {
         orders={orders}
         onSignIn={() => setSignInReason('Sign in or create an account to place your order.')}
         onOrdered={handleOrdered}
+        onAddItem={(productId, variantId) => {
+          handleAddToCart(productId, variantId);
+          // The message would cover the button at the bottom on a phone.
+          setToast(null);
+        }}
         onViewOrders={() => setActiveProfilePanel('orders')}
         onCartOutdated={() => void refreshCatalog()}
       />

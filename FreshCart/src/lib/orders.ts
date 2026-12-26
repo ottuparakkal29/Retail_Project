@@ -12,6 +12,42 @@ export type OrderStatus =
 
 export type Fulfillment = 'delivery' | 'pickup';
 
+export type DeliverySlot = 'express' | 'standard' | 'morning';
+
+export const DELIVERY_SLOTS: {
+  id: DeliverySlot;
+  title: string;
+  subtitle: string;
+  eta: string;
+}[] = [
+  {
+    id: 'express',
+    title: 'Express Delivery',
+    subtitle: 'Packed fresh right now · Direct rider dispatch',
+    eta: '20–25 mins',
+  },
+  {
+    id: 'standard',
+    title: 'Standard Batch',
+    subtitle: 'Next neighbourhood drop window',
+    eta: '45–60 mins',
+  },
+  {
+    id: 'morning',
+    title: 'Morning Harvest Slot',
+    subtitle: 'Tomorrow · 7:00 AM – 8:30 AM fresh pick',
+    eta: 'Tomorrow 7 AM',
+  },
+];
+
+export interface Coupon {
+  code: string;
+  label: string;
+  discount: number;
+  free_delivery: boolean;
+  min_subtotal: number;
+}
+
 export interface OrderItem {
   id: string;
   product_name: string;
@@ -27,12 +63,19 @@ export interface Order {
   fulfillment_type: Fulfillment;
   subtotal: number;
   delivery_charge: number;
+  handling_fee: number;
+  tip_amount: number;
+  discount_amount: number;
+  coupon_code: string | null;
+  delivery_slot: DeliverySlot | null;
   total_amount: number;
   customer_name: string | null;
   customer_phone: string | null;
   delivery_address: string | null;
   customer_notes: string | null;
   rejection_reason: string | null;
+  /** Loaded for the customer only, who reads it out at the door. */
+  delivery_otp?: string | null;
   created_at: string;
   updated_at: string;
   business_profiles: { business_name: string; contact_phone: string | null } | null;
@@ -46,12 +89,16 @@ export interface OrderRequest {
   phone: string;
   address: string;
   notes: string;
+  slot: DeliverySlot | null;
+  tip: number;
+  couponCode: string | null;
   /** What the customer saw; the order is refused if the real total is different. */
   expectedTotal: number;
 }
 
 const ORDER_COLUMNS =
-  'id, order_number, status, fulfillment_type, subtotal, delivery_charge, total_amount, ' +
+  'id, order_number, status, fulfillment_type, subtotal, delivery_charge, handling_fee, ' +
+  'tip_amount, discount_amount, coupon_code, delivery_slot, total_amount, ' +
   'customer_name, customer_phone, delivery_address, customer_notes, rejection_reason, ' +
   'created_at, updated_at, business_profiles(business_name, contact_phone), ' +
   'order_items(id, product_name, variant_label, quantity, total_price)';
@@ -77,6 +124,49 @@ export function deliveryCharge(subtotal: number, fulfillment: Fulfillment): numb
   return fulfillment === 'delivery' && subtotal < FREE_DELIVERY_THRESHOLD ? DELIVERY_FEE : 0;
 }
 
+/** Must match order_handling_fee in the database. */
+const HANDLING_FEE = 5;
+
+export interface Bill {
+  subtotal: number;
+  discount: number;
+  delivery: number;
+  handling: number;
+  total: number;
+}
+
+/** What the cart costs without a tip, worked out the way place_order does. One order per shop. */
+export function cartBill(
+  shopSubtotals: number[],
+  fulfillment: Fulfillment,
+  coupon: Coupon | null
+): Bill {
+  const bill = { subtotal: 0, discount: 0, delivery: 0, handling: 0, total: 0 };
+  let couponUsed = false;
+  // The biggest order carries the coupon's discount.
+  for (const subtotal of [...shopSubtotals].sort((a, b) => b - a)) {
+    const couponHere = !!coupon && subtotal >= coupon.min_subtotal;
+    bill.subtotal += subtotal;
+    bill.handling += HANDLING_FEE;
+    if (!(couponHere && coupon.free_delivery))
+      bill.delivery += deliveryCharge(subtotal, fulfillment);
+    if (couponHere && !couponUsed) bill.discount += Math.min(coupon.discount, subtotal);
+    couponUsed ||= couponHere;
+  }
+  const total = bill.subtotal - bill.discount + bill.delivery + bill.handling;
+  return { ...bill, total: Math.round(total * 100) / 100 };
+}
+
+export async function loadCoupons(): Promise<Coupon[]> {
+  const { data, error } = await supabase
+    .from('coupons')
+    .select('code, label, discount, free_delivery, min_subtotal')
+    .order('created_at')
+    .order('code', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+
 /** Places one order per shop. Sending the same requestId again returns the same orders. */
 export async function placeOrder(order: OrderRequest, requestId: string): Promise<string[]> {
   const { data, error } = await supabase.rpc('place_order', {
@@ -88,6 +178,9 @@ export async function placeOrder(order: OrderRequest, requestId: string): Promis
     p_notes: order.notes,
     p_expected_total: order.expectedTotal,
     p_request_id: requestId,
+    p_slot: order.slot,
+    p_tip: order.tip,
+    p_coupon: order.couponCode,
   });
   if (error) throw error;
   return data;
@@ -97,7 +190,7 @@ export async function placeOrder(order: OrderRequest, requestId: string): Promis
 export async function loadCustomerOrders(customerId: string): Promise<Order[]> {
   const { data, error } = await supabase
     .from('orders')
-    .select(ORDER_COLUMNS)
+    .select(`${ORDER_COLUMNS}, delivery_otp`)
     .eq('customer_id', customerId)
     .order('created_at', { ascending: false })
     .limit(CUSTOMER_LIMIT);
@@ -129,6 +222,12 @@ export async function setOrderStatus(orderId: string, status: OrderStatus, reaso
     p_status: status,
     p_reason: reason,
   });
+  if (error) throw error;
+}
+
+/** The shop finishes a home delivery with the code the customer reads out. */
+export async function confirmDelivery(orderId: string, code: string) {
+  const { error } = await supabase.rpc('confirm_delivery', { p_order_id: orderId, p_code: code });
   if (error) throw error;
 }
 
@@ -194,6 +293,31 @@ export function customerStatus(order: Order): { label: string; detail: string } 
     case 'cancelled':
       return { label: 'Cancelled', detail: 'You cancelled this order.' };
   }
+}
+
+/** Every charge on top of the items, for a bill. A discount is negative. */
+export function orderCharges(order: Order): { label: string; amount: number }[] {
+  return [
+    { label: `Coupon (${order.coupon_code})`, amount: -order.discount_amount },
+    { label: 'Delivery', amount: order.delivery_charge },
+    { label: 'Handling fee', amount: order.handling_fee },
+    { label: 'Rider tip', amount: order.tip_amount },
+  ].filter((charge) => charge.amount !== 0);
+}
+
+/** When the customer wants it, or null for pickup and older orders. */
+export function slotText(order: Order): string | null {
+  const slot = DELIVERY_SLOTS.find((s) => s.id === order.delivery_slot);
+  if (!slot) return null;
+  if (slot.id !== 'morning') return `${slot.title} · ${slot.eta}`;
+  const day = new Date(order.created_at);
+  day.setDate(day.getDate() + 1);
+  const date = day.toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+  return `${slot.title} · ${date}, 7:00–8:30 AM`;
 }
 
 export function formatOrderTime(iso: string): string {
