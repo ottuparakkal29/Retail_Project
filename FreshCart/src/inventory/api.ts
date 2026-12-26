@@ -139,9 +139,35 @@ interface StockChange {
   transaction: InventoryTransaction;
 }
 
-/** Sells everything on the bill, or nothing if any item is short. */
-export async function completeSale(bill: BillItem[]) {
-  const { data, error } = await supabase.rpc('complete_sale', {
+/** The shop's open bill, shared by all its devices, oldest item first. */
+export async function loadBill(businessId: string): Promise<BillItem[]> {
+  const { data, error } = await supabase
+    .from('bill_items')
+    .select('variant_id, quantity')
+    .eq('business_id', businessId)
+    .gt('quantity', 0)
+    .order('added_at')
+    .order('variant_id');
+  if (error) throw error;
+  return data.map((row) => ({ variantId: row.variant_id, quantity: row.quantity }));
+}
+
+export async function changeBillItem(variantId: string, delta: number) {
+  const { error } = await supabase.rpc('change_bill_item', {
+    p_variant_id: variantId,
+    p_delta: delta,
+  });
+  if (error) throw error;
+}
+
+export async function clearBill() {
+  const { error } = await supabase.rpc('clear_bill');
+  if (error) throw error;
+}
+
+/** Sells the bill and empties it, or does nothing if an item is short or the bill has changed. */
+export async function completeBill(bill: BillItem[]) {
+  const { data, error } = await supabase.rpc('complete_bill', {
     p_items: bill.map((item) => ({ variant_id: item.variantId, quantity: item.quantity })),
   });
   if (error) throw error;
@@ -179,21 +205,28 @@ export async function setProductImage(productId: string, imagePath: string) {
   if (data.length === 0) throw new Error('The photo could not be linked to the product.');
 }
 
-/** Calls onChange whenever another counter changes this shop's stock. Returns an unsubscribe. */
-export function subscribeToStock(businessId: string, onChange: () => void) {
+let channelCount = 0;
+
+/**
+ * Calls onChange whenever any device changes this shop's rows in the table, and each time the
+ * live connection starts, as changes may have been missed before it. Returns an unsubscribe.
+ */
+export function subscribeToChanges(
+  table: 'product_variants' | 'bill_items',
+  businessId: string,
+  onChange: () => void
+) {
   const channel = supabase
-    .channel(`inventory-${businessId}`)
+    // A new name each time: the previous channel may still be closing.
+    .channel(`${table}-${businessId}-${++channelCount}`)
     .on(
       'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'product_variants',
-        filter: `business_id=eq.${businessId}`,
-      },
+      { event: '*', schema: 'public', table, filter: `business_id=eq.${businessId}` },
       onChange
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') onChange();
+    });
   return () => {
     void supabase.removeChannel(channel);
   };

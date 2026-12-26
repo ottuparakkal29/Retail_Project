@@ -4,16 +4,19 @@ import { supabase } from '@/lib/supabase';
 
 import {
   adjustStock,
-  completeSale,
+  changeBillItem,
+  clearBill,
+  completeBill,
   createProduct,
   errorCode,
   errorMessage,
   InventoryData,
+  loadBill,
   loadInventory,
   loadShop,
   setProductImage,
   Shop,
-  subscribeToStock,
+  subscribeToChanges,
   uploadProductImage,
 } from './api';
 import {
@@ -36,6 +39,9 @@ import { AuditAndLabelsView } from './components/AuditAndLabelsView';
 import { PrintLabelModal } from './components/PrintLabelModal';
 import { BarcodeLabel } from './components/BarcodeLabel';
 import { ToastContainer } from './components/ToastContainer';
+
+// Backup for live updates while billing, for networks that block them.
+const BILL_POLL_MS = 3000;
 
 const signOut = () => {
   // Local scope: only this device is signed out, even when offline.
@@ -144,7 +150,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
       // A failed background refresh keeps the current data; the next change retries.
       timer = window.setTimeout(() => refresh().catch(() => {}), 400);
     };
-    const unsubscribe = subscribeToStock(shop.id, scheduleRefresh);
+    const unsubscribe = subscribeToChanges('product_variants', shop.id, scheduleRefresh);
     window.addEventListener('focus', scheduleRefresh);
     return () => {
       window.clearTimeout(timer);
@@ -152,6 +158,33 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
       unsubscribe();
     };
   }, [shop.id, refresh]);
+
+  // Loads can finish out of order; one older than what is on screen is ignored.
+  const billLoad = useRef({ started: 0, shown: 0 });
+  const refreshBill = useCallback(async () => {
+    const id = ++billLoad.current.started;
+    const items = await loadBill(shop.id);
+    if (id < billLoad.current.shown) return;
+    billLoad.current.shown = id;
+    setBill(items);
+  }, [shop.id]);
+
+  // Shows items scanned on the shop's other devices.
+  useEffect(() => {
+    if (activeTab !== 'billing') return;
+    const sync = () => {
+      if (document.visibilityState === 'visible') refreshBill().catch(() => {});
+    };
+    sync();
+    const unsubscribe = subscribeToChanges('bill_items', shop.id, sync);
+    const timer = window.setInterval(sync, BILL_POLL_MS);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+      unsubscribe();
+    };
+  }, [activeTab, shop.id, refreshBill]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -208,10 +241,28 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
     [addToast, refresh]
   );
 
+  /** Saves a change to the shared bill. Resolves to an error message, or null when saved. */
+  const updateBill = useCallback(
+    async (save: () => Promise<void>): Promise<string | null> => {
+      let message: string | null = null;
+      try {
+        await save();
+      } catch (error) {
+        message = errorMessage(error);
+        const code = errorCode(error);
+        if (code === 'INSUFFICIENT_STOCK' || code === 'NOT_FOUND') refresh().catch(() => {});
+      }
+      // Not awaited: offline it retries for seconds, which would hold back the message.
+      refreshBill().catch(() => {});
+      return message;
+    },
+    [refresh, refreshBill]
+  );
+
   const handleCompleteSale = useCallback(
     async (items: BillItem[]): Promise<string | null> => {
       try {
-        const changes = await completeSale(items);
+        const changes = await completeBill(items);
         const sold = new Map(changes.map(({ variant }) => [variant.id, variant]));
         const newIds = new Set(changes.map(({ transaction }) => transaction.id));
         setStore((prev) => ({
@@ -222,9 +273,15 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
             ...prev.transactions.filter((t) => !newIds.has(t.id)),
           ],
         }));
+        // Also makes any older bill still loading get ignored.
+        billLoad.current.shown = ++billLoad.current.started;
+        setBill([]);
         return null;
       } catch (error) {
         const code = errorCode(error);
+        if (code === 'BILL_CHANGED') {
+          await Promise.all([refresh(), refreshBill()]).catch(() => {});
+        }
         if (code === 'INSUFFICIENT_STOCK' || code === 'NOT_FOUND') {
           // Marks the short items on the bill with their real stock.
           await refresh().catch(() => {});
@@ -233,7 +290,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
         return errorMessage(error);
       }
     },
-    [refresh]
+    [refresh, refreshBill]
   );
 
   const handleCreateProduct = useCallback(
@@ -326,7 +383,10 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               products={store.products}
               variants={store.variants}
               bill={bill}
-              onBillChange={setBill}
+              onChangeItem={(variantId, delta) =>
+                updateBill(() => changeBillItem(variantId, delta))
+              }
+              onClearBill={() => updateBill(clearBill)}
               onCompleteSale={handleCompleteSale}
             />
           )}

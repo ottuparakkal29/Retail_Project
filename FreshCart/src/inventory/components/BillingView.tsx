@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Minus, Plus, Trash2 } from 'lucide-react';
 
 import { BillItem, Product, ProductVariant } from '../types/inventory';
@@ -11,10 +11,11 @@ import { ProductThumbnail } from './ProductThumbnail';
 interface BillingViewProps {
   products: Product[];
   variants: ProductVariant[];
-  /** Kept by the parent, so an open bill survives a visit to another page. */
+  /** The shop's open bill, shared by all its devices. */
   bill: BillItem[];
-  onBillChange: (update: (bill: BillItem[]) => BillItem[]) => void;
-  /** Resolves to an error message, or null when the sale was saved. */
+  // Each resolves to an error message, or null when saved.
+  onChangeItem: (variantId: string, delta: number) => Promise<string | null>;
+  onClearBill: () => Promise<string | null>;
   onCompleteSale: (bill: BillItem[]) => Promise<string | null>;
 }
 
@@ -25,7 +26,8 @@ export const BillingView: React.FC<BillingViewProps> = ({
   products,
   variants,
   bill,
-  onBillChange,
+  onChangeItem,
+  onClearBill,
   onCompleteSale,
 }) => {
   const [problem, setProblem] = useState('');
@@ -44,19 +46,19 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const total = lines.reduce((sum, line) => sum + line.quantity * line.variant.price_rupees, 0);
   const hasShortage = lines.some((line) => line.quantity > line.variant.stock_quantity);
 
-  const changeQuantity = (variantId: string, delta: number) => {
+  // The next bill has started, maybe on another device.
+  const hasItems = bill.length > 0;
+  useEffect(() => {
+    if (hasItems) setCompleted(null);
+  }, [hasItems]);
+
+  const changeQuantity = async (variantId: string, delta: number) => {
     if (savingRef.current) return;
     setProblem('');
-    onBillChange((prev) =>
-      prev
-        .map((item) =>
-          item.variantId === variantId ? { ...item, quantity: item.quantity + delta } : item
-        )
-        .filter((item) => item.quantity > 0)
-    );
+    setProblem((await onChangeItem(variantId, delta)) ?? '');
   };
 
-  const handleScan = (barcode: string) => {
+  const handleScan = async (barcode: string) => {
     if (savingRef.current) return;
     setCompleted(null);
     const variant = findByBarcode(variants, barcode);
@@ -72,15 +74,9 @@ export const BillingView: React.FC<BillingViewProps> = ({
       setProblem(`${name} (${variant.label}) has only ${variant.stock_quantity} in stock.`);
       return;
     }
-    playScanBeep('success');
-    setProblem('');
-    onBillChange((prev) =>
-      prev.some((item) => item.variantId === variant.id)
-        ? prev.map((item) =>
-            item.variantId === variant.id ? { ...item, quantity: item.quantity + 1 } : item
-          )
-        : [...prev, { variantId: variant.id, quantity: 1 }]
-    );
+    const error = await onChangeItem(variant.id, 1);
+    playScanBeep(error ? 'error' : 'success');
+    setProblem(error ?? '');
   };
 
   const handleComplete = async () => {
@@ -99,7 +95,6 @@ export const BillingView: React.FC<BillingViewProps> = ({
       return;
     }
     playScanBeep('success');
-    onBillChange(() => []);
     setCompleted({ units, total });
   };
 
@@ -108,14 +103,15 @@ export const BillingView: React.FC<BillingViewProps> = ({
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Billing</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Scan each item the customer is buying, then complete the sale.
+          Scan each item the customer is buying, then complete the sale. To scan with your phone and
+          see the bill here, open Billing on the phone with the same shop account.
         </p>
       </div>
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
         <section className="rounded-lg border border-slate-200 bg-white p-6">
           <h2 className="text-base font-semibold text-slate-900">Scan Items</h2>
-          <BarcodeScanInput onScan={handleScan} />
+          <BarcodeScanInput onScan={(barcode) => void handleScan(barcode)} />
           {problem && (
             <p role="alert" className="mt-3 text-sm text-red-700">
               {problem}
@@ -130,10 +126,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => {
-                  setProblem('');
-                  onBillChange(() => []);
-                }}
+                onClick={async () => setProblem((await onClearBill()) ?? '')}
                 className="text-xs font-medium text-red-700 hover:text-red-800 disabled:opacity-60"
               >
                 Clear bill
