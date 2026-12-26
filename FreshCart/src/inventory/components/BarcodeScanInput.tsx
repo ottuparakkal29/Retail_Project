@@ -3,31 +3,36 @@ import { Camera, ScanBarcode } from 'lucide-react';
 
 import { CameraScanner } from './CameraScanner';
 
-type ScanMethod = 'camera' | 'reader';
+export type ScanMethod = 'camera' | 'reader';
 
 const SCAN_METHODS = [
-  { id: 'camera', label: 'Phone camera', hint: 'Scan with this device’s camera', Icon: Camera },
-  { id: 'reader', label: 'Barcode reader', hint: 'USB or Bluetooth scanner', Icon: ScanBarcode },
+  { id: 'camera', label: 'Phone scanner', hint: 'Scan with a camera', Icon: Camera },
+  { id: 'reader', label: 'Barcode pointer', hint: 'USB or Bluetooth scanner', Icon: ScanBarcode },
 ] as const;
 
 interface BarcodeScanInputProps {
   /** Return 'stop' to close the camera; otherwise it stays on for the next item. */
   onScan: (barcode: string) => 'stop' | void;
-  onMethodChange?: () => void;
+  onMethodChange?: (method: ScanMethod) => void;
+  defaultMethod?: ScanMethod | null;
+  /** Shown for the phone scanner instead of this device's own camera. */
+  cameraPanel?: React.ReactNode;
   /** Turns the camera off for now, for example while a quantity is typed. */
   cameraPaused?: boolean;
   /** Lets the parent put the cursor back in the barcode box. */
   inputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
-// The two ways to scan: this device's camera, or a reader that types the code and presses Enter.
+// The two ways to scan: a camera, or a reader that types the code and presses Enter.
 export const BarcodeScanInput: React.FC<BarcodeScanInputProps> = ({
   onScan,
   onMethodChange,
+  defaultMethod = null,
+  cameraPanel,
   cameraPaused = false,
   inputRef,
 }) => {
-  const [method, setMethod] = useState<ScanMethod | null>(null);
+  const [method, setMethod] = useState<ScanMethod | null>(defaultMethod);
   const [code, setCode] = useState('');
 
   return (
@@ -40,7 +45,7 @@ export const BarcodeScanInput: React.FC<BarcodeScanInputProps> = ({
             aria-pressed={method === id}
             onClick={() => {
               setMethod(id);
-              onMethodChange?.();
+              onMethodChange?.(id);
             }}
             className={`flex items-center gap-3 rounded-md border px-4 py-3 text-left transition-colors ${
               method === id
@@ -57,7 +62,9 @@ export const BarcodeScanInput: React.FC<BarcodeScanInputProps> = ({
         ))}
       </div>
 
-      {method === 'camera' && !cameraPaused && (
+      {method === 'camera' && cameraPanel}
+
+      {method === 'camera' && !cameraPanel && !cameraPaused && (
         <CameraScanner
           onScan={(barcode) => {
             if (onScan(barcode) === 'stop') setMethod(null);

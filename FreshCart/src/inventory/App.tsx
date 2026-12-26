@@ -16,12 +16,14 @@ import {
   loadShop,
   setProductImage,
   Shop,
+  startBill,
   subscribeToChanges,
   uploadProductImage,
 } from './api';
 import {
   ActiveTab,
   BillItem,
+  OpenBill,
   PrintableLabelItem,
   Product,
   ProductVariant,
@@ -29,6 +31,7 @@ import {
   ToastMessage,
   TransactionReason,
 } from './types/inventory';
+import { openedForBilling } from './utils/device';
 import { createId } from './utils/format';
 import { SignInView } from './components/SignInView';
 import { Sidebar } from './components/Sidebar';
@@ -42,6 +45,14 @@ import { ToastContainer } from './components/ToastContainer';
 
 // Backup for live updates while billing, for networks that block them.
 const BILL_POLL_MS = 3000;
+
+const EMPTY_BILL: OpenBill = {
+  isStarted: false,
+  customerName: '',
+  customerPhone: '',
+  phoneConnected: false,
+  items: [],
+};
 
 const signOut = () => {
   // Local scope: only this device is signed out, even when offline.
@@ -127,8 +138,13 @@ export function App() {
 
 function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryData }) {
   const [store, setStore] = useState<InventoryData>(initialData);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('inventory');
-  const [bill, setBill] = useState<BillItem[]>([]);
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    openedForBilling() ? 'billing' : 'inventory'
+  );
+  // null until it has loaded.
+  const [bill, setBill] = useState<OpenBill | null>(null);
+  // This device is a phone being used as the scanner.
+  const [isScanner, setIsScanner] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [printModalItems, setPrintModalItems] = useState<PrintableLabelItem[]>([]);
   const [printSheetItems, setPrintSheetItems] = useState<PrintableLabelItem[]>([]);
@@ -163,11 +179,11 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
   const billLoad = useRef({ started: 0, shown: 0 });
   const refreshBill = useCallback(async () => {
     const id = ++billLoad.current.started;
-    const items = await loadBill(shop.id);
+    const loadedBill = await loadBill(isScanner);
     if (id < billLoad.current.shown) return;
     billLoad.current.shown = id;
-    setBill(items);
-  }, [shop.id]);
+    setBill(loadedBill);
+  }, [isScanner]);
 
   // Shows items scanned on the shop's other devices.
   useEffect(() => {
@@ -176,13 +192,15 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
       if (document.visibilityState === 'visible') refreshBill().catch(() => {});
     };
     sync();
-    const unsubscribe = subscribeToChanges('bill_items', shop.id, sync);
+    const unsubscribeItems = subscribeToChanges('bill_items', shop.id, sync);
+    const unsubscribeBill = subscribeToChanges('open_bills', shop.id, sync);
     const timer = window.setInterval(sync, BILL_POLL_MS);
     document.addEventListener('visibilitychange', sync);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', sync);
-      unsubscribe();
+      unsubscribeItems();
+      unsubscribeBill();
     };
   }, [activeTab, shop.id, refreshBill]);
 
@@ -275,7 +293,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
         }));
         // Also makes any older bill still loading get ignored.
         billLoad.current.shown = ++billLoad.current.started;
-        setBill([]);
+        setBill((prev) => ({ ...EMPTY_BILL, phoneConnected: prev?.phoneConnected ?? false }));
         return null;
       } catch (error) {
         const code = errorCode(error);
@@ -382,7 +400,10 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
             <BillingView
               products={store.products}
               variants={store.variants}
+              shopId={shop.id}
               bill={bill}
+              onScannerChange={setIsScanner}
+              onStartBill={(name, phone) => updateBill(() => startBill(name, phone))}
               onChangeItem={(variantId, delta) =>
                 updateBill(() => changeBillItem(variantId, delta))
               }

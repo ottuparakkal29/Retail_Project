@@ -79,6 +79,26 @@ export interface BillItem {
   quantity: number;
 }
 
+/** The shop's open bill, shared by all its devices. */
+export interface OpenBill {
+  /** True once the customer step is done. */
+  isStarted: boolean;
+  customerName: string;
+  customerPhone: string;
+  phoneConnected: boolean;
+  items: BillItem[];
+}
+
+/** A completed bill. */
+export interface Sale {
+  id: string;
+  customer_name: string | null;
+  customer_phone: string | null;
+  items: { variant_id: string; name: string; label: string; price: number; quantity: number }[];
+  total_rupees: number;
+  created_at: string;
+}
+
 export interface StockMutationResult {
   ok: boolean;
   /** Set when ok is false. */

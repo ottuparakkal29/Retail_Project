@@ -3,9 +3,11 @@ import { supabase } from '@/lib/supabase';
 import {
   BillItem,
   InventoryTransaction,
+  OpenBill,
   Product,
   ProductCategory,
   ProductVariant,
+  Sale,
   TransactionReason,
 } from './types/inventory';
 
@@ -22,6 +24,7 @@ export interface Shop {
 
 const PAGE_SIZE = 1000;
 const HISTORY_LIMIT = 500;
+const RECENT_SALES_LIMIT = 10;
 const IMAGE_BUCKET = 'product-images';
 
 type PageResult = { data: unknown[] | null; error: unknown };
@@ -139,17 +142,37 @@ interface StockChange {
   transaction: InventoryTransaction;
 }
 
-/** The shop's open bill, shared by all its devices, oldest item first. */
-export async function loadBill(businessId: string): Promise<BillItem[]> {
-  const { data, error } = await supabase
-    .from('bill_items')
-    .select('variant_id, quantity')
-    .eq('business_id', businessId)
-    .gt('quantity', 0)
-    .order('added_at')
-    .order('variant_id');
+/** The open bill. A phone being used as the scanner passes true, which shows it as connected. */
+export async function loadBill(isScanner: boolean): Promise<OpenBill> {
+  const { data, error } = await supabase.rpc('get_bill', { p_is_scanner: isScanner });
   if (error) throw error;
-  return data.map((row) => ({ variantId: row.variant_id, quantity: row.quantity }));
+  return {
+    isStarted: data.is_started,
+    customerName: data.customer_name ?? '',
+    customerPhone: data.customer_phone ?? '',
+    phoneConnected: data.phone_connected,
+    items: data.items.map((item: { variant_id: string; quantity: number }) => ({
+      variantId: item.variant_id,
+      quantity: item.quantity,
+    })),
+  };
+}
+
+/** Starts the bill, or corrects its customer. Leave both empty for a walk-in customer. */
+export async function startBill(name: string, phone: string) {
+  const { error } = await supabase.rpc('start_bill', { p_name: name, p_phone: phone });
+  if (error) throw error;
+}
+
+export async function loadRecentSales(businessId: string): Promise<Sale[]> {
+  const { data, error } = await supabase
+    .from('sales')
+    .select('id, customer_name, customer_phone, items, total_rupees, created_at')
+    .eq('business_id', businessId)
+    .order('created_at', { ascending: false })
+    .limit(RECENT_SALES_LIMIT);
+  if (error) throw error;
+  return data;
 }
 
 export async function changeBillItem(variantId: string, delta: number) {
@@ -212,7 +235,7 @@ let channelCount = 0;
  * live connection starts, as changes may have been missed before it. Returns an unsubscribe.
  */
 export function subscribeToChanges(
-  table: 'product_variants' | 'bill_items',
+  table: 'product_variants' | 'bill_items' | 'open_bills',
   businessId: string,
   onChange: () => void
 ) {

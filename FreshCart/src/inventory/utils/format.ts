@@ -43,3 +43,8 @@ export function triggerFileDownload(content: string, filename: string, mimeType:
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** The 10 digits of an Indian mobile number, without +91 or a leading 0; null if it is not one. */
+export function normalisePhone(value: string): string | null {
+  return /^(?:91|0)?(\d{10})$/.exec(value.replace(/[\s()+-]/g, ''))?.[1] ?? null;
+}
