@@ -1,0 +1,217 @@
+import { supabase } from '@/lib/supabase';
+
+import {
+  BillItem,
+  InventoryTransaction,
+  Product,
+  ProductCategory,
+  ProductVariant,
+  TransactionReason,
+} from './types/inventory';
+
+export interface InventoryData {
+  products: Product[];
+  variants: ProductVariant[];
+  transactions: InventoryTransaction[];
+}
+
+export interface Shop {
+  id: string;
+  name: string;
+}
+
+const PAGE_SIZE = 1000;
+const HISTORY_LIMIT = 500;
+const IMAGE_BUCKET = 'product-images';
+
+type PageResult = { data: unknown[] | null; error: unknown };
+
+// Supabase returns at most 1000 rows per request, so read page by page.
+async function fetchAll<T>(getPage: (from: number, to: number) => PromiseLike<PageResult>) {
+  const rows: T[] = [];
+  for (;;) {
+    const { data, error } = await getPage(rows.length, rows.length + PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...((data ?? []) as T[]));
+    if (!data || data.length < PAGE_SIZE) return rows;
+  }
+}
+
+/** The signed-in user's shop, or null when the account is not a business. */
+export async function loadShop(userId: string): Promise<Shop | null> {
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .select('id, role')
+    .eq('auth_user_id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!profile || profile.role !== 'business') return null;
+
+  const { data: business, error: businessError } = await supabase
+    .from('business_profiles')
+    .select('id, business_name')
+    .eq('user_id', profile.id)
+    .maybeSingle();
+  if (businessError) throw businessError;
+  return business ? { id: business.id, name: business.business_name } : null;
+}
+
+interface ProductRow {
+  id: string;
+  business_id: string;
+  name: string;
+  description: string | null;
+  unit: string | null;
+  image_path: string | null;
+  is_active: boolean;
+  created_at: string;
+  categories: { name: string } | null;
+}
+
+function toProduct(row: ProductRow): Product {
+  return {
+    id: row.id,
+    org_id: row.business_id,
+    name: row.name,
+    description: row.description ?? '',
+    category: (row.categories?.name ?? 'Uncategorised') as ProductCategory,
+    base_unit: (row.unit ?? 'unit') as Product['base_unit'],
+    is_active: row.is_active,
+    created_at: row.created_at,
+    image_url: row.image_path
+      ? supabase.storage.from(IMAGE_BUCKET).getPublicUrl(row.image_path).data.publicUrl
+      : undefined,
+  };
+}
+
+export async function loadInventory(businessId: string): Promise<InventoryData> {
+  const [products, variants, history] = await Promise.all([
+    fetchAll<ProductRow>((from, to) =>
+      supabase
+        .from('products')
+        .select(
+          'id, business_id, name, description, unit, image_path, is_active, created_at, categories(name)'
+        )
+        .eq('business_id', businessId)
+        .eq('is_active', true)
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to)
+    ),
+    fetchAll<ProductVariant>((from, to) =>
+      supabase
+        .from('product_variants')
+        .select('*')
+        .eq('business_id', businessId)
+        .eq('is_active', true)
+        .order('created_at')
+        .order('id')
+        .range(from, to)
+    ),
+    supabase
+      .from('inventory_transactions')
+      .select('*')
+      .eq('business_id', businessId)
+      .order('created_at', { ascending: false })
+      .limit(HISTORY_LIMIT),
+  ]);
+  if (history.error) throw history.error;
+
+  return {
+    products: products.map(toProduct),
+    variants,
+    transactions: (history.data ?? []) as InventoryTransaction[],
+  };
+}
+
+export async function adjustStock(variantId: string, delta: number, reason: TransactionReason) {
+  const { data, error } = await supabase.rpc('adjust_variant_stock', {
+    p_variant_id: variantId,
+    p_delta: delta,
+    p_reason: reason,
+  });
+  if (error) throw error;
+  return data as StockChange;
+}
+
+interface StockChange {
+  variant: ProductVariant;
+  transaction: InventoryTransaction;
+}
+
+/** Sells everything on the bill, or nothing if any item is short. */
+export async function completeSale(bill: BillItem[]) {
+  const { data, error } = await supabase.rpc('complete_sale', {
+    p_items: bill.map((item) => ({ variant_id: item.variantId, quantity: item.quantity })),
+  });
+  if (error) throw error;
+  return data as StockChange[];
+}
+
+export async function createProduct(product: Product, variants: ProductVariant[]) {
+  const { data, error } = await supabase.rpc('create_product_with_variants', {
+    p_product: product,
+    p_variants: variants,
+  });
+  if (error) throw error;
+  return data as string;
+}
+
+/** Uploads a product photo and returns its path for setProductImage. */
+export async function uploadProductImage(businessId: string, image: Blob): Promise<string> {
+  const name = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
+  const path = `${businessId}/${name}`;
+  const { error } = await supabase.storage
+    .from(IMAGE_BUCKET)
+    .upload(path, image, { contentType: 'image/jpeg' });
+  if (error) throw error;
+  return path;
+}
+
+export async function setProductImage(productId: string, imagePath: string) {
+  const { data, error } = await supabase
+    .from('products')
+    .update({ image_path: imagePath })
+    .eq('id', productId)
+    .select('id');
+  if (error) throw error;
+  // Access rules make a blocked update succeed with no rows.
+  if (data.length === 0) throw new Error('The photo could not be linked to the product.');
+}
+
+/** Calls onChange whenever another counter changes this shop's stock. Returns an unsubscribe. */
+export function subscribeToStock(businessId: string, onChange: () => void) {
+  const channel = supabase
+    .channel(`inventory-${businessId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'product_variants',
+        filter: `business_id=eq.${businessId}`,
+      },
+      onChange
+    )
+    .subscribe();
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}
+
+/** Machine-readable reason raised by the database functions, e.g. INSUFFICIENT_STOCK. */
+export function errorCode(error: unknown): string | undefined {
+  return (error as { details?: string } | null)?.details ?? undefined;
+}
+
+export function errorMessage(error: unknown): string {
+  const { code, message } = (error ?? {}) as { code?: string; message?: string };
+  if (code === '23505' && message?.includes('barcode')) return 'That barcode is already used by another item in your shop.';
+  if (code === 'PGRST202' || code === 'PGRST205') {
+    return 'The inventory tables are not set up in Supabase yet. Run the inventory SQL first.';
+  }
+  if (message?.includes('Failed to fetch')) {
+    return 'Could not reach the server. Check your internet connection.';
+  }
+  return message || 'Something went wrong. Please try again.';
+}

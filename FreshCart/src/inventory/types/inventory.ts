@@ -72,7 +72,20 @@ export interface InventoryTransaction {
   created_at: string;
 }
 
-export type ActiveTab = 'inventory' | 'create' | 'scanner' | 'audit';
+export type ActiveTab = 'inventory' | 'create' | 'billing' | 'audit';
+
+export interface BillItem {
+  variantId: string;
+  quantity: number;
+}
+
+export interface StockMutationResult {
+  ok: boolean;
+  /** Set when ok is false. */
+  message?: string;
+  /** The saved item; set when ok is true. */
+  variant?: ProductVariant;
+}
 
 export type StockStatus = 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK';
 

@@ -9,7 +9,6 @@ import {
   PackagePlus,
 } from 'lucide-react';
 import {
-  PRODUCT_CATEGORIES,
   PrintableLabelItem,
   Product,
   ProductVariant,
@@ -43,6 +42,11 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set(products.map((p) => p.id)));
   const [restockingVariantId, setRestockingVariantId] = useState<string | null>(null);
   const [restockAmount, setRestockAmount] = useState<string>('10');
+
+  const categories = useMemo(
+    () => [...new Set(products.map((p) => p.category))].sort(),
+    [products]
+  );
 
   const variantsByProduct = useMemo(() => {
     const map = new Map<string, ProductVariant[]>();
@@ -222,7 +226,7 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
             className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
           >
             <option value="ALL">All categories</option>
-            {PRODUCT_CATEGORIES.map((cat) => (
+            {categories.map((cat) => (
               <option key={cat} value={cat}>
                 {cat}
               </option>

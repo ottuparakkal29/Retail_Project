@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { Check, Download, Printer, Search } from 'lucide-react';
 import {
   InventoryTransaction,
-  PRODUCT_CATEGORIES,
   PrintableLabelItem,
   Product,
   ProductVariant,
@@ -43,6 +42,11 @@ export const AuditAndLabelsView: React.FC<AuditAndLabelsViewProps> = ({
   const [labelSearch, setLabelSearch] = useState('');
   const [labelCategory, setLabelCategory] = useState<string>('ALL');
   const [selectedVariantIds, setSelectedVariantIds] = useState<Set<string>>(new Set());
+
+  const categories = useMemo(
+    () => [...new Set(products.map((p) => p.category))].sort(),
+    [products]
+  );
 
   const productById = useMemo(() => {
     const map = new Map<string, Product>();
@@ -323,7 +327,7 @@ export const AuditAndLabelsView: React.FC<AuditAndLabelsViewProps> = ({
                 className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
               >
                 <option value="ALL">All categories</option>
-                {PRODUCT_CATEGORIES.map((cat) => (
+                {categories.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>

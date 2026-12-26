@@ -18,13 +18,12 @@ import {
 } from '../types/store';
 import {
   DELIVERY_JOBS,
-  SHOPS,
   USER_PROFILE,
   formatRupees,
 } from '../data/mockStoreData';
 
 interface ProfileActionModalProps {
-  activePanel: Exclude<ProfileMenuKey, 'logout'> | null;
+  activePanel: Exclude<ProfileMenuKey, 'dashboard' | 'logout'> | null;
   onClose: () => void;
   notifications: NotificationItem[];
   onMarkAllRead: () => void;
@@ -55,10 +54,9 @@ export function ProfileActionModal({
 
   if (!activePanel) return null;
 
-  const panelTitle: Record<Exclude<ProfileMenuKey, 'logout'>, string> = {
+  const panelTitle: Record<Exclude<ProfileMenuKey, 'dashboard' | 'logout'>, string> = {
     notification: 'Notifications',
     deliveryman: 'Delivery Partner Mode',
-    dashboard: 'Store Dashboard',
     profile: 'Your Profile',
   };
 
@@ -83,12 +81,6 @@ export function ProfileActionModal({
             )}
             {activePanel === 'deliveryman' && (
               <Bike className="h-5 w-5 text-[#15803D]" aria-hidden="true" />
-            )}
-            {activePanel === 'dashboard' && (
-              <LayoutDashboard
-                className="h-5 w-5 text-[#15803D]"
-                aria-hidden="true"
-              />
             )}
             {activePanel === 'profile' && (
               <User className="h-5 w-5 text-[#15803D]" aria-hidden="true" />
@@ -129,6 +121,10 @@ export function ProfileActionModal({
                   </button>
                 )}
               </div>
+
+              {notifications.length === 0 && (
+                <p className="py-6 text-center text-sm text-[#4B5563]">No notifications yet.</p>
+              )}
 
               <ul className="space-y-2.5">
                 {notifications.map((notif) => (
@@ -214,81 +210,6 @@ export function ProfileActionModal({
                   </div>
                 ))}
               </div>
-            </div>
-          )}
-
-          {activePanel === 'dashboard' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-[#E5E7EB] bg-[#FAFAF9] p-3.5">
-                  <p className="text-xs text-[#4B5563]">Today’s Orders</p>
-                  <p className="mt-1 font-display text-2xl font-bold tabular-nums text-[#111827]">
-                    {42 + recentOrders.length}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-[#BBF7D0] bg-[#ECFDF5] p-3.5">
-                  <p className="text-xs text-[#14532D]">Avg. Delivery ETA</p>
-                  <p className="mt-1 font-display text-2xl font-bold tabular-nums text-[#15803D]">
-                    22m
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="mb-2.5 text-xs font-semibold text-[#4B5563]">
-                  Store Overview
-                </h3>
-                <ul className="space-y-2">
-                  {SHOPS.map((shop) => (
-                    <li
-                      key={shop.id}
-                      className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-3"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <Store
-                          className="h-4 w-4 shrink-0 text-[#15803D]"
-                          aria-hidden="true"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-[#111827]">
-                            {shop.name}
-                          </p>
-                          <p className="truncate text-xs text-[#4B5563]">
-                            {shop.neighborhood} · Open till {shop.openUntil}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="shrink-0 text-xs font-semibold tabular-nums text-[#15803D]">
-                        {shop.rating.toFixed(1)} ★
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {recentOrders.length > 0 && (
-                <div>
-                  <h3 className="mb-2 text-xs font-semibold text-[#4B5563]">
-                    Orders Placed This Session
-                  </h3>
-                  <ul className="space-y-2">
-                    {recentOrders.map((ord) => (
-                      <li
-                        key={ord.orderId}
-                        className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#FAFAF9] px-3.5 py-2.5 text-xs"
-                      >
-                        <span className="flex items-center gap-2 font-medium text-[#111827]">
-                          <Package className="h-3.5 w-3.5 text-[#15803D]" />
-                          #{ord.orderId} · OTP {ord.otp}
-                        </span>
-                        <span className="font-bold tabular-nums text-[#15803D]">
-                          {formatRupees(ord.grandTotal)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
             </div>
           )}
 

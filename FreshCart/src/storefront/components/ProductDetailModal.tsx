@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BadgeCheck, ChevronRight, Minus, Plus, Store, X } from 'lucide-react';
 import { Product, Shop } from '../types/store';
-import {
-  CATEGORIES,
-  formatRupees,
-  getDiscountPercent,
-} from '../data/mockStoreData';
+import { formatRupees } from '../data/mockStoreData';
 import { ProductVisual } from './ProductVisual';
 
 interface ProductDetailModalProps {
@@ -65,12 +61,7 @@ export function ProductDetailModal({
   const activeVariant =
     product.variants.find((v) => v.id === selectedVariantId) ??
     product.variants[0];
-  const discountPct = getDiscountPercent(activeVariant.price, activeVariant.mrp);
-  const categoryLabel =
-    CATEGORIES.find((c) => c.id === product.primaryCategory)?.label ??
-    'Groceries';
-
-  const stock = Math.max(0, product.stockLeft);
+  const stock = activeVariant.stock;
   const isOutOfStock = stock === 0;
   const isLowStock = !isOutOfStock && stock <= LOW_STOCK_THRESHOLD;
   const description = product.description?.trim();
@@ -111,11 +102,6 @@ export function ProductDetailModal({
             <div className="flex flex-col gap-4">
               <div className="relative aspect-square w-full overflow-hidden rounded-[18px] bg-[#F5F5F4]">
                 <ProductVisual product={product} />
-                {discountPct > 0 && (
-                  <span className="absolute left-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold tabular-nums tracking-wide text-[#15803D] shadow-sm">
-                    {discountPct}% OFF
-                  </span>
-                )}
               </div>
 
               <div className="flex items-center gap-3 rounded-2xl border border-[#E5E7EB] p-3">
@@ -130,12 +116,10 @@ export function ProductDetailModal({
                         {shop.name}
                       </span>
                     </span>
-                    {shop.verified && (
-                      <BadgeCheck
-                        className="h-4 w-4 shrink-0 text-[#15803D]"
-                        aria-label="Verified shop"
-                      />
-                    )}
+                    <BadgeCheck
+                      className="h-4 w-4 shrink-0 text-[#15803D]"
+                      aria-label="Approved shop"
+                    />
                   </p>
                   <button
                     type="button"
@@ -156,7 +140,7 @@ export function ProductDetailModal({
             <div className="flex flex-col">
               <div className="pr-10">
                 <span className="inline-flex rounded-full border border-[#BBF7D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-medium text-[#15803D]">
-                  {categoryLabel}
+                  {product.category}
                 </span>
                 <h2
                   id="quick-view-title"
@@ -204,22 +188,22 @@ export function ProductDetailModal({
                   Choose pack weight
                 </p>
                 <div
-                  className="grid grid-cols-3 gap-2.5"
+                  className="grid grid-cols-2 gap-2.5 sm:grid-cols-3"
                   role="radiogroup"
                   aria-label="Pack weight"
                 >
                   {product.variants.map((variant) => {
                     const isSelected = variant.id === activeVariant.id;
-                    const perUnit = Math.round(
-                      variant.price / variant.baseUnitQty
-                    );
                     return (
                       <button
                         key={variant.id}
                         type="button"
                         role="radio"
                         aria-checked={isSelected}
-                        onClick={() => setSelectedVariantId(variant.id)}
+                        onClick={() => {
+                          setSelectedVariantId(variant.id);
+                          setQuantity(1);
+                        }}
                         className={`flex flex-col items-start rounded-xl border-2 px-3 py-2.5 text-left transition-colors ${
                           isSelected
                             ? 'border-[#15803D] bg-[#F0FDF4]'
@@ -233,14 +217,12 @@ export function ProductDetailModal({
                           <span className="text-base font-bold tabular-nums text-[#15803D]">
                             {formatRupees(variant.price)}
                           </span>
-                          {variant.mrp > variant.price && (
-                            <span className="text-xs tabular-nums text-[#9CA3AF] line-through">
-                              {formatRupees(variant.mrp)}
-                            </span>
-                          )}
                         </span>
                         <span className="mt-0.5 text-[11px] tabular-nums text-[#6B7280]">
-                          {formatRupees(perUnit)} / {variant.baseUnitLabel}
+                          {variant.stock === 0
+                            ? 'Out of stock'
+                            : variant.unitPrice &&
+                              `${formatRupees(variant.unitPrice.price)} / ${variant.unitPrice.per}`}
                         </span>
                       </button>
                     );

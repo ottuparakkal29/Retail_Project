@@ -1,68 +1,157 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createSeedData, SeedPayload } from './data/seedData';
+
+import { supabase } from '@/lib/supabase';
+
+import {
+  adjustStock,
+  completeSale,
+  createProduct,
+  errorCode,
+  errorMessage,
+  InventoryData,
+  loadInventory,
+  loadShop,
+  setProductImage,
+  Shop,
+  subscribeToStock,
+  uploadProductImage,
+} from './api';
 import {
   ActiveTab,
-  InventoryTransaction,
+  BillItem,
   PrintableLabelItem,
   Product,
   ProductVariant,
+  StockMutationResult,
   ToastMessage,
   TransactionReason,
 } from './types/inventory';
 import { createId } from './utils/format';
+import { SignInView } from './components/SignInView';
 import { Sidebar } from './components/Sidebar';
 import { InventoryDashboard } from './components/InventoryDashboard';
 import { CreateProductView } from './components/CreateProductView';
-import { ScannerPosView, StockMutationResult } from './components/ScannerPosView';
+import { BillingView } from './components/BillingView';
 import { AuditAndLabelsView } from './components/AuditAndLabelsView';
 import { PrintLabelModal } from './components/PrintLabelModal';
 import { BarcodeLabel } from './components/BarcodeLabel';
 import { ToastContainer } from './components/ToastContainer';
 
-const STORAGE_KEY = 'freshcart_inventory_state_v1';
+const signOut = () => {
+  // Local scope: only this device is signed out, even when offline.
+  void supabase.auth.signOut({ scope: 'local' });
+};
 
-function loadInitialState(): SeedPayload {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SeedPayload>;
-      if (
-        Array.isArray(parsed.products) &&
-        Array.isArray(parsed.variants) &&
-        Array.isArray(parsed.transactions) &&
-        parsed.products.length > 0
-      ) {
-        return {
-          products: parsed.products,
-          variants: parsed.variants,
-          transactions: parsed.transactions,
-        };
+// Signs the shop in and loads its inventory, then hands over to the dashboard.
+export function App() {
+  // undefined while the saved session is being read.
+  const [userId, setUserId] = useState<string | null | undefined>(undefined);
+  const [loaded, setLoaded] = useState<{ userId: string; shop: Shop; data: InventoryData } | null>(
+    null
+  );
+  const [problem, setProblem] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserId(session?.user.id ?? null);
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    setLoaded(null);
+    setProblem('');
+    if (!userId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const shop = await loadShop(userId);
+        if (!shop) {
+          if (!cancelled) setProblem('This account is not a business account.');
+          return;
+        }
+        const data = await loadInventory(shop.id);
+        if (!cancelled) setLoaded({ userId, shop, data });
+      } catch (error) {
+        if (!cancelled) setProblem(errorMessage(error));
       }
-    }
-  } catch {
-    // Fall back to fresh seed data if storage is unavailable or corrupt
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, attempt]);
+
+  if (userId && loaded?.userId === userId) {
+    return <Dashboard key={loaded.shop.id} shop={loaded.shop} initialData={loaded.data} />;
   }
-  return createSeedData();
+
+  return (
+    <div className="inventory-app min-h-screen bg-[#F8FAFC] text-slate-900 flex items-center justify-center p-4">
+      {userId === null ? (
+        <SignInView />
+      ) : problem ? (
+        <div className="max-w-sm text-center space-y-4" role="alert">
+          <p className="text-sm text-slate-700">{problem}</p>
+          <div className="flex justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => setAttempt((n) => n + 1)}
+              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={signOut}
+              className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm text-slate-600" role="status">
+          Loading your inventory…
+        </p>
+      )}
+    </div>
+  );
 }
 
-export function App() {
-  const [store, setStore] = useState<SeedPayload>(() => loadInitialState());
+function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryData }) {
+  const [store, setStore] = useState<InventoryData>(initialData);
   const [activeTab, setActiveTab] = useState<ActiveTab>('inventory');
+  const [bill, setBill] = useState<BillItem[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [printModalItems, setPrintModalItems] = useState<PrintableLabelItem[]>([]);
   const [printSheetItems, setPrintSheetItems] = useState<PrintableLabelItem[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const storeRef = useRef(store);
-  storeRef.current = store;
+  // Only the newest refresh may update the screen.
+  const refreshId = useRef(0);
+  const refresh = useCallback(async () => {
+    const id = ++refreshId.current;
+    const data = await loadInventory(shop.id);
+    if (id === refreshId.current) setStore(data);
+    return data;
+  }, [shop.id]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [store]);
+    let timer: number | undefined;
+    const scheduleRefresh = () => {
+      window.clearTimeout(timer);
+      // A failed background refresh keeps the current data; the next change retries.
+      timer = window.setTimeout(() => refresh().catch(() => {}), 400);
+    };
+    const unsubscribe = subscribeToStock(shop.id, scheduleRefresh);
+    window.addEventListener('focus', scheduleRefresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', scheduleRefresh);
+      unsubscribe();
+    };
+  }, [shop.id, refresh]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -83,119 +172,103 @@ export function App() {
   );
 
   const handleMutateStock = useCallback(
-    (
+    async (
       variantId: string,
       delta: number,
-      reason: TransactionReason,
-      options?: { silentToast?: boolean }
-    ): StockMutationResult => {
-      const current = storeRef.current;
-      const variant = current.variants.find((v) => v.id === variantId);
-      if (!variant) {
-        return { ok: false, code: 'NOT_FOUND' };
-      }
-      const product = current.products.find((p) => p.id === variant.product_id);
-      const nextStock = variant.stock_quantity + delta;
-      if (nextStock < 0) {
-        if (!options?.silentToast) {
-          addToast({
-            type: 'error',
-            title: 'Insufficient stock',
-            description: `${product?.name ?? variant.label} cannot drop below 0.`,
-          });
-        }
-        return { ok: false, code: 'INSUFFICIENT_STOCK', product, variant };
-      }
-
-      const now = new Date().toISOString();
-      const updatedVariant: ProductVariant = {
-        ...variant,
-        stock_quantity: nextStock,
-        updated_at: now,
-      };
-      const transaction: InventoryTransaction = {
-        id: createId('tx'),
-        variant_id: variant.id,
-        product_name: product?.name ?? 'Unknown Product',
-        variant_label: variant.label,
-        change_amount: delta,
-        reason,
-        previous_stock: variant.stock_quantity,
-        new_stock: nextStock,
-        created_at: now,
-      };
-
-      const nextStore: SeedPayload = {
-        ...current,
-        variants: current.variants.map((v) => (v.id === variantId ? updatedVariant : v)),
-        transactions: [transaction, ...current.transactions],
-      };
-      storeRef.current = nextStore;
-      setStore(nextStore);
-
-      if (!options?.silentToast) {
+      reason: TransactionReason
+    ): Promise<StockMutationResult> => {
+      try {
+        const { variant, transaction } = await adjustStock(variantId, delta, reason);
+        setStore((prev) => ({
+          ...prev,
+          variants: prev.variants.map((v) => (v.id === variantId ? variant : v)),
+          transactions: [transaction, ...prev.transactions.filter((t) => t.id !== transaction.id)],
+        }));
         const sign = delta > 0 ? `+${delta}` : String(delta);
-        const lowWarning = delta < 0 && nextStock <= variant.low_stock_threshold;
+        const lowWarning = delta < 0 && variant.stock_quantity <= variant.low_stock_threshold;
         addToast({
           type: lowWarning ? 'warning' : 'success',
           title: `${transaction.product_name} (${sign})`,
-          description: `${variant.label} is now at ${nextStock} units.`,
+          description: `${variant.label} is now at ${variant.stock_quantity} units.`,
         });
+        return { ok: true, variant };
+      } catch (error) {
+        const code = errorCode(error);
+        const message = errorMessage(error);
+        addToast({
+          type: 'error',
+          title: code === 'INSUFFICIENT_STOCK' ? 'Insufficient stock' : 'Stock not changed',
+          description: message,
+        });
+        // What we showed was out of date, so fetch the real stock.
+        if (code === 'INSUFFICIENT_STOCK' || code === 'NOT_FOUND') refresh().catch(() => {});
+        return { ok: false, message };
       }
-
-      return { ok: true, product, variant: updatedVariant, transaction };
     },
-    [addToast]
+    [addToast, refresh]
+  );
+
+  const handleCompleteSale = useCallback(
+    async (items: BillItem[]): Promise<string | null> => {
+      try {
+        const changes = await completeSale(items);
+        const sold = new Map(changes.map(({ variant }) => [variant.id, variant]));
+        const newIds = new Set(changes.map(({ transaction }) => transaction.id));
+        setStore((prev) => ({
+          ...prev,
+          variants: prev.variants.map((v) => sold.get(v.id) ?? v),
+          transactions: [
+            ...changes.map(({ transaction }) => transaction),
+            ...prev.transactions.filter((t) => !newIds.has(t.id)),
+          ],
+        }));
+        return null;
+      } catch (error) {
+        const code = errorCode(error);
+        if (code === 'INSUFFICIENT_STOCK' || code === 'NOT_FOUND') {
+          // Marks the short items on the bill with their real stock.
+          await refresh().catch(() => {});
+          return 'Nothing was sold: some items no longer have enough stock. Check the bill.';
+        }
+        return errorMessage(error);
+      }
+    },
+    [refresh]
   );
 
   const handleCreateProduct = useCallback(
-    (product: Product, variants: ProductVariant[]) => {
-      const now = new Date().toISOString();
-      const initialTx: InventoryTransaction[] = variants
-        .filter((v) => v.stock_quantity > 0)
-        .map((v) => ({
-          id: createId('tx'),
-          variant_id: v.id,
-          product_name: product.name,
-          variant_label: v.label,
-          change_amount: v.stock_quantity,
-          reason: 'RESTOCK',
-          previous_stock: 0,
-          new_stock: v.stock_quantity,
-          created_at: now,
-        }));
-
-      setStore((prev) => ({
-        products: [product, ...prev.products],
-        variants: [...variants, ...prev.variants],
-        transactions: [...initialTx, ...prev.transactions],
-      }));
-
-      addToast({
-        type: 'success',
-        title: `${product.name} created`,
-        description: `${variants.length} weight ${variants.length === 1 ? 'variant' : 'variants'} added with unique barcodes.`,
-      });
+    async (product: Product, variants: ProductVariant[], image: Blob | null) => {
+      try {
+        // Photo first: if the upload fails nothing is saved, and Save can be pressed again.
+        const imagePath = image ? await uploadProductImage(shop.id, image) : null;
+        const productId = await createProduct(product, variants);
+        if (imagePath) {
+          await setProductImage(productId, imagePath).catch((error) =>
+            addToast({
+              type: 'warning',
+              title: 'Product saved without its photo',
+              description: errorMessage(error),
+            })
+          );
+        }
+        // Already saved: if only the refresh fails, do not report the save as failed.
+        const data = await refresh().catch(() => null);
+        addToast({
+          type: 'success',
+          title: `${product.name} created`,
+          description: `${variants.length} weight ${variants.length === 1 ? 'variant' : 'variants'} added with unique barcodes.`,
+        });
+        const saved = data?.products.find((p) => p.id === productId);
+        return saved
+          ? { product: saved, variants: data!.variants.filter((v) => v.product_id === productId) }
+          : { product, variants };
+      } catch (error) {
+        addToast({ type: 'error', title: 'Product not saved', description: errorMessage(error) });
+        return null;
+      }
     },
-    [addToast]
+    [addToast, refresh, shop.id]
   );
-
-  const handleResetDemoData = () => {
-    const fresh = createSeedData();
-    storeRef.current = fresh;
-    setStore(fresh);
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-    setPrintModalItems([]);
-    addToast({
-      type: 'info',
-      title: 'Demo data restored',
-      description: 'Reset to 4 master products, 11 variants, and initial audit history.',
-    });
-  };
 
   const handleTriggerPrint = (expandedItems: PrintableLabelItem[]) => {
     setPrintSheetItems(expandedItems);
@@ -217,7 +290,8 @@ export function App() {
         mobileOpen={mobileMenuOpen}
         onMobileOpenChange={setMobileMenuOpen}
         onSelectTab={handleSelectTab}
-        onResetDemoData={handleResetDemoData}
+        shopName={shop.name}
+        onSignOut={signOut}
       />
 
       {/* Main Content Viewport */}
@@ -237,6 +311,9 @@ export function App() {
 
           {activeTab === 'create' && (
             <CreateProductView
+              products={store.products}
+              variants={store.variants}
+              onAddStock={handleMutateStock}
               existingBarcodes={existingBarcodes}
               onCreateProduct={handleCreateProduct}
               onOpenPrintModal={setPrintModalItems}
@@ -244,11 +321,13 @@ export function App() {
             />
           )}
 
-          {activeTab === 'scanner' && (
-            <ScannerPosView
+          {activeTab === 'billing' && (
+            <BillingView
               products={store.products}
               variants={store.variants}
-              onMutateStock={handleMutateStock}
+              bill={bill}
+              onBillChange={setBill}
+              onCompleteSale={handleCompleteSale}
             />
           )}
 

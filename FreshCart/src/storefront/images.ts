@@ -12,9 +12,4 @@ function toUri(mod: AssetModule): string {
 export const IMAGES = {
   heroBanner: toUri(require('../../assets/images/storefront/hero-banner.png')),
   heroBasket: toUri(require('../../assets/images/storefront/hero_freshcart_basket_1798267091970.jpg')),
-  bitterGourd: toUri(require('../../assets/images/storefront/prod_bitter_gourd_1798267090094.jpg')),
-  mattaRice: toUri(require('../../assets/images/storefront/prod_matta_rice_1798267090460.jpg')),
-  coconutOil: toUri(require('../../assets/images/storefront/prod_coconut_oil_1798267091839.jpg')),
-  spicesPepper: toUri(require('../../assets/images/storefront/prod_spices_pepper_1798267093195.jpg')),
-  organicBananas: toUri(require('../../assets/images/storefront/prod_organic_bananas_1798267092690.jpg')),
 };

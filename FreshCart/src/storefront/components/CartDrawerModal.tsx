@@ -12,37 +12,36 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { CartItem, OrderRecord, PaymentMode } from '../types/store';
+import { CartItem, Catalog, OrderRecord, PaymentMode } from '../types/store';
 import {
   FREE_DELIVERY_THRESHOLD,
   HANDLING_FEE,
+  ORDERS_OPEN,
   STANDARD_DELIVERY_FEE,
   USER_PROFILE,
   formatRupees,
-  getProductById,
-  getShopById,
 } from '../data/mockStoreData';
 import { ProductVisual } from './ProductVisual';
 
 interface CartDrawerModalProps {
   open: boolean;
   onClose: () => void;
+  catalog: Catalog;
   cartItems: CartItem[];
   onUpdateQuantity: (productId: string, variantId: string, delta: number) => void;
   onRemoveItem: (productId: string, variantId: string) => void;
   onClearCart: () => void;
-  onRestoreSampleCart: () => void;
   onPlaceOrder: (order: OrderRecord) => void;
 }
 
 export function CartDrawerModal({
   open,
   onClose,
+  catalog,
   cartItems,
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
-  onRestoreSampleCart,
   onPlaceOrder,
 }: CartDrawerModalProps) {
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('upi');
@@ -73,26 +72,24 @@ export function CartDrawerModal({
 
   const resolvedItems = cartItems
     .map((item) => {
-      const product = getProductById(item.productId);
+      const product = catalog.products.find((p) => p.id === item.productId);
       if (!product) return null;
       const variant = product.variants.find((v) => v.id === item.variantId);
       if (!variant) return null;
-      const shop = getShopById(product.shopId);
+      const shop = catalog.shops.find((s) => s.id === product.shopId);
+      if (!shop) return null;
       return {
         ...item,
         product,
         variant,
         shop,
-        lineMrp: variant.mrp * item.quantity,
         linePrice: variant.price * item.quantity,
       };
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
   const totalUnits = resolvedItems.reduce((sum, i) => sum + i.quantity, 0);
-  const mrpTotal = resolvedItems.reduce((sum, i) => sum + i.lineMrp, 0);
   const subtotal = resolvedItems.reduce((sum, i) => sum + i.linePrice, 0);
-  const productDiscount = Math.max(0, mrpTotal - subtotal);
   const qualifiesFreeDelivery = subtotal >= FREE_DELIVERY_THRESHOLD;
   const amountNeededForFree = Math.max(0, FREE_DELIVERY_THRESHOLD - subtotal);
   const deliveryFee =
@@ -109,7 +106,7 @@ export function CartDrawerModal({
   );
 
   function handleCheckout() {
-    if (resolvedItems.length === 0) return;
+    if (!ORDERS_OPEN || resolvedItems.length === 0) return;
 
     const otp = String(Math.floor(1000 + Math.random() * 9000));
     const orderId = `FC-${Math.floor(2100 + Math.random() * 7800)}`;
@@ -126,13 +123,11 @@ export function CartDrawerModal({
       eta: '25 mins',
       itemCount: totalUnits,
       grandTotal,
-      mrpTotal,
-      discount: productDiscount,
       deliveryFee,
       handlingFee,
       items: resolvedItems.map((entry) => ({
         name: entry.product.name,
-        variantLabel: entry.variant.packDescription,
+        variantLabel: entry.variant.label,
         shopName: entry.shop.name,
         quantity: entry.quantity,
         lineTotal: entry.linePrice,
@@ -300,16 +295,6 @@ export function CartDrawerModal({
               >
                 Continue Shopping
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onRestoreSampleCart();
-                  setOrderSuccess(null);
-                }}
-                className="h-10 w-full rounded-xl border border-[#E5E7EB] text-xs font-semibold text-[#4B5563] transition-colors hover:bg-[#FAFAF9] hover:text-[#111827]"
-              >
-                Restore sample basket
-              </button>
             </div>
           </div>
         ) : resolvedItems.length === 0 ? (
@@ -322,8 +307,7 @@ export function CartDrawerModal({
               Your basket is empty
             </h3>
             <p className="mt-1.5 max-w-xs text-sm text-[#4B5563]">
-              Add fresh vegetables, single-origin rice, or wood-pressed oils from
-              trusted Thrissur shops.
+              Add items from local shops to see them here.
             </p>
             <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
               <button
@@ -332,13 +316,6 @@ export function CartDrawerModal({
                 className="h-10 rounded-xl bg-[#15803D] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#166534]"
               >
                 Browse Products
-              </button>
-              <button
-                type="button"
-                onClick={onRestoreSampleCart}
-                className="h-10 rounded-xl border border-[#15803D] bg-white px-5 text-sm font-semibold text-[#15803D] transition-colors hover:bg-[#F0FDF4]"
-              >
-                Load Sample Items
               </button>
             </div>
           </div>
@@ -392,7 +369,7 @@ export function CartDrawerModal({
                             {entry.product.name}
                           </h3>
                           <p className="mt-0.5 truncate text-xs text-[#4B5563]">
-                            {entry.variant.packDescription}
+                            {entry.variant.label}
                           </p>
                           <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-medium text-[#15803D]">
                             <Store className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -440,8 +417,9 @@ export function CartDrawerModal({
                                 1
                               )
                             }
+                            disabled={entry.quantity >= entry.variant.stock}
                             aria-label={`Increase quantity of ${entry.product.name}`}
-                            className="flex h-full w-8 items-center justify-center bg-[#15803D] text-white transition-colors hover:bg-[#166534]"
+                            className="disabled:opacity-40 flex h-full w-8 items-center justify-center bg-[#15803D] text-white transition-colors hover:bg-[#166534]"
                           >
                             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -453,11 +431,6 @@ export function CartDrawerModal({
                           </div>
                           <div className="text-[11px] tabular-nums text-[#6B7280]">
                             {formatRupees(entry.variant.price)} each
-                            {entry.variant.mrp > entry.variant.price && (
-                              <span className="ml-1 line-through">
-                                {formatRupees(entry.variant.mrp)}
-                              </span>
-                            )}
                           </div>
                         </div>
                       </div>
@@ -474,16 +447,9 @@ export function CartDrawerModal({
 
                 <dl className="mt-3 space-y-2.5 text-sm">
                   <div className="flex items-center justify-between text-[#4B5563]">
-                    <dt>Item Total (MRP)</dt>
+                    <dt>Item Total</dt>
                     <dd className="font-medium tabular-nums text-[#111827]">
-                      {formatRupees(mrpTotal)}
-                    </dd>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[#15803D]">
-                    <dt>Product Discount</dt>
-                    <dd className="font-semibold tabular-nums">
-                      -{formatRupees(productDiscount)}
+                      {formatRupees(subtotal)}
                     </dd>
                   </div>
 
@@ -517,12 +483,6 @@ export function CartDrawerModal({
                   </div>
                 </dl>
 
-                {productDiscount > 0 && (
-                  <p className="mt-3 rounded-lg bg-[#ECFDF5] px-3 py-2 text-xs font-medium text-[#14532D]">
-                    You are saving {formatRupees(productDiscount)} on this order
-                    {deliveryFee === 0 ? ' plus free delivery!' : '.'}
-                  </p>
-                )}
               </div>
             </div>
 
@@ -608,9 +568,12 @@ export function CartDrawerModal({
               <button
                 type="button"
                 onClick={handleCheckout}
-                className="flex h-12 w-full items-center justify-center rounded-xl bg-[#15803D] px-5 text-sm font-bold tabular-nums text-white transition-colors hover:bg-[#166534] active:scale-[0.99]"
+                disabled={!ORDERS_OPEN}
+                className="disabled:cursor-not-allowed disabled:bg-[#E5E7EB] disabled:text-[#4B5563] disabled:active:scale-100 flex h-12 w-full items-center justify-center rounded-xl bg-[#15803D] px-5 text-sm font-bold tabular-nums text-white transition-colors hover:bg-[#166534] active:scale-[0.99]"
               >
-                Place Order • {formatRupees(grandTotal)}
+                {ORDERS_OPEN
+                  ? `Place Order • ${formatRupees(grandTotal)}`
+                  : 'Online ordering opens soon'}
               </button>
             </div>
           </>

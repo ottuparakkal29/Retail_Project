@@ -1,11 +1,11 @@
 import React, { useEffect } from 'react';
 import {
   ClipboardList,
+  LogOut,
   Menu,
   Package,
   PlusSquare,
-  RotateCcw,
-  ScanBarcode,
+  ReceiptText,
   X,
 } from 'lucide-react';
 import { ActiveTab } from '../types/inventory';
@@ -13,7 +13,7 @@ import { ActiveTab } from '../types/inventory';
 const NAV_ITEMS: { id: ActiveTab; label: string; Icon: typeof Package }[] = [
   { id: 'inventory', label: 'Inventory', Icon: Package },
   { id: 'create', label: 'Create Product', Icon: PlusSquare },
-  { id: 'scanner', label: 'Scanner & POS', Icon: ScanBarcode },
+  { id: 'billing', label: 'Billing', Icon: ReceiptText },
   { id: 'audit', label: 'Audit & Labels', Icon: ClipboardList },
 ];
 
@@ -22,7 +22,8 @@ interface SidebarProps {
   mobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
   onSelectTab: (tab: ActiveTab) => void;
-  onResetDemoData: () => void;
+  shopName: string;
+  onSignOut: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -30,7 +31,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onMobileOpenChange,
   onSelectTab,
-  onResetDemoData,
+  shopName,
+  onSignOut,
 }) => {
   useEffect(() => {
     if (!mobileOpen) return;
@@ -77,17 +79,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
       </nav>
-      <div className="border-t border-slate-200 p-3">
+      <div className="border-t border-slate-200 p-3 space-y-2">
+        <p className="truncate px-1 text-xs font-medium text-slate-600" title={shopName}>
+          {shopName}
+        </p>
         <button
           type="button"
-          onClick={() => {
-            onResetDemoData();
-            onMobileOpenChange(false);
-          }}
+          onClick={onSignOut}
           className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
         >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Reset Demo Data
+          <LogOut className="h-3.5 w-3.5" />
+          Sign out
         </button>
       </div>
     </>
