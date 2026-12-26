@@ -29,7 +29,7 @@ function cameraProblem(error: unknown): string {
     case 'NotReadableError':
       return 'The camera is being used by another app. Close it and try again.';
     default:
-      return 'The camera could not be started. Use the barcode reader option instead.';
+      return 'The camera could not be started. Use the barcode pointer option instead.';
   }
 }
 
