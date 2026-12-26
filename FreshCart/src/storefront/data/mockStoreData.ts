@@ -51,7 +51,6 @@ export const PRODUCTS: Product[] = [
     rating: 4.8,
     reviewCount: 146,
     stockLeft: 18,
-    freshnessNote: 'Picked 5:30 AM today',
     defaultVariantIndex: 1,
     variants: [
       {
@@ -82,19 +81,8 @@ export const PRODUCTS: Product[] = [
         baseUnitLabel: 'kg',
       },
     ],
-    details: {
-      description:
-        'Crisp, deep-green ridged bitter gourds cultivated without synthetic pesticides by smallholder farms near Wadakkanchery. Hand-graded each morning for firm texture and bright flesh.',
-      origin: 'Wadakkanchery Organic Collective, Thrissur District',
-      storage:
-        'Keep unwashed in a breathable cotton bag inside your refrigerator vegetable drawer.',
-      shelfLife: '4–5 days chilled from delivery',
-      nutritionHighlights: [
-        'Rich in Vitamin C, folate, and natural dietary fibre',
-        'Traditionally valued for supporting balanced blood sugar',
-        'Zero wax coating or chemical ripening agents',
-      ],
-    },
+    description:
+      'Crisp, deep-green ridged bitter gourds cultivated without synthetic pesticides by smallholder farms near Wadakkanchery. Hand-graded each morning for firm texture and bright flesh.',
   },
   {
     id: 'prod-matta-rice',
@@ -107,7 +95,6 @@ export const PRODUCTS: Product[] = [
     rating: 4.9,
     reviewCount: 284,
     stockLeft: 24,
-    freshnessNote: 'New harvest batch',
     defaultVariantIndex: 0,
     variants: [
       {
@@ -138,19 +125,8 @@ export const PRODUCTS: Product[] = [
         baseUnitLabel: 'kg',
       },
     ],
-    details: {
-      description:
-        'Plump, earthy red-bran Matta grains sourced directly from Palakkad black-soil paddies. Traditional slow parboiling locks in natural aroma and holds up cleanly with sambar, fish curry, and thoran.',
-      origin: 'Alathur Valley Paddy Farms, Palakkad',
-      storage:
-        'Transfer into an airtight steel or glass container in a cool, dry pantry away from moisture.',
-      shelfLife: '9 months from milling date',
-      nutritionHighlights: [
-        'Whole red pericarp bran retains magnesium and B-vitamins',
-        'Naturally lower glycemic response than polished white rice',
-        'Sortex-cleaned and unpolished for authentic nutty flavour',
-      ],
-    },
+    description:
+      'Plump, earthy red-bran Matta grains sourced directly from Palakkad black-soil paddies. Traditional slow parboiling locks in natural aroma and holds up cleanly with sambar, fish curry, and thoran.',
   },
   {
     id: 'prod-coconut-oil',
@@ -163,7 +139,6 @@ export const PRODUCTS: Product[] = [
     rating: 4.9,
     reviewCount: 219,
     stockLeft: 14,
-    freshnessNote: 'Small-batch wood pressed',
     defaultVariantIndex: 1,
     variants: [
       {
@@ -194,19 +169,8 @@ export const PRODUCTS: Product[] = [
         baseUnitLabel: 'L',
       },
     ],
-    details: {
-      description:
-        'Extracted slowly in traditional Vagai wood chekku mills using sun-dried sulphur-free copra from coastal Thrissur groves. Fragrant, golden-clear, and ideal for everyday tempering and cooking.',
-      origin: 'Kodungallur Coastal Groves, Kerala',
-      storage:
-        'Store tightly capped away from direct sunlight. Natural solidification below 24°C is a sign of purity.',
-      shelfLife: '12 months from pressing date',
-      nutritionHighlights: [
-        'Zero hexane refining, bleaching, or deodorizing',
-        'Naturally rich in medium-chain lauric fatty acids',
-        'Bottled in recyclable glass to preserve aroma',
-      ],
-    },
+    description:
+      'Extracted slowly in traditional Vagai wood chekku mills using sun-dried sulphur-free copra from coastal Thrissur groves. Fragrant, golden-clear, and ideal for everyday tempering and cooking.',
   },
   {
     id: 'prod-malabar-spices',
@@ -219,7 +183,6 @@ export const PRODUCTS: Product[] = [
     rating: 4.9,
     reviewCount: 173,
     stockLeft: 9,
-    freshnessNote: 'Single-estate aromatic lot',
     defaultVariantIndex: 1,
     variants: [
       {
@@ -250,19 +213,8 @@ export const PRODUCTS: Product[] = [
         baseUnitLabel: 'kg',
       },
     ],
-    details: {
-      description:
-        'High-elevation Tellicherry garbled black peppercorns paired with bold 8mm green cardamom pods and sun-cured turmeric rounds. Shade-dried to lock in essential oils and citrusy warmth.',
-      origin: 'Kattappana Estate Co-op, Idukki Hills',
-      storage:
-        'Keep sealed inside a dark, dry spice cabinet and grind just before cooking for maximum fragrance.',
-      shelfLife: '14 months sealed',
-      nutritionHighlights: [
-        'High natural piperine content in bold mature berries',
-        'No artificial green dye or polishing mineral oils',
-        'Hand-sorted for uniform pod size and freshness',
-      ],
-    },
+    description:
+      'High-elevation Tellicherry garbled black peppercorns paired with bold 8mm green cardamom pods and sun-cured turmeric rounds. Shade-dried to lock in essential oils and citrusy warmth.',
   },
   {
     id: 'prod-nendran-bananas',
@@ -275,7 +227,6 @@ export const PRODUCTS: Product[] = [
     rating: 4.8,
     reviewCount: 204,
     stockLeft: 31,
-    freshnessNote: 'Carbide-free ripening',
     defaultVariantIndex: 1,
     variants: [
       {
@@ -306,19 +257,8 @@ export const PRODUCTS: Product[] = [
         baseUnitLabel: 'kg',
       },
     ],
-    details: {
-      description:
-        'Authentic Thrissur-grown Nendran bananas with velvety golden flesh and balanced sweetness. Wonderful steamed for breakfast, pan-roasted in ghee, or sliced fresh with morning oats.',
-      origin: 'Chalakudy Riverbelt Farms, Kerala',
-      storage:
-        'Hang or rest on a cool kitchen counter out of direct sunlight; avoid refrigerating before fully ripe.',
-      shelfLife: '3–4 days at room temperature',
-      nutritionHighlights: [
-        'Dense natural potassium and complex slow-release energy',
-        'Ripened naturally in ventilated hay chambers',
-        'Zero calcium carbide or chemical sprays',
-      ],
-    },
+    description:
+      'Authentic Thrissur-grown Nendran bananas with velvety golden flesh and balanced sweetness. Wonderful steamed for breakfast, pan-roasted in ghee, or sliced fresh with morning oats.',
   },
   {
     id: 'prod-a2-milk',
@@ -331,7 +271,6 @@ export const PRODUCTS: Product[] = [
     rating: 4.8,
     reviewCount: 162,
     stockLeft: 12,
-    freshnessNote: 'Bottled 6:00 AM today',
     defaultVariantIndex: 1,
     variants: [
       {
@@ -362,19 +301,8 @@ export const PRODUCTS: Product[] = [
         baseUnitLabel: 'L',
       },
     ],
-    details: {
-      description:
-        'Unprocessed, full-cream A2 milk from free-grazing indigenous cows at a single partner dairy. Gently chilled immediately after milking and sealed in sanitized glass bottles for clean natural taste.',
-      origin: 'Pazhayannur Dairy Farm, Thrissur',
-      storage:
-        'Refrigerate immediately at 4°C upon arrival. Bring to a gentle boil once before drinking or setting curd.',
-      shelfLife: '48 hours refrigerated',
-      nutritionHighlights: [
-        'Naturally contains A2 beta-casein protein',
-        'No added milk powder, preservatives, or antibiotics',
-        'Ideal for filter coffee, creamy malai curd, and payasam',
-      ],
-    },
+    description:
+      'Unprocessed, full-cream A2 milk from free-grazing indigenous cows at a single partner dairy. Gently chilled immediately after milking and sealed in sanitized glass bottles for clean natural taste.',
   },
   {
     id: 'prod-tender-okra',
@@ -387,7 +315,6 @@ export const PRODUCTS: Product[] = [
     rating: 4.7,
     reviewCount: 98,
     stockLeft: 22,
-    freshnessNote: 'Snaps crisp & young',
     defaultVariantIndex: 1,
     variants: [
       {
@@ -418,19 +345,8 @@ export const PRODUCTS: Product[] = [
         baseUnitLabel: 'kg',
       },
     ],
-    details: {
-      description:
-        'Slender, bright-green okra pods harvested young so every tip snaps cleanly. Selected for low seediness, making them crisp for mezhukkupuratti, stir-fries, and fragrant coconut pachadi.',
-      origin: 'Kolazhy Village Growers, Thrissur',
-      storage:
-        'Pat completely dry before storing in a perforated paper bag in the crisper drawer.',
-      shelfLife: '3–4 days chilled',
-      nutritionHighlights: [
-        'Low calorie source of soluble fibre and folate',
-        'Naturally rich in Vitamin K and plant antioxidants',
-        'Washed in clean filtered water and air-dried',
-      ],
-    },
+    description:
+      'Slender, bright-green okra pods harvested young so every tip snaps cleanly. Selected for low seediness, making them crisp for mezhukkupuratti, stir-fries, and fragrant coconut pachadi.',
   },
   {
     id: 'prod-appam-batter',
@@ -443,7 +359,6 @@ export const PRODUCTS: Product[] = [
     rating: 4.8,
     reviewCount: 185,
     stockLeft: 16,
-    freshnessNote: 'Freshly fermented overnight',
     defaultVariantIndex: 0,
     variants: [
       {
@@ -474,19 +389,8 @@ export const PRODUCTS: Product[] = [
         baseUnitLabel: 'kg',
       },
     ],
-    details: {
-      description:
-        'Classic wet-stone ground batter crafted from soaked raw rice, freshly grated coconut, cooked rice pearls, and a whisper of yeast for lacy golden edges and pillowy soft centres.',
-      origin: 'Kairali Kitchen, Punkunnam',
-      storage:
-        'Keep refrigerated right after delivery and stir gently with a clean dry ladle before pouring.',
-      shelfLife: '3 days chilled',
-      nutritionHighlights: [
-        'Made with filtered RO water and fresh-cracked coconut',
-        'Zero soda, synthetic thickeners, or preservatives',
-        'Naturally fermented for light digestion',
-      ],
-    },
+    description:
+      'Classic wet-stone ground batter crafted from soaked raw rice, freshly grated coconut, cooked rice pearls, and a whisper of yeast for lacy golden edges and pillowy soft centres.',
   },
 ];
 

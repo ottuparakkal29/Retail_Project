@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   ArrowUpDown,
   BadgeCheck,
   Clock,
@@ -59,11 +60,17 @@ function loadInitialCart(): CartItem[] {
   }
 }
 
-export default function App() {
+interface AppProps {
+  /** Navigate to an app route (e.g. '/delivery'); provided by the native host. */
+  onNavigate?: (path: string) => void;
+}
+
+export default function App({ onNavigate }: AppProps = {}) {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>('all');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
+  const [shopFilter, setShopFilter] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
   // Per-product selected weight variant on the grid cards
@@ -237,11 +244,16 @@ export default function App() {
     setSearchQuery('');
     setSelectedCategory('all');
     setSortBy('featured');
+    setShopFilter(null);
   }
 
   function handleSelectProfileMenu(action: ProfileMenuKey) {
     if (action === 'logout') {
       showToast('Signed out of preview session — Ananya Menon', 'info');
+      return;
+    }
+    if (action === 'deliveryman' && onNavigate) {
+      onNavigate('/delivery');
       return;
     }
     setActiveProfilePanel(action);
@@ -292,6 +304,8 @@ export default function App() {
     const list = PRODUCTS.filter((product) => {
       const shop = getShopById(product.shopId);
 
+      if (shopFilter && product.shopId !== shopFilter) return false;
+
       if (
         selectedCategory !== 'all' &&
         !product.categories.includes(selectedCategory)
@@ -306,7 +320,7 @@ export default function App() {
         product.localSubtitle.toLowerCase().includes(query) ||
         shop.name.toLowerCase().includes(query) ||
         shop.neighborhood.toLowerCase().includes(query) ||
-        product.details.origin.toLowerCase().includes(query)
+        (product.description ?? '').toLowerCase().includes(query)
       );
     });
 
@@ -326,12 +340,13 @@ export default function App() {
       if (sortBy === 'price-desc') return varB.price - varA.price;
       return b.rating - a.rating;
     });
-  }, [searchQuery, selectedCategory, sortBy, selectedVariants]);
+  }, [searchQuery, selectedCategory, sortBy, selectedVariants, shopFilter]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     selectedCategory !== 'all' ||
-    sortBy !== 'featured';
+    sortBy !== 'featured' ||
+    shopFilter !== null;
 
   const activeCategoryLabel =
     selectedCategory === 'all'
@@ -360,67 +375,86 @@ export default function App() {
       />
 
       {/* Main Content Container */}
-      <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-16 pt-5 lg:px-6 lg:pt-7">
+      <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 pb-16 pt-4 lg:px-5 lg:pt-5">
         {/* Refined Architectural Hero Banner */}
         <section
           aria-label="FreshCart Storefront Banner"
-          className="relative overflow-hidden rounded-2xl border border-[#DCE7E0] bg-[#F7FBF5]"
+          className="relative isolate overflow-hidden rounded-3xl border border-[#E3EFE3] bg-[#F9FBF4] shadow-[0_18px_40px_-28px_rgba(20,83,45,0.35)]"
         >
-          {!heroImgFailed ? (
-            <img
-              src={HERO_IMAGE_URL}
-              alt="Shopping cart filled with fresh vegetables, fruit, bread and milk beside FreshCart grocery bags"
-              onError={() => setHeroImgFailed(true)}
-              className="absolute inset-0 h-full w-full object-cover object-right"
+          {/* Artwork: full-bleed behind the copy on tablet/desktop; a bottom band on phones */}
+          <div className="absolute inset-x-0 bottom-0 -z-10 h-[250px] sm:h-[320px] md:inset-0 md:h-auto">
+            {!heroImgFailed ? (
+              <img
+                src={HERO_IMAGE_URL}
+                alt="Shopping cart filled with fresh vegetables, fruit, bread and milk beside FreshCart grocery bags"
+                onError={() => setHeroImgFailed(true)}
+                className="h-full w-full object-cover object-[92%_bottom] md:object-[right_65%]"
+              />
+            ) : (
+              <div className="h-full w-full bg-gradient-to-br from-[#F0FDF4] to-[#DCFCE7]" aria-hidden="true" />
+            )}
+            {/* Phones (< 768px): melt the top edge of the artwork into the card */}
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-[#F9FBF4] to-transparent md:hidden"
+              aria-hidden="true"
             />
-          ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-[#F0FDF4] to-[#DCFCE7]" aria-hidden="true" />
-          )}
-          {/* Soft wash keeps copy crisp over the artwork on narrow screens */}
-          <div
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#FBFDF8]/95 via-[#FBFDF8]/80 to-[#FBFDF8]/10 lg:hidden"
-            aria-hidden="true"
-          />
+            {/* Tablet: soft wash so copy stays crisp where it meets the cart */}
+            <div
+              className="pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-[#F9FBF4]/90 via-[#F9FBF4]/55 to-transparent md:block lg:hidden"
+              aria-hidden="true"
+            />
+          </div>
 
-          <div className="relative flex min-h-[340px] flex-col justify-center px-6 py-8 sm:px-9 sm:py-10 lg:min-h-[410px] lg:w-[58%] lg:px-[100px] lg:py-11">
-            <p className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-[#15803D]">
+          {/* Copy */}
+          <div className="flex flex-col px-5 pb-[226px] pt-6 sm:px-8 sm:pb-[300px] sm:pt-8 md:min-h-[400px] md:w-[54%] md:justify-center md:px-9 md:py-10 lg:min-h-[440px] lg:w-[52%] lg:px-12 xl:px-14">
+            <p className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#BBF7D0] bg-white/80 px-3 py-1 text-[11px] font-semibold tracking-wide text-[#15803D] backdrop-blur-sm sm:text-xs">
               <Leaf className="h-3.5 w-3.5" aria-hidden="true" />
               Thrissur Fresh Delivery · Daily Morning Harvest
             </p>
 
-            <h1 className="mt-3 max-w-[420px] font-display text-[clamp(1.75rem,3.2vw,2.4rem)] font-bold leading-[1.12] tracking-tight text-[#111827] [text-wrap:balance]">
-              Farm-Fresh Groceries, Selected Daily &amp; Delivered Fast.
+            <h1 className="mt-3.5 max-w-[560px] font-display text-[clamp(1.75rem,4.2vw,3rem)] font-bold leading-[1.08] tracking-tight text-[#0F172A] [text-wrap:balance]">
+              Farm-Fresh Groceries,{' '}
+              <span className="text-[#15803D]">Selected Daily</span> &amp;
+              Delivered Fast.
             </h1>
 
-            <p className="mt-4 max-w-[420px] text-[15px] leading-relaxed text-[#4B5563]">
+            <p className="mt-3 max-w-[460px] text-sm leading-relaxed text-[#475569] sm:text-[15px] md:max-w-[400px] lg:max-w-[460px]">
               Verified pack weights, transparent per-kg pricing, and live store
-              stock from B5 Products delivered to your doorstep in 25 minutes.
+              stock from trusted local shops, delivered to your doorstep in 25
+              minutes.
             </p>
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+            <div className="mt-5 flex flex-wrap items-center gap-2.5 sm:mt-6 sm:gap-3">
               <button
                 type="button"
                 onClick={() => handleSelectTab('shops')}
-                className="inline-flex h-11 items-center justify-center rounded-xl bg-[#15803D] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#166534] active:scale-[0.99]"
+                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[#15803D] px-6 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(21,128,61,0.7)] transition-all hover:-translate-y-px hover:bg-[#166534] active:translate-y-0 active:scale-[0.99]"
               >
-                Shop B5 Products
+                Shop Now
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 onClick={handleSelectFreshPicks}
-                className="inline-flex h-11 items-center justify-center rounded-xl border border-[#CBD5D0] bg-white px-6 text-sm font-semibold text-[#14532D] transition-colors hover:border-[#15803D] hover:bg-[#F0FDF4] active:scale-[0.99]"
+                className="inline-flex h-11 items-center justify-center rounded-xl border border-[#D1E7D6] bg-white/90 px-6 text-sm font-semibold text-[#14532D] backdrop-blur-sm transition-colors hover:border-[#15803D] hover:bg-white active:scale-[0.99]"
               >
                 Organic Picks
               </button>
             </div>
 
-            <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#374151]">
-              <span>20–25 min arrival</span>
-              <span className="text-[#9CA3AF]" aria-hidden="true">•</span>
-              <span>Free delivery above ₹299</span>
-              <span className="text-[#9CA3AF]" aria-hidden="true">•</span>
-              <span>Quality checked daily</span>
-            </div>
+            <ul className="mt-5 flex flex-wrap items-center gap-2 sm:mt-7">
+              {['20–25 min arrival', 'Free delivery above ₹299', 'Quality checked daily'].map(
+                (item) => (
+                  <li
+                    key={item}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-2.5 py-1 text-[11px] font-medium text-[#334155] ring-1 ring-[#E2E8F0] backdrop-blur-sm sm:text-xs"
+                  >
+                    <BadgeCheck className="h-3.5 w-3.5 text-[#15803D]" aria-hidden="true" />
+                    {item}
+                  </li>
+                )
+              )}
+            </ul>
           </div>
         </section>
 
@@ -540,6 +574,18 @@ export default function App() {
                 {filteredProducts.length === 1 ? 'product' : 'products'}
               </span>
 
+              {shopFilter && (
+                <button
+                  type="button"
+                  onClick={() => setShopFilter(null)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#BBF7D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-medium text-[#15803D] transition-colors hover:bg-[#DCFCE7]"
+                  aria-label={`Clear shop filter: ${getShopById(shopFilter).name}`}
+                >
+                  {getShopById(shopFilter).name}
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+
               <div className="relative flex items-center">
                 <ArrowUpDown
                   className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#4B5563]"
@@ -627,7 +673,7 @@ export default function App() {
 
       {/* Minimal Quiet Footer */}
       <footer className="border-t border-[#E5E7EB] bg-white">
-        <div className="mx-auto flex max-w-[1200px] flex-col items-start justify-between gap-4 px-4 py-7 text-xs text-[#4B5563] sm:flex-row sm:items-center lg:px-6">
+        <div className="mx-auto flex max-w-[1320px] flex-col items-start justify-between gap-4 px-4 py-7 text-xs text-[#4B5563] sm:flex-row sm:items-center lg:px-5">
           <div className="flex items-center gap-2">
             <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#15803D] text-white">
               <Leaf className="h-3.5 w-3.5" aria-hidden="true" />
@@ -674,7 +720,9 @@ export default function App() {
         initialVariantId={quickViewState?.variantId ?? null}
         onClose={() => setQuickViewState(null)}
         onAddToCart={handleAddToCart}
-        onFilterByShop={() => {
+        onFilterByShop={(shopId) => {
+          setShopFilter(shopId);
+          setSearchQuery('');
           setSelectedCategory('all');
           storeRef.current?.scrollIntoView({
             behavior: 'smooth',

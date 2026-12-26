@@ -31,7 +31,7 @@ interface NavbarProps {
 const NAV_ITEMS: { id: NavTab; label: string }[] = [
   { id: 'home', label: 'Home' },
   { id: 'categories', label: 'Categories' },
-  { id: 'shops', label: 'B5 Products' },
+  { id: 'shops', label: 'Shops' },
 ];
 
 export function Navbar({
@@ -81,8 +81,8 @@ export function Navbar({
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#E5E7EB] bg-white/95 backdrop-blur-md">
-      <div className="mx-auto max-w-[1200px] px-4 lg:px-6">
+    <header className="sticky top-0 z-40 border-b border-[#E5E7EB] bg-white">
+      <div className="mx-auto max-w-[1320px] px-4 lg:px-5">
         {/* Main Header Row */}
         <div className="flex h-16 items-center justify-between gap-3 md:gap-6">
           {/* Left: Brand Logo Mark + Location Pill */}
@@ -228,31 +228,6 @@ export function Navbar({
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={() => {
-                        setDropdownOpen(false);
-                        onOpenCart();
-                      }}
-                      className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-medium text-[#111827] transition-colors hover:bg-[#F0FDF4]"
-                    >
-                      <span className="flex items-center gap-3">
-                        <ShoppingBasket className="h-4 w-4 text-[#4B5563]" aria-hidden="true" />
-                        <span>Cart</span>
-                      </span>
-                      {cartCount > 0 ? (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums text-[#15803D]">
-                          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#15803D] px-1.5 text-[11px] font-bold text-white">
-                            {cartCount}
-                          </span>
-                          {formatRupees(cartSubtotal)}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-[#6B7280]">Empty</span>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
                       onClick={() => handleMenuClick('notification')}
                       className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-medium text-[#111827] transition-colors hover:bg-[#F0FDF4]"
                     >
@@ -306,7 +281,7 @@ export function Navbar({
                     </button>
                   </div>
 
-                  <div className="my-1 border-t border-[#E5E7EB]" />
+                  <div className="my-1 h-px bg-[#E5E7EB]" role="separator" />
 
                   <button
                     type="button"

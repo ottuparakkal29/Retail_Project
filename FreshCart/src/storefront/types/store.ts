@@ -48,14 +48,6 @@ export interface WeightVariant {
   baseUnitLabel: 'kg' | 'L';
 }
 
-export interface ProductDetails {
-  description: string;
-  origin: string;
-  storage: string;
-  shelfLife: string;
-  nutritionHighlights: string[];
-}
-
 export interface Product {
   id: string;
   name: string;
@@ -68,10 +60,10 @@ export interface Product {
   rating: number;
   reviewCount: number;
   stockLeft: number;
-  freshnessNote: string;
   variants: WeightVariant[];
   defaultVariantIndex: number;
-  details: ProductDetails;
+  /** Optional free-text description entered by the shop owner. */
+  description?: string;
 }
 
 export interface CartItem {

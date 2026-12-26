@@ -56,10 +56,13 @@ export function ProductCard({
 
       {/* Card Body */}
       <div className="flex flex-1 flex-col p-3.5 sm:p-4">
-        {/* Quiet Metadata Row */}
+        {/* Shop Name Badge + Rating */}
         <div className="flex items-center justify-between gap-2 text-[11px] text-[#6B7280]">
-          <span className="truncate font-medium text-[#15803D]">
-            {shop.shortName}
+          <span
+            className="truncate rounded-full border border-[#BBF7D0] bg-[#ECFDF5] px-2 py-0.5 font-medium text-[#15803D]"
+            title={`Sold by ${shop.name}`}
+          >
+            {shop.name}
           </span>
           <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold tabular-nums text-[#111827]">
             <Star
