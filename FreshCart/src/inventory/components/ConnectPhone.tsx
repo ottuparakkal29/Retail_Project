@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { QRCodeWriter, BarcodeFormat } from '@zxing/library';
-import { CheckCircle2, Smartphone } from 'lucide-react';
+import { Smartphone } from 'lucide-react';
 
 import { BILLING_LINK_QUERY } from '../utils/device';
 
@@ -32,17 +32,12 @@ export const ConnectPhone: React.FC<ConnectPhoneProps> = ({ connected, onUseThis
 
   if (connected) {
     return (
-      <div
-        role="status"
-        className="mt-4 flex max-w-xl items-center gap-3 rounded-md border border-emerald-600 bg-[#F0FDF4] px-4 py-4"
-      >
-        <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-700" aria-hidden="true" />
-        <div>
-          <p className="text-sm font-semibold text-emerald-800">Phone connected</p>
-          <p className="text-xs text-slate-600">
-            Items scanned with the phone appear on this bill.
-          </p>
-        </div>
+      <div role="status" className="mt-4 flex max-w-xl items-center gap-2.5 text-sm text-slate-600">
+        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-600" aria-hidden="true" />
+        <p>
+          <span className="font-semibold text-slate-900">Phone connected.</span> Items scanned with
+          the phone appear on this bill.
+        </p>
       </div>
     );
   }
