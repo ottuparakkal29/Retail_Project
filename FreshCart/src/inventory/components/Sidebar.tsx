@@ -1,0 +1,140 @@
+import React, { useEffect } from 'react';
+import {
+  ClipboardList,
+  Menu,
+  Package,
+  PlusSquare,
+  RotateCcw,
+  ScanBarcode,
+  X,
+} from 'lucide-react';
+import { ActiveTab } from '../types/inventory';
+
+const NAV_ITEMS: { id: ActiveTab; label: string; Icon: typeof Package }[] = [
+  { id: 'inventory', label: 'Inventory', Icon: Package },
+  { id: 'create', label: 'Create Product', Icon: PlusSquare },
+  { id: 'scanner', label: 'Scanner & POS', Icon: ScanBarcode },
+  { id: 'audit', label: 'Audit & Labels', Icon: ClipboardList },
+];
+
+interface SidebarProps {
+  activeTab: ActiveTab;
+  mobileOpen: boolean;
+  onMobileOpenChange: (open: boolean) => void;
+  onSelectTab: (tab: ActiveTab) => void;
+  onResetDemoData: () => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  activeTab,
+  mobileOpen,
+  onMobileOpenChange,
+  onSelectTab,
+  onResetDemoData,
+}) => {
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onMobileOpenChange(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen, onMobileOpenChange]);
+
+  const brand = (
+    <button
+      type="button"
+      onClick={() => onSelectTab('inventory')}
+      className="font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded"
+    >
+      Fresh<span className="text-emerald-600">Cart</span>
+    </button>
+  );
+
+  const menu = (
+    <>
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Primary navigation">
+        {NAV_ITEMS.map(({ id, label, Icon }) => {
+          const isActive = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onSelectTab(id)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-[#F0FDF4] text-emerald-800'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <Icon
+                className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'text-emerald-600' : 'text-slate-400'}`}
+                aria-hidden="true"
+              />
+              {label}
+            </button>
+          );
+        })}
+      </nav>
+      <div className="border-t border-slate-200 p-3">
+        <button
+          type="button"
+          onClick={() => {
+            onResetDemoData();
+            onMobileOpenChange(false);
+          }}
+          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          Reset Demo Data
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <>
+      {/* Desktop: fixed sidebar */}
+      <aside className="hidden lg:flex fixed inset-y-0 left-0 z-40 w-60 flex-col border-r border-slate-200 bg-white no-print">
+        <div className="flex h-16 shrink-0 items-center border-b border-slate-200 px-6">{brand}</div>
+        {menu}
+      </aside>
+
+      {/* Mobile / tablet: slim bar that opens the sidebar as a drawer */}
+      <header className="lg:hidden sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-slate-200 bg-white px-4 no-print">
+        <button
+          type="button"
+          onClick={() => onMobileOpenChange(true)}
+          className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50"
+          aria-label="Open menu"
+          aria-expanded={mobileOpen}
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        {brand}
+      </header>
+
+      {mobileOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 no-print" role="dialog" aria-modal="true" aria-label="Menu">
+          <div className="absolute inset-0 bg-slate-900/45" onClick={() => onMobileOpenChange(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col bg-white shadow-xl">
+            <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 pl-6 pr-3">
+              {brand}
+              <button
+                type="button"
+                autoFocus
+                onClick={() => onMobileOpenChange(false)}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-700 hover:bg-slate-50"
+                aria-label="Close menu"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {menu}
+          </aside>
+        </div>
+      )}
+    </>
+  );
+};

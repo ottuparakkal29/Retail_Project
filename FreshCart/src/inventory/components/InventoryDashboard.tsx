@@ -1,0 +1,530 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Minus,
+  Plus,
+  Printer,
+  Search,
+  PackagePlus,
+} from 'lucide-react';
+import {
+  PRODUCT_CATEGORIES,
+  PrintableLabelItem,
+  Product,
+  ProductVariant,
+  StockStatus,
+  TransactionReason,
+} from '../types/inventory';
+import { formatRupees, getStockStatus } from '../utils/format';
+import { ProductThumbnail } from './ProductThumbnail';
+import { StockStatusLabel } from './StockStatusLabel';
+
+interface InventoryDashboardProps {
+  products: Product[];
+  variants: ProductVariant[];
+  onAdjustStock: (variantId: string, delta: number, reason: TransactionReason) => void;
+  onOpenPrintModal: (items: PrintableLabelItem[]) => void;
+  onNavigateCreate: () => void;
+}
+
+type StatusFilter = 'ALL' | StockStatus;
+
+export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
+  products,
+  variants,
+  onAdjustStock,
+  onOpenPrintModal,
+  onNavigateCreate,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set(products.map((p) => p.id)));
+  const [restockingVariantId, setRestockingVariantId] = useState<string | null>(null);
+  const [restockAmount, setRestockAmount] = useState<string>('10');
+
+  const variantsByProduct = useMemo(() => {
+    const map = new Map<string, ProductVariant[]>();
+    for (const v of variants) {
+      const list = map.get(v.product_id) ?? [];
+      list.push(v);
+      map.set(v.product_id, list);
+    }
+    return map;
+  }, [variants]);
+
+  const metrics = useMemo(() => {
+    let totalUnits = 0;
+    let lowCount = 0;
+    let outCount = 0;
+    for (const v of variants) {
+      totalUnits += v.stock_quantity;
+      const st = getStockStatus(v);
+      if (st === 'LOW_STOCK') lowCount++;
+      if (st === 'OUT_OF_STOCK') outCount++;
+    }
+    return {
+      totalProducts: products.length,
+      totalVariants: variants.length,
+      totalUnits,
+      lowCount,
+      outCount,
+    };
+  }, [products, variants]);
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return products
+      .map((product) => {
+        const allProductVariants = variantsByProduct.get(product.id) ?? [];
+        const matchesProductText =
+          !q ||
+          product.name.toLowerCase().includes(q) ||
+          product.category.toLowerCase().includes(q);
+
+        const matchingVariants = allProductVariants.filter((v) => {
+          const st = getStockStatus(v);
+          const statusOk = statusFilter === 'ALL' || st === statusFilter;
+          const textOk =
+            matchesProductText ||
+            v.label.toLowerCase().includes(q) ||
+            v.sku.toLowerCase().includes(q) ||
+            v.barcode_value.toLowerCase().includes(q);
+          return statusOk && textOk;
+        });
+
+        const categoryOk = categoryFilter === 'ALL' || product.category === categoryFilter;
+        if (!categoryOk) return null;
+        if (matchingVariants.length === 0) return null;
+
+        return { product, variants: matchingVariants, allVariants: allProductVariants };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+  }, [products, variantsByProduct, searchQuery, categoryFilter, statusFilter]);
+
+  const toggleExpand = (productId: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(productId)) {
+        next.delete(productId);
+      } else {
+        next.add(productId);
+      }
+      return next;
+    });
+  };
+
+  const allExpanded =
+    filteredProducts.length > 0 && filteredProducts.every((fp) => expandedIds.has(fp.product.id));
+
+  const toggleExpandAll = () => {
+    if (allExpanded) {
+      setExpandedIds(new Set());
+    } else {
+      setExpandedIds(new Set(filteredProducts.map((fp) => fp.product.id)));
+    }
+  };
+
+  const handleConfirmRestock = (variantId: string) => {
+    const qty = parseInt(restockAmount, 10);
+    if (!Number.isFinite(qty) || qty <= 0) return;
+    onAdjustStock(variantId, qty, 'RESTOCK');
+    setRestockingVariantId(null);
+    setRestockAmount('10');
+  };
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setCategoryFilter('ALL');
+    setStatusFilter('ALL');
+  };
+
+  const hasActiveFilters =
+    searchQuery.trim() !== '' || categoryFilter !== 'ALL' || statusFilter !== 'ALL';
+
+  return (
+    <div className="space-y-6">
+      {/* Page header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Live Inventory</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Expand master products to inspect weight variants, adjust stock, or print thermal barcode labels.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onNavigateCreate}
+          className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0"
+        >
+          <Plus className="h-4 w-4" />
+          New Product
+        </button>
+      </div>
+
+      {/* Single-surface KPI strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 rounded-lg border border-slate-200 bg-white divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+        <div className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Master Products</p>
+          <p className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums font-display">
+            {metrics.totalProducts}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">Active catalog groups</p>
+        </div>
+        <div className="px-5 py-4 border-l lg:border-l-0 border-slate-200">
+          <p className="text-xs font-medium text-slate-500">Weight Variants</p>
+          <p className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums font-display">
+            {metrics.totalVariants}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">Tracked SKUs with barcodes</p>
+        </div>
+        <div className="px-5 py-4">
+          <p className="text-xs font-medium text-slate-500">Units on Hand</p>
+          <p className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums font-display">
+            {metrics.totalUnits.toLocaleString('en-IN')}
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">Across all pack sizes</p>
+        </div>
+        <div className="px-5 py-4 border-l lg:border-l-0 border-slate-200">
+          <p className="text-xs font-medium text-slate-500">Stock Alerts</p>
+          <p className="mt-1.5 text-2xl font-bold tracking-tight tabular-nums font-display text-slate-900">
+            <span className={metrics.lowCount > 0 ? 'text-amber-600' : 'text-slate-900'}>
+              {metrics.lowCount}
+            </span>
+            <span className="mx-1.5 text-slate-300 font-normal">/</span>
+            <span className={metrics.outCount > 0 ? 'text-red-600' : 'text-slate-900'}>
+              {metrics.outCount}
+            </span>
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">Low stock / Out of stock</p>
+        </div>
+      </div>
+
+      {/* Filters & search toolbar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-1 flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[240px] max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search product, SKU, or barcode…"
+              className="w-full rounded-md border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+            />
+          </div>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter by category"
+            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+          >
+            <option value="ALL">All categories</option>
+            {PRODUCT_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div
+            className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100/80 p-0.5"
+            role="group"
+            aria-label="Filter by stock status"
+          >
+            {(
+              [
+                { id: 'ALL', label: 'All' },
+                { id: 'IN_STOCK', label: 'In Stock' },
+                { id: 'LOW_STOCK', label: 'Low' },
+                { id: 'OUT_OF_STOCK', label: 'Out' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`rounded px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  statusFilter === tab.id
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleExpandAll}
+            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+          >
+            {allExpanded ? 'Collapse All' : 'Expand All'}
+          </button>
+        </div>
+      </div>
+
+      {/* Master products expandable table */}
+      <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+        {filteredProducts.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="text-base font-semibold text-slate-900">No matching products found</p>
+            <p className="mt-1 text-sm text-slate-600">
+              {hasActiveFilters
+                ? 'Try adjusting your search query, category, or stock status filter.'
+                : 'Add your first master product to generate weight variants and barcodes.'}
+            </p>
+            <div className="mt-4">
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Clear Filters
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onNavigateCreate}
+                  className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+                >
+                  Create Master Product
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-200">
+            {filteredProducts.map(({ product, variants: visibleVariants, allVariants }) => {
+              const isExpanded = expandedIds.has(product.id) || hasActiveFilters;
+              const totalStock = allVariants.reduce((sum, v) => sum + v.stock_quantity, 0);
+              const lowInGroup = allVariants.filter((v) => getStockStatus(v) === 'LOW_STOCK').length;
+              const outInGroup = allVariants.filter((v) => getStockStatus(v) === 'OUT_OF_STOCK').length;
+              const prices = allVariants.map((v) => v.price_rupees);
+              const minPrice = prices.length ? Math.min(...prices) : 0;
+              const maxPrice = prices.length ? Math.max(...prices) : 0;
+              const priceRange =
+                minPrice === maxPrice
+                  ? formatRupees(minPrice)
+                  : `${formatRupees(minPrice)} – ${formatRupees(maxPrice)}`;
+
+              return (
+                <div key={product.id}>
+                  {/* Master Product Row */}
+                  <button
+                    type="button"
+                    onClick={() => toggleExpand(product.id)}
+                    aria-expanded={isExpanded}
+                    className="w-full flex items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-slate-50/80 transition-colors"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="text-slate-400 shrink-0">
+                        {isExpanded ? (
+                          <ChevronDown className="h-4 w-4" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4" />
+                        )}
+                      </span>
+                      <ProductThumbnail src={product.image_url} alt={product.name} size="md" />
+                      <div className="min-w-0">
+                        <p className="truncate text-[15px] font-semibold text-slate-900 font-display">
+                          {product.name}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                          <span>{product.category}</span>
+                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          <span>Base unit: {product.base_unit}</span>
+                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          <span className="tabular-nums">
+                            {allVariants.length} {allVariants.length === 1 ? 'variant' : 'variants'}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-6 shrink-0 text-right">
+                      <div className="hidden md:block">
+                        <p className="text-xs text-slate-500">Price range</p>
+                        <p className="text-sm font-medium text-slate-900 tabular-nums">{priceRange}</p>
+                      </div>
+                      <div className="min-w-[80px]">
+                        <p className="text-xs text-slate-500">Total stock</p>
+                        <p className="text-sm font-semibold text-slate-900 tabular-nums">
+                          {totalStock} units
+                        </p>
+                      </div>
+                      <div className="hidden sm:block min-w-[116px] text-right">
+                        {outInGroup > 0 ? (
+                          <span className="text-xs font-medium text-red-700 tabular-nums">
+                            {outInGroup} out of stock
+                          </span>
+                        ) : lowInGroup > 0 ? (
+                          <span className="text-xs font-medium text-amber-700 tabular-nums">
+                            {lowInGroup} low stock
+                          </span>
+                        ) : (
+                          <span className="text-xs font-medium text-emerald-700">All healthy</span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+
+                  {/* Expanded Variants Table */}
+                  {isExpanded && (
+                    <div className="border-t border-slate-100 bg-slate-50/40 overflow-x-auto">
+                      <table className="w-full min-w-[780px] text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-200/80 text-xs font-medium text-slate-500">
+                            <th className="py-2.5 pl-14 pr-4">Variant</th>
+                            <th className="py-2.5 px-4">SKU</th>
+                            <th className="py-2.5 px-4">Barcode</th>
+                            <th className="py-2.5 px-4 text-right">Price</th>
+                            <th className="py-2.5 px-4 text-right">Live Stock</th>
+                            <th className="py-2.5 px-4">Status</th>
+                            <th className="py-2.5 pl-4 pr-5 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200/70 text-sm">
+                          {visibleVariants.map((variant) => {
+                            const status = getStockStatus(variant);
+                            const rowBg =
+                              status === 'OUT_OF_STOCK'
+                                ? 'bg-red-50/65 hover:bg-red-50'
+                                : status === 'LOW_STOCK'
+                                  ? 'bg-amber-50/75 hover:bg-amber-50'
+                                  : 'bg-white hover:bg-slate-50/70';
+
+                            const isRestocking = restockingVariantId === variant.id;
+
+                            return (
+                              <tr key={variant.id} className={`transition-colors ${rowBg}`}>
+                                <td className="py-2.5 pl-14 pr-4">
+                                  <p className="font-medium text-slate-900">{variant.label}</p>
+                                  <p className="text-xs text-slate-500 tabular-nums">
+                                    {variant.weight_value} {variant.weight_unit} · Alert ≤{' '}
+                                    {variant.low_stock_threshold}
+                                  </p>
+                                </td>
+                                <td className="py-2.5 px-4 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
+                                  {variant.sku}
+                                </td>
+                                <td className="py-2.5 px-4 whitespace-nowrap">
+                                  <p className="font-mono text-xs font-medium text-slate-900 tabular-nums">
+                                    {variant.barcode_value}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500">
+                                    {variant.barcode_format === 'EAN13' ? 'EAN-13' : 'Code 128'}
+                                  </p>
+                                </td>
+                                <td className="py-2.5 px-4 text-right font-mono text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                                  {formatRupees(variant.price_rupees)}
+                                </td>
+                                <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => onAdjustStock(variant.id, -1, 'ADJUSTMENT')}
+                                      disabled={variant.stock_quantity <= 0}
+                                      className="flex h-7 w-7 items-center justify-center rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-35"
+                                      aria-label={`Decrease stock for ${variant.label}`}
+                                      title="Deduct 1 (Adjustment)"
+                                    >
+                                      <Minus className="h-3.5 w-3.5" />
+                                    </button>
+                                    <span className="min-w-[2.5rem] text-center font-mono text-sm font-semibold tabular-nums text-slate-900">
+                                      {variant.stock_quantity}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onAdjustStock(variant.id, 1, 'RESTOCK')}
+                                      className="flex h-7 w-7 items-center justify-center rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                                      aria-label={`Increase stock for ${variant.label}`}
+                                      title="Add 1 (Restock)"
+                                    >
+                                      <Plus className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-4 whitespace-nowrap">
+                                  <StockStatusLabel status={status} />
+                                </td>
+                                <td className="py-2.5 pl-4 pr-5 text-right whitespace-nowrap">
+                                  {isRestocking ? (
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={9999}
+                                        value={restockAmount}
+                                        onChange={(e) => setRestockAmount(e.target.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') handleConfirmRestock(variant.id);
+                                          if (e.key === 'Escape') setRestockingVariantId(null);
+                                        }}
+                                        className="w-16 rounded border border-slate-300 bg-white px-2 py-1 text-right font-mono text-xs tabular-nums focus:border-emerald-600 focus:outline-none"
+                                        aria-label="Restock quantity"
+                                        autoFocus
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => handleConfirmRestock(variant.id)}
+                                        className="rounded bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+                                      >
+                                        Add
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setRestockingVariantId(null)}
+                                        className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="inline-flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setRestockingVariantId(variant.id);
+                                          setRestockAmount('10');
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                                      >
+                                        <PackagePlus className="h-3.5 w-3.5" />
+                                        Restock
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onOpenPrintModal([{ productName: product.name, variant }])
+                                        }
+                                        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-emerald-600 hover:text-emerald-700 transition-colors whitespace-nowrap"
+                                      >
+                                        <Printer className="h-3.5 w-3.5" />
+                                        Label
+                                      </button>
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
