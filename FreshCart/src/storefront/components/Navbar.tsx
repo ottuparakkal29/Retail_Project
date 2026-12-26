@@ -5,15 +5,17 @@ import {
   ChevronDown,
   LayoutDashboard,
   Leaf,
+  LogIn,
   LogOut,
-  MapPin,
+  Package,
   Search,
   ShoppingBasket,
   User,
   X,
 } from 'lucide-react';
 import { NavTab, ProfileMenuKey } from '../types/store';
-import { USER_PROFILE, formatRupees } from '../data/mockStoreData';
+import { Account } from '../data/account';
+import { formatRupees } from '../data/mockStoreData';
 
 interface NavbarProps {
   activeTab: NavTab;
@@ -25,7 +27,8 @@ interface NavbarProps {
   onOpenCart: () => void;
   unreadNotifications: number;
   onSelectProfileMenu: (action: ProfileMenuKey) => void;
-  onLocationClick: () => void;
+  /** null when nobody is signed in. */
+  account: Account | null;
 }
 
 const NAV_ITEMS: { id: NavTab; label: string }[] = [
@@ -44,7 +47,7 @@ export function Navbar({
   onOpenCart,
   unreadNotifications,
   onSelectProfileMenu,
-  onLocationClick,
+  account,
 }: NavbarProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -101,18 +104,6 @@ export function Navbar({
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={onLocationClick}
-              className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-[#BBF7D0] bg-[#ECFDF5] px-3 py-1.5 text-xs font-medium text-[#14532D] transition-colors hover:bg-[#DCFCE7] sm:inline-flex"
-            >
-              <MapPin className="h-3.5 w-3.5 text-[#15803D]" aria-hidden="true" />
-              <span>Thrissur</span>
-              <span aria-hidden="true" className="text-[#16A34A]">
-                •
-              </span>
-              <span>25 mins</span>
-            </button>
           </div>
 
           {/* Center (Desktop): Search Bar + Navigation Tabs */}
@@ -198,7 +189,11 @@ export function Navbar({
                 className="flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E5E7EB] bg-white pl-1.5 pr-2.5 text-sm font-medium text-[#111827] transition-colors hover:border-[#BBF7D0] hover:bg-[#F0FDF4]"
               >
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#ECFDF5] text-xs font-bold text-[#15803D]">
-                  {USER_PROFILE.initials}
+                  {account?.name ? (
+                    [...account.name.trim()][0].toUpperCase()
+                  ) : (
+                    <User className="h-4 w-4" aria-hidden="true" />
+                  )}
                 </span>
                 <ChevronDown
                   className={`h-4 w-4 text-[#4B5563] transition-transform duration-150 ${
@@ -216,15 +211,24 @@ export function Navbar({
                 >
                   <div className="border-b border-[#E5E7EB] px-4 py-2.5">
                     <p className="truncate text-sm font-semibold text-[#111827]">
-                      {USER_PROFILE.name}
+                      {account ? account.name || 'Your account' : 'Welcome to FreshCart'}
                     </p>
                     <p className="truncate text-xs text-[#4B5563]">
-                      Thrissur · {USER_PROFILE.phone}
+                      {account ? account.email : 'Sign in to order'}
                     </p>
                   </div>
 
-                  {/* Exact order requested by user */}
                   <div className="py-1.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleMenuClick('orders')}
+                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-medium text-[#111827] transition-colors hover:bg-[#F0FDF4]"
+                    >
+                      <Package className="h-4 w-4 text-[#4B5563]" aria-hidden="true" />
+                      <span>My Orders</span>
+                    </button>
+
                     <button
                       type="button"
                       role="menuitem"
@@ -286,11 +290,19 @@ export function Navbar({
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => handleMenuClick('logout')}
-                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold text-[#DC2626] transition-colors hover:bg-[#FEF2F2]"
+                    onClick={() => handleMenuClick(account ? 'logout' : 'login')}
+                    className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold transition-colors ${
+                      account
+                        ? 'text-[#DC2626] hover:bg-[#FEF2F2]'
+                        : 'text-[#15803D] hover:bg-[#F0FDF4]'
+                    }`}
                   >
-                    <LogOut className="h-4 w-4" aria-hidden="true" />
-                    <span>Logout</span>
+                    {account ? (
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <LogIn className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    <span>{account ? 'Logout' : 'Sign in'}</span>
                   </button>
                 </div>
               )}
@@ -350,14 +362,6 @@ export function Navbar({
               })}
             </nav>
 
-            <button
-              type="button"
-              onClick={onLocationClick}
-              className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-[#15803D] sm:hidden"
-            >
-              <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Thrissur • 25m</span>
-            </button>
           </div>
         </div>
       </div>

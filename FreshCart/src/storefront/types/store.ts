@@ -1,13 +1,16 @@
 export type NavTab = 'home' | 'categories' | 'shops';
 
 export type ProfileMenuKey =
+  | 'orders'
   | 'notification'
   | 'deliveryman'
   | 'dashboard'
   | 'profile'
+  | 'login'
   | 'logout';
 
-export type PaymentMode = 'upi' | 'cod';
+/** The menu items that open a panel. */
+export type ProfilePanel = 'orders' | 'notification' | 'profile';
 
 export interface Shop {
   id: string;
@@ -54,35 +57,4 @@ export interface NotificationItem {
   message: string;
   timeAgo: string;
   read: boolean;
-  type: 'order' | 'stock' | 'offer';
-}
-
-export interface DeliveryJob {
-  id: string;
-  shopName: string;
-  dropArea: string;
-  itemsCount: number;
-  payout: number;
-  distanceKm: number;
-  status: 'Ready for Pickup' | 'En Route';
-}
-
-export interface OrderRecord {
-  orderId: string;
-  placedAt: string;
-  otp: string;
-  paymentMode: PaymentMode;
-  address: string;
-  eta: string;
-  itemCount: number;
-  grandTotal: number;
-  deliveryFee: number;
-  handlingFee: number;
-  items: {
-    name: string;
-    variantLabel: string;
-    shopName: string;
-    quantity: number;
-    lineTotal: number;
-  }[];
 }

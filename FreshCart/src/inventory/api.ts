@@ -283,7 +283,7 @@ export function errorMessage(error: unknown): string {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
   if (code === '23505' && message?.includes('barcode')) return 'That barcode is already used by another item in your shop.';
   if (code === 'PGRST202' || code === 'PGRST205') {
-    return 'The inventory tables are not set up in Supabase yet. Run the inventory SQL first.';
+    return 'This is not set up in Supabase yet. Run the newest SQL file first.';
   }
   if (message?.includes('Failed to fetch')) {
     return 'Could not reach the server. Check your internet connection.';
