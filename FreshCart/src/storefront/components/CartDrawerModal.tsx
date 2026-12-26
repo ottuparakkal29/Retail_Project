@@ -6,15 +6,9 @@ import { normalisePhone } from '@/inventory/utils/format';
 import { cartBill, Coupon, loadCoupons, Order, OrderRequest, placeOrder } from '@/lib/orders';
 
 import { Account } from '../data/account';
-import {
-  formatAddress,
-  loadAddresses,
-  NewAddress,
-  removeAddress,
-  saveAddress,
-  SavedAddress,
-} from '../data/addresses';
+import { formatAddress } from '../data/addresses';
 import { formatRupees } from '../data/mockStoreData';
+import { AddressBook } from '../data/useAddressBook';
 import { CartItem, Catalog } from '../types/store';
 import { AddressStep, Contact, SlotChoice, SLOTS } from './cart/AddressStep';
 import { BagStep } from './cart/BagStep';
@@ -34,6 +28,7 @@ interface CartDrawerModalProps {
   onClearCart: () => void;
   /** null when nobody is signed in. */
   account: Account | null;
+  addressBook: AddressBook;
   orders: Order[] | null;
   onSignIn: () => void;
   onOrdered: () => void;
@@ -91,6 +86,7 @@ export function CartDrawerModal({
   onAddItem,
   onClearCart,
   account,
+  addressBook,
   orders,
   onSignIn,
   onOrdered,
@@ -100,8 +96,6 @@ export function CartDrawerModal({
   const [chosenStep, setStep] = useState<Step>('cart');
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [coupon, setCoupon] = useState<Coupon | null>(null);
-  const [addresses, setAddresses] = useState<SavedAddress[] | null>(null);
-  const [addressId, setAddressId] = useState<string | null>(null);
   const [contact, setContact] = useState<Contact>({ name: '', phone: '' });
   const [slot, setSlot] = useState<SlotChoice>('express');
   const [preferences, setPreferences] = useState<string[]>([]);
@@ -144,28 +138,10 @@ export function CartDrawerModal({
 
   // Nothing of one customer may stay for the next.
   useEffect(() => {
-    setAddresses(null);
-    setAddressId(null);
     setPlacedIds([]);
     setPreferences([]);
     setNote('');
     setContact({ name: account?.name ?? '', phone: account?.phone ?? '' });
-    if (!account) return;
-    let cancelled = false;
-    loadAddresses(account.id).then(
-      (loaded) => {
-        if (cancelled) return;
-        setAddresses(loaded);
-        setAddressId(loaded[0]?.id ?? null);
-      },
-      () => {
-        // A new address can still be entered.
-        if (!cancelled) setAddresses([]);
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
   }, [account]);
 
   if (!open) return null;
@@ -213,9 +189,10 @@ export function CartDrawerModal({
   const step = checkingOut && (!account || items.length === 0) ? 'cart' : chosenStep;
   const isBag = step === 'cart';
 
+  const address = addressBook.selected;
+
   async function handlePlaceOrder() {
     if (placing.current) return;
-    const address = addresses?.find((a) => a.id === addressId);
     if (!pickup && !address) return setStep('delivery');
     const total = bill.total + tip;
     const request: OrderRequest = {
@@ -284,7 +261,6 @@ export function CartDrawerModal({
     shopCount: shops.length,
     pickup,
   };
-  const address = addresses?.find((a) => a.id === addressId);
   const eta = SLOTS.find((option) => option.id === slot)?.eta;
   const destination = pickup
     ? { label: 'Collect from Shop', detail: shopNames.join(', ') }
@@ -451,20 +427,11 @@ export function CartDrawerModal({
         {step === 'delivery' && account && (
           <AddressStep
             summary={summary}
-            addresses={addresses}
-            addressId={addressId}
-            onSelectAddress={setAddressId}
-            onSaveAddress={async (address: NewAddress) => {
-              const saved = await saveAddress(account.id, address);
-              setAddresses((prev) => [saved, ...(prev ?? [])]);
-              setAddressId(saved.id);
-            }}
-            onRemoveAddress={async (id) => {
-              await removeAddress(id);
-              const left = (addresses ?? []).filter((a) => a.id !== id);
-              setAddresses(left);
-              if (addressId === id) setAddressId(left[0]?.id ?? null);
-            }}
+            addresses={addressBook.addresses}
+            addressId={address?.id ?? null}
+            onSelectAddress={addressBook.select}
+            onSaveAddress={addressBook.add}
+            onRemoveAddress={addressBook.remove}
             contact={contact}
             onContactChange={setContact}
             slot={slot}

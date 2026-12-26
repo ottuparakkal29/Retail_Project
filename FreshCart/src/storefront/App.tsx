@@ -22,6 +22,7 @@ import {
   Shop,
 } from './types/store';
 import { Account, loadAccount, signOut } from './data/account';
+import { useAddressBook } from './data/useAddressBook';
 import { errorMessage } from '@/inventory/api';
 import { loadCatalog } from './data/catalog';
 import { HERO_IMAGE_URL } from './data/mockStoreData';
@@ -109,6 +110,7 @@ export default function App({ onNavigate }: AppProps = {}) {
   // Account, its orders, and which order updates have been read
   const [session, setSession] = useState<{ userId: string; email: string } | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
+  const addressBook = useAddressBook(account);
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [signInReason, setSignInReason] = useState<string | null>(null);
   const [readUpdates, setReadUpdates] = useState<string[]>(loadReadUpdates);
@@ -412,6 +414,16 @@ export default function App({ onNavigate }: AppProps = {}) {
     }
     return { count, subtotal };
   }, [cartItems, catalog]);
+
+  // Free delivery is counted for each shop on its own.
+  const quickViewShopTotal = catalog.products
+    .filter((product) => product.shopId === quickViewState?.product.shopId)
+    .flatMap((product) => product.variants)
+    .reduce(
+      (sum, variant) =>
+        sum + variant.price * (cartItems.find((i) => i.variantId === variant.id)?.quantity ?? 0),
+      0
+    );
 
   const shopById = useMemo(
     () => new Map<string, Shop>(catalog.shops.map((shop) => [shop.id, shop])),
@@ -845,6 +857,10 @@ export default function App({ onNavigate }: AppProps = {}) {
             : null
         }
         initialVariantId={quickViewState?.variantId ?? null}
+        shopTotalInCart={quickViewShopTotal}
+        signedIn={!!account}
+        addressBook={addressBook}
+        onSignIn={() => setSignInReason('Sign in to use your saved addresses.')}
         onClose={() => setQuickViewState(null)}
         onAddToCart={handleAddToCart}
         onFilterByShop={(shopId) => {
@@ -868,6 +884,7 @@ export default function App({ onNavigate }: AppProps = {}) {
         onRemoveItem={handleRemoveItem}
         onClearCart={handleClearCart}
         account={account}
+        addressBook={addressBook}
         orders={orders}
         onSignIn={() => setSignInReason('Sign in or create an account to place your order.')}
         onOrdered={handleOrdered}
