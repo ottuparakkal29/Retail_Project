@@ -256,6 +256,10 @@ export default function App({ onNavigate }: AppProps = {}) {
       onNavigate('/delivery');
       return;
     }
+    if (action === 'dashboard' && onNavigate) {
+      onNavigate('/inventory');
+      return;
+    }
     setActiveProfilePanel(action);
   }
 

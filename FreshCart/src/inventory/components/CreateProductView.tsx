@@ -1,0 +1,749 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Plus,
+  Printer,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
+import {
+  BASE_UNITS,
+  BarcodeFormat,
+  BaseUnit,
+  PRODUCT_CATEGORIES,
+  PrintableLabelItem,
+  Product,
+  ProductCategory,
+  ProductVariant,
+} from '../types/inventory';
+import {
+  generateCode128,
+  generateEan13,
+  generateSku,
+  validateBarcode,
+} from '../utils/barcode';
+import { createId, formatRupees } from '../utils/format';
+import { BarcodeLabel } from './BarcodeLabel';
+import { DEMO_ORG_ID } from '../data/seedData';
+
+interface VariantDraft {
+  draftId: string;
+  label: string;
+  weightValue: string;
+  weightUnit: BaseUnit;
+  priceRupees: string;
+  initialStock: string;
+  lowStockThreshold: string;
+  sku: string;
+  skuManuallyEdited: boolean;
+  barcodeFormat: BarcodeFormat;
+  barcodeValue: string;
+}
+
+interface CreateProductViewProps {
+  existingBarcodes: Set<string>;
+  onCreateProduct: (product: Product, variants: ProductVariant[]) => void;
+  onOpenPrintModal: (items: PrintableLabelItem[]) => void;
+  onNavigateInventory: () => void;
+}
+
+const WEIGHT_PRESETS: { label: string; value: number; unit: BaseUnit }[] = [
+  { label: '250g', value: 250, unit: 'g' },
+  { label: '500g', value: 500, unit: 'g' },
+  { label: '1kg', value: 1, unit: 'kg' },
+  { label: '2kg', value: 2, unit: 'kg' },
+  { label: '5kg', value: 5, unit: 'kg' },
+];
+
+export const CreateProductView: React.FC<CreateProductViewProps> = ({
+  existingBarcodes,
+  onCreateProduct,
+  onOpenPrintModal,
+  onNavigateInventory,
+}) => {
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState<ProductCategory>('Grains & Pulses');
+  const [baseUnit, setBaseUnit] = useState<BaseUnit>('g');
+  const [description, setDescription] = useState('');
+  const [drafts, setDrafts] = useState<VariantDraft[]>(() => {
+    const initialBarcode = generateEan13(existingBarcodes);
+    return [
+      {
+        draftId: createId('draft'),
+        label: '500g Pack',
+        weightValue: '500',
+        weightUnit: 'g',
+        priceRupees: '120',
+        initialStock: '20',
+        lowStockThreshold: '5',
+        sku: 'FC-ITEM-500G',
+        skuManuallyEdited: false,
+        barcodeFormat: 'EAN13',
+        barcodeValue: initialBarcode,
+      },
+    ];
+  });
+
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [createdResult, setCreatedResult] = useState<{
+    product: Product;
+    variants: ProductVariant[];
+  } | null>(null);
+
+  const getAllTakenBarcodes = (excludeDraftId?: string, currentDrafts: VariantDraft[] = drafts) => {
+    const set = new Set<string>(existingBarcodes);
+    for (const d of currentDrafts) {
+      if (d.draftId !== excludeDraftId && d.barcodeValue.trim()) {
+        set.add(d.barcodeValue.trim());
+      }
+    }
+    return set;
+  };
+
+  const handleNameChange = (nextName: string) => {
+    setName(nextName);
+    setDrafts((prev) =>
+      prev.map((d) =>
+        d.skuManuallyEdited
+          ? d
+          : { ...d, sku: generateSku(nextName, d.weightValue || '1', d.weightUnit) }
+      )
+    );
+  };
+
+  const appendVariantRow = (preset?: { label: string; value: number; unit: BaseUnit }) => {
+    const taken = getAllTakenBarcodes();
+    const wVal = preset ? String(preset.value) : '1';
+    const wUnit = preset ? preset.unit : baseUnit;
+    const rowLabel = preset ? `${preset.label} Pack` : `1 ${wUnit} Pack`;
+    const format: BarcodeFormat = 'EAN13';
+    const barcodeValue = generateEan13(taken);
+
+    setDrafts((prev) => [
+      ...prev,
+      {
+        draftId: createId('draft'),
+        label: rowLabel,
+        weightValue: wVal,
+        weightUnit: wUnit,
+        priceRupees: '',
+        initialStock: '15',
+        lowStockThreshold: '5',
+        sku: generateSku(name, wVal, wUnit),
+        skuManuallyEdited: false,
+        barcodeFormat: format,
+        barcodeValue,
+      },
+    ]);
+  };
+
+  const updateDraft = (draftId: string, patch: Partial<VariantDraft>) => {
+    setDrafts((prev) => prev.map((d) => (d.draftId === draftId ? { ...d, ...patch } : d)));
+  };
+
+  const handleWeightChange = (draftId: string, weightValue: string, weightUnit: BaseUnit) => {
+    setDrafts((prev) =>
+      prev.map((d) => {
+        if (d.draftId !== draftId) return d;
+        return {
+          ...d,
+          weightValue,
+          weightUnit,
+          sku: d.skuManuallyEdited ? d.sku : generateSku(name, weightValue || '1', weightUnit),
+        };
+      })
+    );
+  };
+
+  const handleFormatToggle = (draftId: string, nextFormat: BarcodeFormat) => {
+    setDrafts((prev) => {
+      const taken = getAllTakenBarcodes(draftId, prev);
+      return prev.map((d) => {
+        if (d.draftId !== draftId || d.barcodeFormat === nextFormat) return d;
+        const nextBarcode =
+          nextFormat === 'EAN13'
+            ? generateEan13(taken)
+            : generateCode128(name, d.weightValue || '1', d.weightUnit, taken);
+        return { ...d, barcodeFormat: nextFormat, barcodeValue: nextBarcode };
+      });
+    });
+  };
+
+  const handleRegenerateBarcode = (draftId: string) => {
+    setDrafts((prev) => {
+      const taken = getAllTakenBarcodes(draftId, prev);
+      return prev.map((d) => {
+        if (d.draftId !== draftId) return d;
+        const nextBarcode =
+          d.barcodeFormat === 'EAN13'
+            ? generateEan13(taken)
+            : generateCode128(name, d.weightValue || '1', d.weightUnit, taken);
+        return { ...d, barcodeValue: nextBarcode };
+      });
+    });
+  };
+
+  const handleRemoveRow = (draftId: string) => {
+    setDrafts((prev) => prev.filter((d) => d.draftId !== draftId));
+  };
+
+  const validation = useMemo(() => {
+    const barcodeCounts = new Map<string, number>();
+    for (const d of drafts) {
+      const trimmed = d.barcodeValue.trim();
+      if (trimmed) {
+        barcodeCounts.set(trimmed, (barcodeCounts.get(trimmed) ?? 0) + 1);
+      }
+    }
+
+    const rowErrors: Record<string, string[]> = {};
+    let hasError = false;
+
+    if (!name.trim()) hasError = true;
+    if (drafts.length === 0) hasError = true;
+
+    for (const d of drafts) {
+      const errs: string[] = [];
+      if (!d.label.trim()) errs.push('Variant label is required.');
+      const w = parseFloat(d.weightValue);
+      if (!Number.isFinite(w) || w <= 0) errs.push('Weight must be greater than 0.');
+      const p = parseFloat(d.priceRupees);
+      if (!Number.isFinite(p) || p <= 0) errs.push('Price (₹) must be greater than 0.');
+      const s = parseInt(d.initialStock, 10);
+      if (!Number.isFinite(s) || s < 0) errs.push('Initial stock must be 0 or higher.');
+      const t = parseInt(d.lowStockThreshold, 10);
+      if (!Number.isFinite(t) || t < 0) errs.push('Low-stock threshold must be 0 or higher.');
+      if (!d.sku.trim()) errs.push('SKU is required.');
+
+      const bcCheck = validateBarcode(d.barcodeValue, d.barcodeFormat);
+      if (!bcCheck.valid && bcCheck.message) {
+        errs.push(bcCheck.message);
+      } else {
+        const trimmed = d.barcodeValue.trim();
+        if (existingBarcodes.has(trimmed)) {
+          errs.push('Barcode already exists in your catalog.');
+        } else if ((barcodeCounts.get(trimmed) ?? 0) > 1) {
+          errs.push('Duplicate barcode inside this form.');
+        }
+      }
+
+      if (errs.length > 0) {
+        rowErrors[d.draftId] = errs;
+        hasError = true;
+      }
+    }
+
+    return { hasError, rowErrors, nameError: !name.trim() ? 'Product name is required.' : '' };
+  }, [name, drafts, existingBarcodes]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitAttempted(true);
+    if (validation.hasError) return;
+
+    const now = new Date().toISOString();
+    const productId = createId('prod');
+    const newProduct: Product = {
+      id: productId,
+      org_id: DEMO_ORG_ID,
+      name: name.trim(),
+      description: description.trim(),
+      category,
+      base_unit: baseUnit,
+      is_active: true,
+      created_at: now,
+    };
+
+    const newVariants: ProductVariant[] = drafts.map((d) => ({
+      id: createId('var'),
+      product_id: productId,
+      sku: d.sku.trim().toUpperCase(),
+      label: d.label.trim(),
+      weight_value: parseFloat(d.weightValue),
+      weight_unit: d.weightUnit,
+      price_rupees: parseFloat(d.priceRupees),
+      stock_quantity: parseInt(d.initialStock, 10),
+      low_stock_threshold: parseInt(d.lowStockThreshold, 10),
+      barcode_value: d.barcodeValue.trim(),
+      barcode_format: d.barcodeFormat,
+      is_active: true,
+      updated_at: now,
+    }));
+
+    onCreateProduct(newProduct, newVariants);
+    setCreatedResult({ product: newProduct, variants: newVariants });
+  };
+
+  const handleResetForm = () => {
+    const freshBarcode = generateEan13(existingBarcodes);
+    setName('');
+    setCategory('Grains & Pulses');
+    setBaseUnit('g');
+    setDescription('');
+    setDrafts([
+      {
+        draftId: createId('draft'),
+        label: '500g Pack',
+        weightValue: '500',
+        weightUnit: 'g',
+        priceRupees: '',
+        initialStock: '20',
+        lowStockThreshold: '5',
+        sku: 'FC-ITEM-500G',
+        skuManuallyEdited: false,
+        barcodeFormat: 'EAN13',
+        barcodeValue: freshBarcode,
+      },
+    ]);
+    setSubmitAttempted(false);
+    setCreatedResult(null);
+  };
+
+  if (createdResult) {
+    const printableItems: PrintableLabelItem[] = createdResult.variants.map((v) => ({
+      productName: createdResult.product.name,
+      variant: v,
+    }));
+
+    return (
+      <div className="space-y-6">
+        <div className="rounded-lg border border-emerald-200 bg-[#F0FDF4] p-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="h-6 w-6 text-emerald-600 shrink-0 mt-0.5" />
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">
+                {createdResult.product.name} saved
+              </h1>
+              <p className="mt-0.5 text-sm text-slate-700">
+                {createdResult.product.category} · {createdResult.variants.length}{' '}
+                {createdResult.variants.length === 1 ? 'variant' : 'variants'} added to live inventory
+                with unique barcodes ready to scan or print.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleResetForm}
+              className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              Create Another
+            </button>
+            <button
+              type="button"
+              onClick={onNavigateInventory}
+              className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              View in Inventory
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenPrintModal(printableItems)}
+              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 whitespace-nowrap shrink-0"
+            >
+              <Printer className="h-4 w-4" />
+              Print All Labels
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-slate-200 bg-white p-6">
+          <h2 className="text-base font-semibold text-slate-900">Generated Thermal Labels (2 × 1 in)</h2>
+          <p className="mt-0.5 text-sm text-slate-600">
+            Every barcode below is mathematically validated and immediately active in Scanner &amp; POS.
+          </p>
+          <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {createdResult.variants.map((variant) => (
+              <div key={variant.id} className="space-y-2.5">
+                <BarcodeLabel
+                  mode="sticker"
+                  productName={createdResult.product.name}
+                  weightLabel={variant.label}
+                  sku={variant.sku}
+                  priceRupees={variant.price_rupees}
+                  barcodeValue={variant.barcode_value}
+                  barcodeFormat={variant.barcode_format}
+                />
+                <div className="flex items-center justify-between text-xs text-slate-600">
+                  <span className="tabular-nums">
+                    Stock: <strong className="font-medium text-slate-900">{variant.stock_quantity}</strong> ·{' '}
+                    {formatRupees(variant.price_rupees)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenPrintModal([{ productName: createdResult.product.name, variant }])
+                    }
+                    className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:text-emerald-800 whitespace-nowrap"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    Print / Export
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Create Master Product
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Define a grocery product, add weight variants with quick presets, and generate unique EAN-13 or Code 128 barcodes.
+          </p>
+        </div>
+        <button
+          type="submit"
+          className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0"
+        >
+          Save Product &amp; Variants
+        </button>
+      </div>
+
+      {/* Master Product Form */}
+      <section className="rounded-lg border border-slate-200 bg-white p-6">
+        <h2 className="text-base font-semibold text-slate-900">Product Details</h2>
+        <div className="mt-4 grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div className="md:col-span-6">
+            <label htmlFor="product-name" className="block text-xs font-medium text-slate-700">
+              Product Name <span className="text-red-600">*</span>
+            </label>
+            <input
+              id="product-name"
+              type="text"
+              value={name}
+              onChange={(e) => handleNameChange(e.target.value)}
+              placeholder="e.g. Organic Red Matta Rice"
+              className={`mt-1 w-full rounded-md border px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+                submitAttempted && validation.nameError
+                  ? 'border-red-400 focus:border-red-500 focus:ring-red-500/15'
+                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-600/15'
+              }`}
+            />
+            {submitAttempted && validation.nameError && (
+              <p className="mt-1 text-xs text-red-600">{validation.nameError}</p>
+            )}
+          </div>
+
+          <div className="md:col-span-3">
+            <label htmlFor="product-category" className="block text-xs font-medium text-slate-700">
+              Category
+            </label>
+            <select
+              id="product-category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as ProductCategory)}
+              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+            >
+              {PRODUCT_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-3">
+            <label htmlFor="product-base-unit" className="block text-xs font-medium text-slate-700">
+              Base Unit
+            </label>
+            <select
+              id="product-base-unit"
+              value={baseUnit}
+              onChange={(e) => setBaseUnit(e.target.value as BaseUnit)}
+              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+            >
+              {BASE_UNITS.map((u) => (
+                <option key={u.value} value={u.value}>
+                  {u.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-12">
+            <label htmlFor="product-desc" className="block text-xs font-medium text-slate-700">
+              Description
+            </label>
+            <textarea
+              id="product-desc"
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Origin, grade, packaging notes, or storage instructions…"
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Dynamic Weight Variants Builder */}
+      <section className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Weight Variants &amp; Barcodes</h2>
+            <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              {drafts.length} {drafts.length === 1 ? 'variant' : 'variants'} configured · Barcodes are checked for uniqueness automatically
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {WEIGHT_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => appendVariantRow(preset)}
+                className="rounded-md border border-emerald-200 bg-[#F0FDF4] px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100/80 transition-colors whitespace-nowrap shrink-0"
+              >
+                + {preset.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => appendVariantRow()}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Custom
+            </button>
+          </div>
+        </div>
+
+        {drafts.length === 0 ? (
+          <div className="px-6 py-10 text-center text-sm text-slate-600">
+            Add at least one weight variant using the quick-preset buttons above.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-200">
+            {drafts.map((draft, index) => {
+              const errs = validation.rowErrors[draft.draftId] ?? [];
+              const showBarcodeErr =
+                draft.barcodeValue.trim() !== '' &&
+                (!validateBarcode(draft.barcodeValue, draft.barcodeFormat).valid ||
+                  existingBarcodes.has(draft.barcodeValue.trim()));
+
+              return (
+                <div key={draft.draftId} className="p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <p className="text-xs font-semibold text-slate-500 tabular-nums">
+                      Variant {index + 1}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRow(draft.draftId)}
+                      disabled={drafts.length === 1}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-red-600 disabled:opacity-35 whitespace-nowrap"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                    {/* Left fields */}
+                    <div className="lg:col-span-9 grid grid-cols-2 sm:grid-cols-6 gap-3">
+                      <div className="col-span-2">
+                        <label className="block text-xs font-medium text-slate-700">
+                          Variant Label
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.label}
+                          onChange={(e) => updateDraft(draft.draftId, { label: e.target.value })}
+                          placeholder="500g Pack"
+                          className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                        />
+                      </div>
+
+                      <div className="col-span-1">
+                        <label className="block text-xs font-medium text-slate-700">Weight</label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={draft.weightValue}
+                          onChange={(e) =>
+                            handleWeightChange(draft.draftId, e.target.value, draft.weightUnit)
+                          }
+                          className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                        />
+                      </div>
+
+                      <div className="col-span-1">
+                        <label className="block text-xs font-medium text-slate-700">Unit</label>
+                        <select
+                          value={draft.weightUnit}
+                          onChange={(e) =>
+                            handleWeightChange(
+                              draft.draftId,
+                              draft.weightValue,
+                              e.target.value as BaseUnit
+                            )
+                          }
+                          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                        >
+                          {BASE_UNITS.map((u) => (
+                            <option key={u.value} value={u.value}>
+                              {u.value}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="col-span-2">
+                        <label className="block text-xs font-medium text-slate-700">
+                          Price (₹)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={draft.priceRupees}
+                          onChange={(e) =>
+                            updateDraft(draft.draftId, { priceRupees: e.target.value })
+                          }
+                          placeholder="145"
+                          className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                        />
+                      </div>
+
+                      <div className="col-span-1">
+                        <label className="block text-xs font-medium text-slate-700">Stock</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={draft.initialStock}
+                          onChange={(e) =>
+                            updateDraft(draft.draftId, { initialStock: e.target.value })
+                          }
+                          className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                        />
+                      </div>
+
+                      <div className="col-span-1">
+                        <label className="block text-xs font-medium text-slate-700">Alert ≤</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={draft.lowStockThreshold}
+                          onChange={(e) =>
+                            updateDraft(draft.draftId, { lowStockThreshold: e.target.value })
+                          }
+                          className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                        />
+                      </div>
+
+                      <div className="col-span-2">
+                        <label className="block text-xs font-medium text-slate-700">SKU</label>
+                        <input
+                          type="text"
+                          value={draft.sku}
+                          onChange={(e) =>
+                            updateDraft(draft.draftId, {
+                              sku: e.target.value.toUpperCase(),
+                              skuManuallyEdited: true,
+                            })
+                          }
+                          className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono text-xs uppercase text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                        />
+                      </div>
+
+                      <div className="col-span-2">
+                        <div className="flex items-center justify-between">
+                          <label className="block text-xs font-medium text-slate-700">
+                            Barcode Value
+                          </label>
+                          <div className="inline-flex rounded border border-slate-200 bg-slate-100 p-0.5">
+                            {(['EAN13', 'CODE128'] as const).map((fmt) => (
+                              <button
+                                key={fmt}
+                                type="button"
+                                onClick={() => handleFormatToggle(draft.draftId, fmt)}
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors whitespace-nowrap ${
+                                  draft.barcodeFormat === fmt
+                                    ? 'bg-white text-slate-900 shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                {fmt === 'EAN13' ? 'EAN-13' : 'Code128'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="mt-1 flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={draft.barcodeValue}
+                            onChange={(e) =>
+                              updateDraft(draft.draftId, { barcodeValue: e.target.value })
+                            }
+                            className={`w-full rounded-md border px-2.5 py-2 font-mono text-xs tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${
+                              showBarcodeErr
+                                ? 'border-red-400 focus:border-red-500 focus:ring-red-500/15'
+                                : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-600/15'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRegenerateBarcode(draft.draftId)}
+                            className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-emerald-700"
+                            title="Regenerate barcode"
+                            aria-label="Regenerate barcode"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right inline SVG barcode preview */}
+                    <div className="lg:col-span-3 flex flex-col justify-center">
+                      <span className="block text-xs font-medium text-slate-700 mb-1">
+                        Live Preview
+                      </span>
+                      <BarcodeLabel
+                        mode="compact"
+                        barcodeValue={draft.barcodeValue}
+                        barcodeFormat={draft.barcodeFormat}
+                      />
+                    </div>
+                  </div>
+
+                  {(submitAttempted || showBarcodeErr) && errs.length > 0 && (
+                    <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50/70 px-3 py-2 text-xs text-red-700">
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span>{errs.join(' ')}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <div className="flex items-center justify-end gap-3">
+        <button
+          type="button"
+          onClick={handleResetForm}
+          className="rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+        >
+          Clear Form
+        </button>
+        <button
+          type="submit"
+          className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0"
+        >
+          Save Product &amp; Variants
+        </button>
+      </div>
+    </form>
+  );
+};
