@@ -16,8 +16,9 @@ import {
 } from '../data/addresses';
 import { formatRupees } from '../data/mockStoreData';
 import { CartItem, Catalog } from '../types/store';
-import { AddressStep, Contact, SlotChoice } from './cart/AddressStep';
+import { AddressStep, Contact, SlotChoice, SLOTS } from './cart/AddressStep';
 import { BagStep } from './cart/BagStep';
+import { Summary } from './cart/CheckoutLayout';
 import { ConfirmedStep } from './cart/ConfirmedStep';
 import { CHANGE_NOTE, PaymentStep } from './cart/PaymentStep';
 import { PRIMARY } from './cart/styles';
@@ -260,21 +261,41 @@ export function CartDrawerModal({
   }
 
   const titles: Record<Step, string> = {
-    cart: `Your FreshCart (${totalUnits})`,
-    delivery: 'Address & Slot',
-    payment: 'Payment',
+    cart: 'Your FreshCart',
+    delivery: 'Delivery Address & Slot',
+    payment: 'Secure Payment',
     processing: 'Placing Your Order',
     success: 'Order Placed',
   };
   const placedOrders = (orders ?? []).filter((order) => placedIds.includes(order.id));
   const shopNames =
     step === 'success'
-      ? placedOrders.map((order) => order.business_profiles?.business_name).filter(Boolean)
+      ? placedOrders.flatMap((order) => order.business_profiles?.business_name ?? [])
       : shops.map((shop) => shop.name);
+  const district =
+    shopNames.length === 1 && catalog.shops.find((shop) => shop.name === shopNames[0])?.district;
+  const subtitle = `${shopNames.join(', ')} · ${district ? `${district} ` : ''}Express Checkout`;
+
+  const summary: Summary = {
+    items,
+    bill,
+    tip,
+    couponCode: validCoupon?.code ?? null,
+    shopCount: shops.length,
+    pickup,
+  };
+  const address = addresses?.find((a) => a.id === addressId);
+  const eta = SLOTS.find((option) => option.id === slot)?.eta;
+  const destination = pickup
+    ? { label: 'Collect from Shop', detail: shopNames.join(', ') }
+    : {
+        label: address?.label ?? 'Address',
+        detail: address ? `${formatAddress(address)} · ${eta}` : 'Not chosen',
+      };
 
   return (
     <div
-      className={`animate-modal-fade fixed inset-0 z-50 flex items-end justify-center bg-[#111827]/50 ${
+      className={`animate-modal-fade fixed inset-0 z-50 flex items-end justify-center bg-[#111827]/50 min-[900px]:backdrop-blur-[3px] ${
         isBag
           ? 'min-[900px]:items-stretch min-[900px]:justify-end'
           : 'min-[900px]:items-center min-[900px]:p-5'
@@ -288,12 +309,12 @@ export function CartDrawerModal({
         className={`animate-sheet-up flex h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-[#FAFAF9] shadow-2xl ${
           isBag
             ? 'min-[900px]:animate-drawer-right min-[900px]:h-full min-[900px]:max-w-[460px] min-[900px]:rounded-none'
-            : 'min-[900px]:h-[90%] min-[900px]:max-w-[680px] min-[900px]:rounded-[20px]'
+            : 'min-[900px]:h-[min(100%,720px)] min-[900px]:max-w-[976px] min-[900px]:rounded-[20px]'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="flex items-center justify-between gap-3 border-b border-[#E5E7EB] bg-white px-[18px] py-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <header className="flex flex-wrap items-center justify-between gap-x-3 border-b border-[#E5E7EB] bg-white px-4 py-3.5 sm:px-5 min-[900px]:flex-nowrap">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             {(step === 'delivery' || step === 'payment') && (
               <button
                 type="button"
@@ -302,20 +323,73 @@ export function CartDrawerModal({
                   setStep(step === 'payment' ? 'delivery' : 'cart');
                 }}
                 aria-label="Back"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E5E7EB] bg-white text-[#111827] hover:bg-[#F0FDF4]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-[#E5E7EB] bg-white text-[#111827] hover:bg-[#F0FDF4]"
               >
-                <ArrowLeft className="h-[18px] w-[18px]" aria-hidden="true" />
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               </button>
             )}
             <div className="min-w-0">
-              <h2 id="cart-drawer-title" className="text-[17px] font-bold text-[#111827]">
+              <h2
+                id="cart-drawer-title"
+                className={`truncate font-bold text-[#111827] ${isBag ? 'text-lg' : 'text-base'}`}
+              >
                 {titles[step]}
               </h2>
-              {shopNames.length > 0 && (
-                <p className="truncate text-[11px] text-[#6B7280]">{shopNames.join(' · ')}</p>
+              {!isBag && shopNames.length > 0 && (
+                <p className="mt-0.5 truncate text-[11px] text-[#6B7280]">{subtitle}</p>
               )}
             </div>
+            {isBag && items.length > 0 && (
+              <span className="shrink-0 rounded-full bg-[#ECFDF5] px-2.5 py-1 text-[11px] font-semibold text-[#15803D]">
+                {totalUnits} {totalUnits === 1 ? 'item' : 'items'}
+              </span>
+            )}
           </div>
+          {!isBag && (
+            <ol className="order-last mt-3 flex w-full items-center justify-center min-[900px]:order-none min-[900px]:mt-0 min-[900px]:w-auto">
+              {STEPS.map((label, index) => {
+                const done = index < STEP_INDEX[step];
+                const current = index === STEP_INDEX[step];
+                return (
+                  <Fragment key={label}>
+                    {index > 0 && (
+                      <li
+                        aria-hidden="true"
+                        className={`mx-1.5 h-px w-3 sm:mx-2 sm:w-[22px] ${
+                          index <= STEP_INDEX[step] ? 'bg-[#15803D]' : 'bg-[#E5E7EB]'
+                        }`}
+                      />
+                    )}
+                    <li
+                      aria-current={current ? 'step' : undefined}
+                      className={`flex items-center gap-1.5 text-[11px] sm:text-xs ${
+                        done || current
+                          ? 'font-semibold text-[#14532D]'
+                          : 'font-medium text-[#6B7280]'
+                      }`}
+                    >
+                      <span
+                        className={`flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px] font-bold ${
+                          done
+                            ? 'bg-[#15803D] text-white'
+                            : current
+                              ? 'border-[1.5px] border-[#15803D] bg-[#ECFDF5] text-[#15803D]'
+                              : 'border border-[#D1D5DB]'
+                        }`}
+                      >
+                        {done ? (
+                          <Check className="h-[11px] w-[11px]" aria-hidden="true" />
+                        ) : (
+                          index + 1
+                        )}
+                      </span>
+                      {label}
+                    </li>
+                  </Fragment>
+                );
+              })}
+            </ol>
+          )}
           <div className="flex shrink-0 items-center gap-3">
             {isBag && items.length > 0 && (
               <button
@@ -333,54 +407,10 @@ export function CartDrawerModal({
               aria-label="Close cart"
               className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E5E7EB] bg-white text-[#111827] hover:bg-[#F0FDF4] disabled:opacity-40"
             >
-              <X className="h-[18px] w-[18px]" aria-hidden="true" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </header>
-
-        {!isBag && (
-          <ol className="flex items-center justify-center border-b border-[#E5E7EB] bg-white px-3 py-2.5">
-            {STEPS.map((label, index) => {
-              const done = index < STEP_INDEX[step];
-              const current = index === STEP_INDEX[step];
-              return (
-                <Fragment key={label}>
-                  {index > 0 && (
-                    <li
-                      aria-hidden="true"
-                      className={`mx-1.5 h-px w-3 sm:w-6 ${
-                        index <= STEP_INDEX[step] ? 'bg-[#15803D]' : 'bg-[#E5E7EB]'
-                      }`}
-                    />
-                  )}
-                  <li
-                    aria-current={current ? 'step' : undefined}
-                    className={`flex items-center gap-1.5 text-[11px] ${
-                      done || current ? 'font-bold text-[#14532D]' : 'font-semibold text-[#6B7280]'
-                    }`}
-                  >
-                    <span
-                      className={`flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px] font-bold ${
-                        done
-                          ? 'bg-[#15803D] text-white'
-                          : current
-                            ? 'border-2 border-[#15803D] bg-[#ECFDF5] text-[#15803D]'
-                            : 'border border-[#D1D5DB]'
-                      }`}
-                    >
-                      {done ? (
-                        <Check className="h-[11px] w-[11px]" aria-hidden="true" />
-                      ) : (
-                        index + 1
-                      )}
-                    </span>
-                    {label}
-                  </li>
-                </Fragment>
-              );
-            })}
-          </ol>
-        )}
 
         {isBag && items.length === 0 && (
           <div className="flex flex-1 flex-col items-center justify-center p-7 text-center">
@@ -420,6 +450,7 @@ export function CartDrawerModal({
 
         {step === 'delivery' && account && (
           <AddressStep
+            summary={summary}
             addresses={addresses}
             addressId={addressId}
             onSelectAddress={setAddressId}
@@ -442,21 +473,21 @@ export function CartDrawerModal({
             onPreferencesChange={setPreferences}
             note={note}
             onNoteChange={setNote}
-            total={bill.total}
             onContinue={() => setStep('payment')}
           />
         )}
 
         {step === 'payment' && (
           <PaymentStep
-            pickup={pickup}
-            tip={tip}
+            summary={summary}
+            destination={destination}
+            onChangeDestination={() => {
+              setProblem('');
+              setStep('delivery');
+            }}
             onTipChange={setTip}
             needsChange={needsChange}
             onNeedsChangeChange={setNeedsChange}
-            bill={bill}
-            couponCode={validCoupon?.code ?? null}
-            shopCount={shops.length}
             problem={problem}
             onPlaceOrder={() => void handlePlaceOrder()}
           />

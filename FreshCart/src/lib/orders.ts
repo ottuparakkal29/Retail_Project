@@ -29,7 +29,7 @@ export const DELIVERY_SLOTS: {
   {
     id: 'standard',
     title: 'Standard Batch',
-    subtitle: 'Next neighbourhood drop window',
+    subtitle: 'Arrives in our next neighbourhood drop window',
     eta: '45–60 mins',
   },
   {
@@ -133,6 +133,8 @@ export interface Bill {
   delivery: number;
   handling: number;
   total: number;
+  /** The coupon, and delivery that is usually charged but free here. */
+  saved: number;
 }
 
 /** What the cart costs without a tip, worked out the way place_order does. One order per shop. */
@@ -141,7 +143,7 @@ export function cartBill(
   fulfillment: Fulfillment,
   coupon: Coupon | null
 ): Bill {
-  const bill = { subtotal: 0, discount: 0, delivery: 0, handling: 0, total: 0 };
+  const bill = { subtotal: 0, discount: 0, delivery: 0, handling: 0, total: 0, saved: 0 };
   let couponUsed = false;
   // The biggest order carries the coupon's discount.
   for (const subtotal of [...shopSubtotals].sort((a, b) => b - a)) {
@@ -150,11 +152,16 @@ export function cartBill(
     bill.handling += HANDLING_FEE;
     if (!(couponHere && coupon.free_delivery))
       bill.delivery += deliveryCharge(subtotal, fulfillment);
+    if (fulfillment === 'delivery') bill.saved += DELIVERY_FEE;
     if (couponHere && !couponUsed) bill.discount += Math.min(coupon.discount, subtotal);
     couponUsed ||= couponHere;
   }
   const total = bill.subtotal - bill.discount + bill.delivery + bill.handling;
-  return { ...bill, total: Math.round(total * 100) / 100 };
+  return {
+    ...bill,
+    total: Math.round(total * 100) / 100,
+    saved: bill.saved - bill.delivery + bill.discount,
+  };
 }
 
 export async function loadCoupons(): Promise<Coupon[]> {

@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { ArrowRight, Minus, Plus, Trash2, Truck } from 'lucide-react';
+import { ArrowRight, Minus, Plus, Store, Tag, Trash2, Truck } from 'lucide-react';
 
 import { Bill, Coupon, FREE_DELIVERY_THRESHOLD } from '@/lib/orders';
 
 import { formatRupees } from '../../data/mockStoreData';
 import { Product, Shop, WeightVariant } from '../../types/store';
 import { ProductVisual } from '../ProductVisual';
-import { BillCard } from './BillCard';
-import { CARD, CARD_TITLE, ERROR, FOOTER, INPUT, META, OUTLINE, PRIMARY, SCROLL } from './styles';
+import { BillLines } from './BillLines';
+import { CARD, CARD_TITLE, ERROR, INPUT, META, OUTLINE, PRIMARY, SCROLL_BAR } from './styles';
 
 export interface BagItem {
   product: Product;
@@ -67,7 +67,9 @@ export function BagStep({
 
   return (
     <>
-      <div className={SCROLL}>
+      <div
+        className={`min-h-0 flex-1 space-y-4 overflow-y-auto bg-white p-4 pb-6 sm:px-5 ${SCROLL_BAR}`}
+      >
         <div className="rounded-[14px] border border-[#BBF7D0] bg-[#F0FDF4] p-3">
           <p className="flex items-center gap-1.5 text-xs font-bold text-[#14532D]">
             <Truck className="h-4 w-4 shrink-0 text-[#15803D]" aria-hidden="true" />
@@ -85,40 +87,42 @@ export function BagStep({
           </div>
         </div>
 
-        <ul className="space-y-3">
+        <ul className="!mt-0 divide-y divide-[#F3F4F6]">
           {items.map(({ product, variant, shop, quantity, linePrice }) => (
-            <li key={variant.id} className={`flex gap-3 ${CARD} !p-3`}>
-              <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-[#E5E7EB]">
+            <li key={variant.id} className="flex gap-3.5 py-4">
+              <div className="h-[68px] w-[68px] shrink-0 overflow-hidden rounded-xl border border-[#E5E7EB]">
                 <ProductVisual product={product} />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="truncate text-sm font-bold text-[#111827]">{product.name}</h3>
-                    <p className={`mt-0.5 truncate ${META}`}>
-                      {variant.label} · {shop.name}
+                    <p className={`mt-0.5 truncate ${META}`}>{variant.label}</p>
+                    <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-[#15803D]">
+                      <Store className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{shop.name}</span>
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => onRemoveItem(product.id, variant.id)}
                     aria-label={`Remove ${product.name}`}
-                    className="-m-1.5 rounded-lg p-2 text-[#6B7280] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                    className="-m-1 rounded-lg p-2 text-[#9CA3AF] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
                   >
-                    <Trash2 className="h-[18px] w-[18px]" aria-hidden="true" />
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
                 <div className="mt-2.5 flex items-center justify-between gap-2">
-                  <div className="flex h-8 items-center overflow-hidden rounded-lg border border-[#16A34A] bg-[#F0FDF4]">
+                  <div className="flex h-[30px] items-center overflow-hidden rounded-lg border border-[#16A34A] bg-[#F0FDF4]">
                     <button
                       type="button"
                       onClick={() => onUpdateQuantity(product.id, variant.id, -1)}
                       aria-label={`Decrease quantity of ${product.name}`}
-                      className="flex h-full w-8 items-center justify-center text-[#15803D] hover:bg-[#DCFCE7]"
+                      className="flex h-full w-[30px] items-center justify-center text-[#15803D] hover:bg-[#DCFCE7]"
                     >
-                      <Minus className="h-[15px] w-[15px]" aria-hidden="true" />
+                      <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
-                    <span className="w-7 text-center text-[13px] font-bold tabular-nums text-[#14532D]">
+                    <span className="w-7 text-center text-[13px] font-semibold tabular-nums text-[#14532D]">
                       {quantity}
                     </span>
                     <button
@@ -126,9 +130,9 @@ export function BagStep({
                       onClick={() => onUpdateQuantity(product.id, variant.id, 1)}
                       disabled={quantity >= variant.stock}
                       aria-label={`Increase quantity of ${product.name}`}
-                      className="flex h-full w-8 items-center justify-center bg-[#15803D] text-white hover:bg-[#166534] disabled:opacity-40"
+                      className="flex h-full w-[30px] items-center justify-center bg-[#15803D] text-white hover:bg-[#166534] disabled:opacity-40"
                     >
-                      <Plus className="h-[15px] w-[15px]" aria-hidden="true" />
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
                   <div className="text-right tabular-nums">
@@ -142,20 +146,22 @@ export function BagStep({
         </ul>
 
         {suggestions.length > 0 && (
-          <section className={CARD}>
-            <h3 className={CARD_TITLE}>
+          <section className={`${CARD} !bg-[#FAFAF9] !p-3.5`}>
+            <h3 className="font-sans text-xs font-semibold text-[#111827]">
               Quick add{shops.length === 1 ? ` from ${shops[0].name}` : ''}
             </h3>
-            <ul className="mt-2.5 flex gap-2.5 overflow-x-auto pb-1">
+            <ul className="no-scrollbar mt-2.5 flex gap-2.5 overflow-x-auto">
               {suggestions.map(({ product, variant }) => (
                 <li
                   key={product.id}
-                  className="w-[138px] shrink-0 rounded-xl border border-[#E5E7EB] bg-[#FAFAF9] p-2.5"
+                  className="w-[132px] shrink-0 rounded-xl border border-[#E5E7EB] bg-white p-2"
                 >
-                  <div className="h-16 overflow-hidden rounded-lg [&_span]:hidden">
+                  <div className="h-[86px] overflow-hidden rounded-lg [&_span]:hidden">
                     <ProductVisual product={product} />
                   </div>
-                  <p className="mt-1.5 truncate text-xs font-bold text-[#111827]">{product.name}</p>
+                  <p className="mt-2 truncate text-xs font-semibold text-[#111827]">
+                    {product.name}
+                  </p>
                   <p className="truncate text-[11px] text-[#6B7280]">{variant.label}</p>
                   <div className="mt-2 flex items-center justify-between gap-1">
                     <span className="text-xs font-bold tabular-nums text-[#111827]">
@@ -178,7 +184,10 @@ export function BagStep({
 
         {coupons.length > 0 && (
           <section className={CARD}>
-            <h3 className={CARD_TITLE}>Coupons &amp; Offers</h3>
+            <h3 className={`flex items-center gap-2 ${CARD_TITLE}`}>
+              <Tag className="h-3.5 w-3.5 text-[#15803D]" aria-hidden="true" />
+              Coupons &amp; Offers
+            </h3>
             {coupon ? (
               <>
                 <div className="mt-2 flex items-center justify-between rounded-[10px] border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-2.5 text-xs font-bold text-[#14532D]">
@@ -251,12 +260,19 @@ export function BagStep({
           </section>
         )}
 
-        <BillCard bill={bill} tip={0} couponCode={coupon?.code ?? null} shopCount={shops.length} />
+        <section className={CARD}>
+          <h3 className={`mb-3 ${CARD_TITLE}`}>Bill Details</h3>
+          <BillLines {...bill} tip={0} couponCode={coupon?.code ?? null} shopCount={shops.length} />
+          <p className="mt-3 flex items-center justify-between border-t border-[#E5E7EB] pt-3 text-[15px] font-bold text-[#111827]">
+            To Pay
+            <span className="text-lg tabular-nums">{formatRupees(bill.total)}</span>
+          </p>
+        </section>
       </div>
 
-      <div className={FOOTER}>
+      <div className="border-t border-[#E5E7EB] bg-white px-4 py-3.5 sm:px-5">
         <div className="flex items-center justify-between text-xs">
-          <span className="text-[#4B5563]">Next: Address, Slot &amp; Payment</span>
+          <span className="text-[#4B5563]">Next: Address, Time Slot &amp; Payment</span>
           {bill.discount > 0 && (
             <span className="font-bold text-[#15803D]">Save {formatRupees(bill.discount)}</span>
           )}
