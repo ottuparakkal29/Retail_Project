@@ -100,9 +100,9 @@ export function KpiSummaryGrid({ metrics, topSeller }: KpiSummaryGridProps) {
 
       {/* 4. Net Settlements */}
       <article className="flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-[#FFFFFF] p-5 transition-colors duration-150 hover:border-[#D6D3D1]">
-        <div className="text-sm font-medium text-[#57534E]">Net Settlements (UPI / Online)</div>
+        <div className="text-sm font-medium text-[#57534E]">Net Settlements (UPI / Card)</div>
         <div className="mt-3 font-display text-[26px] font-bold leading-tight tracking-tight text-[#1C1917] tabular-nums">
-          {formatINR(metrics.onlineSettlements)}
+          {formatINR(metrics.digitalSettlements)}
         </div>
         <div className="mt-2.5 flex items-center gap-1.5 text-xs text-[#57534E] tabular-nums">
           <span className="font-semibold text-[#15803D]">
@@ -111,7 +111,7 @@ export function KpiSummaryGrid({ metrics, topSeller }: KpiSummaryGridProps) {
           <span aria-hidden="true" className="text-[#A8A29E]">
             ·
           </span>
-          <span>{Math.round(metrics.onlineSharePercent)}% digital</span>
+          <span>{Math.round(metrics.digitalSharePercent)}% digital</span>
         </div>
       </article>
     </section>

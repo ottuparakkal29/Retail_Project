@@ -2,12 +2,12 @@ export type PeriodInterval = 'daily' | 'monthly' | 'yearly';
 
 export type ChartMetric = 'revenue' | 'units';
 
-/** Shop bills do not record how the customer paid. */
-export type PaymentMethod = 'UPI / Online' | 'COD' | 'Shop bill';
+/** Older shop bills did not record how the customer paid. */
+export type PaymentMethod = 'Cash' | 'UPI' | 'Card' | 'Online' | 'COD' | 'Not recorded';
 
 export type TransactionStatus = 'Completed' | 'Pending' | 'Cancelled';
 
-export type TransactionFilter = 'All' | 'Online' | 'COD' | 'Completed';
+export type TransactionFilter = 'All' | 'Digital' | 'Cash' | 'Completed';
 
 export interface TransactionItem {
   /** The pack, or its name when the pack no longer exists. */
@@ -86,8 +86,9 @@ export interface AnalyticsMetrics {
   totalOrders: number;
   ordersTrendPercent: number | null;
   averageOrderValue: number;
-  onlineSettlements: number;
-  onlineSharePercent: number;
+  /** Paid by UPI, card or online. */
+  digitalSettlements: number;
+  digitalSharePercent: number;
   completionRate: number;
   comparisonLabel: string;
 }

@@ -19,8 +19,8 @@ interface TransactionHistoryProps {
 
 const FILTER_OPTIONS: { value: TransactionFilter; label: string }[] = [
   { value: 'All', label: 'All' },
-  { value: 'Online', label: 'UPI / Online' },
-  { value: 'COD', label: 'Cash on Delivery' },
+  { value: 'Digital', label: 'UPI / Card' },
+  { value: 'Cash', label: 'Cash' },
   { value: 'Completed', label: 'Completed' },
 ];
 
@@ -197,11 +197,9 @@ export function TransactionHistory({
                               <span className="truncate font-display text-[15px] font-semibold text-[#1C1917] group-hover:text-[#15803D] transition-colors">
                                 {txn.customerName}
                               </span>
-                              {txn.channel !== 'Shop bill' && (
-                                <span className="hidden shrink-0 text-xs font-medium text-[#78716C] sm:inline">
-                                  · {txn.channel}
-                                </span>
-                              )}
+                              <span className="hidden shrink-0 text-xs font-medium text-[#78716C] sm:inline">
+                                · {txn.channel}
+                              </span>
                             </div>
                             <p className="mt-0.5 truncate text-sm text-[#57534E]">
                               {itemsSummary(txn)}
@@ -214,7 +212,9 @@ export function TransactionHistory({
                               </span>
                               <span aria-hidden="true">·</span>
                               <span className="font-medium text-[#57534E]">
-                                {txn.paymentMethod}
+                                {txn.paymentMethod === 'Not recorded'
+                                  ? 'Payment not recorded'
+                                  : txn.paymentMethod}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span

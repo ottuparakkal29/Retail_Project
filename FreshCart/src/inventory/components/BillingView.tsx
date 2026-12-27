@@ -1,7 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Minus, Plus, Trash2 } from 'lucide-react';
 
-import { BillItem, OpenBill, Product, ProductVariant } from '../types/inventory';
+import {
+  BILL_PAYMENTS,
+  BillItem,
+  BillPayment,
+  OpenBill,
+  Product,
+  ProductVariant,
+} from '../types/inventory';
 import { findByBarcode } from '../utils/barcode';
 import { isHandheld, openedForBilling } from '../utils/device';
 import { formatRupees } from '../utils/format';
@@ -24,7 +31,7 @@ interface BillingViewProps {
   onStartBill: (name: string, phone: string) => Promise<string | null>;
   onChangeItem: (variantId: string, delta: number) => Promise<string | null>;
   onClearBill: () => Promise<string | null>;
-  onCompleteSale: (bill: BillItem[]) => Promise<string | null>;
+  onCompleteSale: (bill: BillItem[], payment: BillPayment) => Promise<string | null>;
 }
 
 const CARD_CLASS = 'rounded-lg border border-slate-200 bg-white';
@@ -46,6 +53,8 @@ export const BillingView: React.FC<BillingViewProps> = ({
 }) => {
   const [problem, setProblem] = useState('');
   const [completed, setCompleted] = useState<{ units: number; total: number } | null>(null);
+  // Chosen for every bill: a preset would be saved by mistake.
+  const [payment, setPayment] = useState<BillPayment | null>(null);
   const [saving, setSaving] = useState(false);
   // State updates too late to stop a second click in the same moment; a ref does not.
   const savingRef = useRef(false);
@@ -78,7 +87,10 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const isOpen = !!bill && (bill.isStarted || items.length > 0);
   useEffect(() => {
     if (isOpen) setCompleted(null);
-    else setEditingCustomer(false);
+    else {
+      setEditingCustomer(false);
+      setPayment(null);
+    }
   }, [isOpen]);
 
   const changeQuantity = async (variantId: string, delta: number) => {
@@ -115,12 +127,13 @@ export const BillingView: React.FC<BillingViewProps> = ({
   };
 
   const handleComplete = async () => {
-    if (savingRef.current || lines.length === 0) return;
+    if (savingRef.current || lines.length === 0 || !payment) return;
     savingRef.current = true;
     setSaving(true);
     setProblem('');
     const error = await onCompleteSale(
-      lines.map((line) => ({ variantId: line.variant.id, quantity: line.quantity }))
+      lines.map((line) => ({ variantId: line.variant.id, quantity: line.quantity })),
+      payment
     );
     savingRef.current = false;
     setSaving(false);
@@ -371,6 +384,29 @@ export const BillingView: React.FC<BillingViewProps> = ({
           className={`${CARD_CLASS} sticky bottom-3 z-10 shadow-lg shadow-slate-900/10 lg:bottom-auto lg:top-6 lg:col-start-2 lg:row-start-1 lg:row-end-3 lg:shadow-none`}
         >
           <div className="hidden border-b border-slate-200 lg:block">{customer}</div>
+          <fieldset className="px-4 pt-4 lg:px-6 lg:pt-5" disabled={saving}>
+            <legend className="sr-only">Paid by</legend>
+            <p aria-hidden="true" className="mb-2 hidden text-sm text-slate-600 lg:block">
+              Paid by
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {BILL_PAYMENTS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={payment === value}
+                  onClick={() => setPayment(value)}
+                  className={`rounded-md border py-2.5 text-sm font-semibold transition-colors ${
+                    payment === value
+                      ? 'border-emerald-700 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-700'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
           <div className="flex items-center justify-between gap-4 p-4 lg:block lg:p-6">
             <div className="lg:flex lg:items-baseline lg:justify-between">
               <p className="text-sm text-slate-600">
@@ -383,10 +419,14 @@ export const BillingView: React.FC<BillingViewProps> = ({
             <button
               type="button"
               onClick={handleComplete}
-              disabled={saving || hasShortage || lines.length === 0}
+              disabled={saving || hasShortage || lines.length === 0 || !payment}
               className="shrink-0 rounded-md bg-emerald-700 px-6 py-3 text-[15px] font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600 lg:mt-5 lg:w-full"
             >
-              {saving ? 'Saving…' : 'Complete Sale'}
+              {saving
+                ? 'Saving…'
+                : lines.length > 0 && !payment
+                  ? 'Choose payment'
+                  : 'Complete Sale'}
             </button>
           </div>
         </section>

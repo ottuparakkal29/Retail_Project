@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
 import { errorMessage, loadRecentSales } from '../api';
-import { Sale } from '../types/inventory';
+import { BILL_PAYMENTS, Sale } from '../types/inventory';
 import { formatRupees } from '../utils/format';
 
 const TIME_FORMAT = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -82,6 +82,14 @@ export const RecentBills: React.FC<{ shopId: string }> = ({ shopId }) => {
                         </span>
                       </li>
                     ))}
+                    {sale.payment_method && (
+                      <li className="flex justify-between gap-3 border-t border-slate-200 pt-2">
+                        <span>Paid by</span>
+                        <span className="font-semibold text-slate-900">
+                          {BILL_PAYMENTS.find((p) => p.value === sale.payment_method)?.label}
+                        </span>
+                      </li>
+                    )}
                   </ul>
                 </details>
               </li>

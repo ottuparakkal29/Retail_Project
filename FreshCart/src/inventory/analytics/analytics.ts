@@ -1,5 +1,6 @@
 import type { Product, ProductVariant } from '../types/inventory';
 import type {
+  PaymentMethod,
   PeriodInterval,
   SalesAnalytics,
   SalesPoint,
@@ -9,6 +10,9 @@ import type {
 } from './types';
 
 const LINE_COLORS = ['#15803D', '#0D9488', '#2563EB', '#D97706'];
+
+const DIGITAL: PaymentMethod[] = ['UPI', 'Card', 'Online'];
+const CASH: PaymentMethod[] = ['Cash', 'COD'];
 
 const PERIODS: Record<PeriodInterval, { count: number; unit: string }> = {
   daily: { count: 14, unit: 'days' },
@@ -162,8 +166,8 @@ export function buildAnalytics(
     };
   });
 
-  const onlineSettlements = transactions
-    .filter((t) => t.paymentMethod === 'UPI / Online' && t.isPaid && t.status !== 'Cancelled')
+  const digitalSettlements = transactions
+    .filter((t) => DIGITAL.includes(t.paymentMethod) && t.isPaid && t.status !== 'Cancelled')
     .reduce((sum, t) => sum + t.totalAmount, 0);
 
   return {
@@ -175,8 +179,8 @@ export function buildAnalytics(
       totalOrders: current.orders,
       ordersTrendPercent: growth(current.orders, previous.orders),
       averageOrderValue: current.orders > 0 ? current.revenue / current.orders : 0,
-      onlineSettlements,
-      onlineSharePercent: percentOf(onlineSettlements, current.revenue),
+      digitalSettlements,
+      digitalSharePercent: percentOf(digitalSettlements, current.revenue),
       completionRate: percentOf(
         transactions.filter((t) => t.status === 'Completed').length,
         transactions.length
@@ -199,8 +203,8 @@ export function itemsSummary({ items }: Transaction): string {
 }
 
 function matches(transaction: Transaction, filter: TransactionFilter, query: string): boolean {
-  if (filter === 'Online' && transaction.paymentMethod !== 'UPI / Online') return false;
-  if (filter === 'COD' && transaction.paymentMethod !== 'COD') return false;
+  if (filter === 'Digital' && !DIGITAL.includes(transaction.paymentMethod)) return false;
+  if (filter === 'Cash' && !CASH.includes(transaction.paymentMethod)) return false;
   if (filter === 'Completed' && transaction.status !== 'Completed') return false;
   return [
     transaction.customerName,

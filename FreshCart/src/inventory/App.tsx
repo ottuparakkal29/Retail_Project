@@ -34,6 +34,7 @@ import {
 import {
   ActiveTab,
   BillItem,
+  BillPayment,
   OpenBill,
   PrintableLabelItem,
   Product,
@@ -429,9 +430,9 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
   );
 
   const handleCompleteSale = useCallback(
-    async (items: BillItem[]): Promise<string | null> => {
+    async (items: BillItem[], payment: BillPayment): Promise<string | null> => {
       try {
-        const changes = await completeBill(items);
+        const changes = await completeBill(items, payment);
         const sold = new Map(changes.map(({ variant }) => [variant.id, variant]));
         const newIds = new Set(changes.map(({ transaction }) => transaction.id));
         setStore((prev) => ({

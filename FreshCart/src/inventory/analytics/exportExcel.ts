@@ -109,8 +109,7 @@ export function exportToExcel(analytics: SalesAnalytics, groups: TransactionGrou
         'Order ID': transaction.reference,
         Customer: transaction.customerName,
         Type: transaction.channel,
-        'Payment Method':
-          transaction.paymentMethod === 'Shop bill' ? '' : transaction.paymentMethod,
+        'Payment Method': transaction.paymentMethod,
         Status: transaction.status,
         Date: `${formatDate(transaction.date)} ${formatTime(transaction.date)}`,
         Items: itemsSummary(transaction),

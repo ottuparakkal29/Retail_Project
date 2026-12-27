@@ -2,8 +2,8 @@ import { Order, ORDER_STATUS_LABELS, orderCharges, OrderStatus } from '@/lib/ord
 import { supabase } from '@/lib/supabase';
 
 import { fetchAll } from '../api';
-import type { Sale } from '../types/inventory';
-import type { Transaction, TransactionItem, TransactionStatus } from './types';
+import type { BillPayment, Sale } from '../types/inventory';
+import type { PaymentMethod, Transaction, TransactionItem, TransactionStatus } from './types';
 
 type OrderRow = Pick<
   Order,
@@ -52,6 +52,8 @@ function toItem(
   return { productKey, name, packSize, quantity, unitPrice, lineTotal };
 }
 
+const BILL_METHODS: Record<BillPayment, PaymentMethod> = { cash: 'Cash', upi: 'UPI', card: 'Card' };
+
 function fromSale(sale: Sale): Transaction {
   const items = sale.items.map((item) =>
     toItem(
@@ -70,7 +72,7 @@ function fromSale(sale: Sale): Transaction {
     customerPhone: sale.customer_phone,
     channel: 'Shop bill',
     date: new Date(sale.created_at),
-    paymentMethod: 'Shop bill',
+    paymentMethod: sale.payment_method ? BILL_METHODS[sale.payment_method] : 'Not recorded',
     isPaid: true,
     status: 'Completed',
     stage: 'Sold in the shop',
@@ -94,7 +96,7 @@ function fromOrder(order: OrderRow): Transaction {
     customerPhone: order.customer_phone,
     channel: order.fulfillment_type === 'pickup' ? 'Pickup' : 'Home delivery',
     date: new Date(order.created_at),
-    paymentMethod: order.payment_method === 'cod' ? 'COD' : 'UPI / Online',
+    paymentMethod: order.payment_method === 'cod' ? 'COD' : 'Online',
     isPaid: order.payment_status === 'paid',
     status: orderStatus(order.status),
     stage: ORDER_STATUS_LABELS[order.status],
@@ -120,7 +122,9 @@ export async function loadTransactions(businessId: string): Promise<Transaction[
     fetchAll<Sale>((from, to) =>
       supabase
         .from('sales')
-        .select('id, customer_name, customer_phone, items, total_rupees, created_at')
+        .select(
+          'id, customer_name, customer_phone, items, total_rupees, payment_method, created_at'
+        )
         .eq('business_id', businessId)
         .order('created_at', { ascending: false })
         .order('id')

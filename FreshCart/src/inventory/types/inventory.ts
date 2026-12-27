@@ -84,6 +84,14 @@ export interface OpenBill {
   items: BillItem[];
 }
 
+export type BillPayment = 'cash' | 'upi' | 'card';
+
+export const BILL_PAYMENTS: { value: BillPayment; label: string }[] = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'upi', label: 'UPI' },
+  { value: 'card', label: 'Card' },
+];
+
 /** A completed bill. */
 export interface Sale {
   id: string;
@@ -91,6 +99,8 @@ export interface Sale {
   customer_phone: string | null;
   items: { variant_id: string; name: string; label: string; price: number; quantity: number }[];
   total_rupees: number;
+  /** null for bills from before it was recorded. */
+  payment_method: BillPayment | null;
   created_at: string;
 }
 

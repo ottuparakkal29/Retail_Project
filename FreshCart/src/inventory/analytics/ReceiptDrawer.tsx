@@ -150,11 +150,7 @@ export function ReceiptDrawer({ transaction, onClose }: ReceiptDrawerProps) {
 
             <div className="flex items-center justify-between gap-4">
               <span className="text-[#78716C]">Payment Method</span>
-              <span className="font-medium text-[#1C1917]">
-                {transaction.paymentMethod === 'Shop bill'
-                  ? 'Not recorded'
-                  : transaction.paymentMethod}
-              </span>
+              <span className="font-medium text-[#1C1917]">{transaction.paymentMethod}</span>
             </div>
           </div>
 

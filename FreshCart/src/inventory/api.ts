@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 
 import {
   BillItem,
+  BillPayment,
   InventoryTransaction,
   OpenBill,
   Product,
@@ -185,7 +186,7 @@ export async function startBill(name: string, phone: string) {
 export async function loadRecentSales(businessId: string): Promise<Sale[]> {
   const { data, error } = await supabase
     .from('sales')
-    .select('id, customer_name, customer_phone, items, total_rupees, created_at')
+    .select('id, customer_name, customer_phone, items, total_rupees, payment_method, created_at')
     .eq('business_id', businessId)
     .order('created_at', { ascending: false })
     .limit(RECENT_SALES_LIMIT);
@@ -207,9 +208,10 @@ export async function clearBill() {
 }
 
 /** Sells the bill and empties it, or does nothing if an item is short or the bill has changed. */
-export async function completeBill(bill: BillItem[]) {
+export async function completeBill(bill: BillItem[], payment: BillPayment) {
   const { data, error } = await supabase.rpc('complete_bill', {
     p_items: bill.map((item) => ({ variant_id: item.variantId, quantity: item.quantity })),
+    p_payment_method: payment,
   });
   if (error) throw error;
   return data as StockChange[];
@@ -312,7 +314,7 @@ export function errorCode(error: unknown): string | undefined {
 export function errorMessage(error: unknown): string {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
   if (code === '23505' && message?.includes('barcode')) return 'That barcode is already used by another item in your shop.';
-  if (code === 'PGRST202' || code === 'PGRST205') {
+  if (code === 'PGRST202' || code === 'PGRST205' || code === '42703') {
     return 'This is not set up in Supabase yet. Run the newest SQL file first.';
   }
   if (message?.includes('Failed to fetch')) {
