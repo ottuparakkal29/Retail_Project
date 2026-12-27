@@ -23,7 +23,9 @@ import {
   loadBill,
   loadInventory,
   loadShop,
+  openCarton,
   setPrice,
+  setProductGst,
   setProductImage,
   setStock,
   Shop,
@@ -387,7 +389,37 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
       }));
       return {
         title: 'Price updated',
-        description: `${productName(variant)} (${variant.label}) is now ${formatRupees(variant.price_rupees)}.`,
+        description: `Customers now pay ${formatRupees(variant.price_rupees)} for ${productName(variant)} (${variant.label}).`,
+      };
+    });
+
+  const handleSetGst = (productId: string, hsnCode: string, isTaxInclusive: boolean) =>
+    saveEdit('GST not changed', async () => {
+      await setProductGst(productId, hsnCode, isTaxInclusive);
+      // The customer price can change too, so everything is loaded again.
+      await refresh().catch(() => {});
+      const name = store.products.find((p) => p.id === productId)?.name ?? 'Product';
+      const rate = store.hsnCodes.find((item) => item.hsn_code === hsnCode)?.gst_rate;
+      return { title: 'GST updated', description: `${name} is now at ${rate}% GST.` };
+    });
+
+  /** Opens one box from stock. Resolves to true when saved. */
+  const handleOpenCarton = (cartonId: string, unitId: string) =>
+    saveEdit('Box not opened', async () => {
+      const changes = await openCarton(cartonId, unitId);
+      const changed = new Map(changes.map(({ variant }) => [variant.id, variant]));
+      const added = changes.map(({ transaction }) => transaction);
+      const newIds = new Set(added.map((t) => t.id));
+      setStore((prev) => ({
+        ...prev,
+        variants: prev.variants.map((v) => changed.get(v.id) ?? v),
+        transactions: [...added, ...prev.transactions.filter((t) => !newIds.has(t.id))],
+      }));
+      return {
+        title: 'Box opened',
+        description: changes
+          .map(({ variant }) => `${variant.label}: ${variant.stock_quantity} in stock`)
+          .join(' · '),
       };
     });
 
@@ -527,6 +559,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
         {activeTab === 'analytics' && (
           <AnalyticsView
             shopId={shop.id}
+            shopName={shop.name}
             products={store.products}
             variants={store.variants}
             onToast={addToast}
@@ -546,6 +579,8 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               }
               onSetStock={handleSetStock}
               onSetPrice={handleSetPrice}
+              onSetGst={handleSetGst}
+              hsnCodes={store.hsnCodes}
               onDeleteProducts={handleDeleteProducts}
               onOpenPrintModal={setPrintModalItems}
               onNavigateCreate={() => handleSelectTab('create')}
@@ -557,7 +592,9 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               shopId={shop.id}
               products={store.products}
               variants={store.variants}
+              hsnCodes={store.hsnCodes}
               onAddStock={handleMutateStock}
+              onOpenCarton={handleOpenCarton}
               existingBarcodes={existingBarcodes}
               onCreateProduct={handleCreateProduct}
               onOpenPrintModal={setPrintModalItems}

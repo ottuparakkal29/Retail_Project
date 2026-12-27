@@ -27,6 +27,16 @@ export const BASE_UNITS: { value: BaseUnit; label: string }[] = [
   { value: 'unit', label: 'Unit / Pack' },
 ];
 
+/** A row of the tax list shared by all shops. Rates are percent. */
+export interface HsnCode {
+  hsn_code: string;
+  description: string;
+  gst_rate: number;
+  cgst_rate: number;
+  sgst_rate: number;
+  igst_rate: number;
+}
+
 export interface Product {
   id: string;
   org_id: string;
@@ -34,6 +44,12 @@ export interface Product {
   description: string;
   category: string;
   base_unit: BaseUnit;
+  /** null until the shop sets its GST. */
+  hsn_code: string | null;
+  /** Percent, from the tax list. */
+  gst_rate: number | null;
+  /** False when GST is added on top of the shop's price. */
+  is_tax_inclusive: boolean;
   is_active: boolean;
   created_at: string;
   image_url?: string;
@@ -46,7 +62,12 @@ export interface ProductVariant {
   label: string;
   weight_value: number;
   weight_unit: BaseUnit;
+  /** What the customer pays, GST included. */
   price_rupees: number;
+  /** The shop's price before GST; null when its price includes GST. */
+  base_price_rupees: number | null;
+  /** Units inside, e.g. 50 for a box of 50. 1 for a single pack. */
+  pack_quantity: number;
   stock_quantity: number;
   low_stock_threshold: number;
   barcode_value: string;
@@ -89,7 +110,16 @@ export interface Sale {
   id: string;
   customer_name: string | null;
   customer_phone: string | null;
-  items: { variant_id: string; name: string; label: string; price: number; quantity: number }[];
+  items: {
+    variant_id: string;
+    name: string;
+    label: string;
+    price: number;
+    quantity: number;
+    // Missing on bills from before GST was recorded.
+    gst_rate?: number | null;
+    hsn_code?: string | null;
+  }[];
   total_rupees: number;
   created_at: string;
 }

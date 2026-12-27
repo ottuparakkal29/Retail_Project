@@ -12,6 +12,7 @@ import {
   BarcodeFormat,
   BaseUnit,
   DEFAULT_CATEGORIES,
+  HsnCode,
   PrintableLabelItem,
   Product,
   ProductVariant,
@@ -25,9 +26,12 @@ import {
   validateBarcode,
 } from '../utils/barcode';
 import { createId, formatRupees } from '../utils/format';
+import { calculateItemGst } from '../utils/gst';
 import { createCategory, errorMessage, loadCategories } from '../api';
 import { BarcodeLabel } from './BarcodeLabel';
 import { CategoryPicker } from './CategoryPicker';
+import { HsnPicker } from './HsnPicker';
+import { TaxInclusiveToggle } from './ProductGst';
 import { ProductImagePicker } from './ProductImagePicker';
 import { ProductThumbnail } from './ProductThumbnail';
 import { ScanToAddStock } from './ScanToAddStock';
@@ -38,6 +42,8 @@ interface VariantDraft {
   weightValue: string;
   weightUnit: BaseUnit;
   priceRupees: string;
+  /** Units inside; 1 for a single pack. */
+  packQuantity: string;
   initialStock: string;
   lowStockThreshold: string;
   sku: string;
@@ -50,11 +56,13 @@ interface CreateProductViewProps {
   shopId: string;
   products: Product[];
   variants: ProductVariant[];
+  hsnCodes: HsnCode[];
   onAddStock: (
     variantId: string,
     delta: number,
     reason: TransactionReason
   ) => Promise<StockMutationResult>;
+  onOpenCarton: (cartonId: string, unitId: string) => Promise<boolean>;
   existingBarcodes: Set<string>;
   /** Resolves to the saved rows, or null when saving failed. */
   onCreateProduct: (
@@ -66,19 +74,29 @@ interface CreateProductViewProps {
   onNavigateInventory: () => void;
 }
 
-const WEIGHT_PRESETS: { label: string; value: number; unit: BaseUnit }[] = [
+interface VariantPreset {
+  label: string;
+  value: number;
+  unit: BaseUnit;
+  packQuantity?: number;
+}
+
+const WEIGHT_PRESETS: VariantPreset[] = [
   { label: '250g', value: 250, unit: 'g' },
   { label: '500g', value: 500, unit: 'g' },
   { label: '1kg', value: 1, unit: 'kg' },
   { label: '2kg', value: 2, unit: 'kg' },
   { label: '5kg', value: 5, unit: 'kg' },
 ];
+const BOX_PRESET: VariantPreset = { label: 'Box of 50', value: 1, unit: 'unit', packQuantity: 50 };
 
 export const CreateProductView: React.FC<CreateProductViewProps> = ({
   shopId,
   products,
   variants,
+  hsnCodes,
   onAddStock,
+  onOpenCarton,
   existingBarcodes,
   onCreateProduct,
   onOpenPrintModal,
@@ -100,6 +118,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         weightValue: '500',
         weightUnit: 'g',
         priceRupees: '120',
+        packQuantity: '1',
         initialStock: '0',
         lowStockThreshold: '5',
         sku: 'FC-ITEM-500G',
@@ -146,6 +165,10 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
     }
   };
 
+  const [hsnCode, setHsnCode] = useState<string | null>(null);
+  const [isTaxInclusive, setIsTaxInclusive] = useState(true);
+  const gstRate = hsnCodes.find((item) => item.hsn_code === hsnCode)?.gst_rate ?? null;
+
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
   // State updates too late to stop a second submit in the same moment; a ref does not.
@@ -176,11 +199,15 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
     );
   };
 
-  const appendVariantRow = (preset?: { label: string; value: number; unit: BaseUnit }) => {
+  const appendVariantRow = (preset?: VariantPreset) => {
     const taken = getAllTakenBarcodes();
     const wVal = preset ? String(preset.value) : '1';
     const wUnit = preset ? preset.unit : baseUnit;
-    const rowLabel = preset ? `${preset.label} Pack` : `1 ${wUnit} Pack`;
+    const rowLabel = preset
+      ? preset.packQuantity
+        ? preset.label
+        : `${preset.label} Pack`
+      : `1 ${wUnit} Pack`;
     const format: BarcodeFormat = 'EAN13';
     const barcodeValue = generateEan13(taken);
 
@@ -192,6 +219,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         weightValue: wVal,
         weightUnit: wUnit,
         priceRupees: '',
+        packQuantity: String(preset?.packQuantity ?? 1),
         initialStock: '0',
         lowStockThreshold: '5',
         sku: generateSku(name, wVal, wUnit),
@@ -285,6 +313,10 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
       if (!Number.isFinite(w) || w <= 0) errs.push('Weight must be greater than 0.');
       const p = parseFloat(d.priceRupees);
       if (!Number.isFinite(p) || p <= 0) errs.push('Price (₹) must be greater than 0.');
+      const units = Number(d.packQuantity);
+      if (!Number.isInteger(units) || units < 1 || units > 10000) {
+        errs.push('Units inside must be a whole number, 1 to 10000.');
+      }
       const s = parseInt(d.initialStock, 10);
       if (!Number.isFinite(s) || s < 0) errs.push('Initial stock must be 0 or higher.');
       const t = parseInt(d.lowStockThreshold, 10);
@@ -315,7 +347,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitAttempted(true);
-    if (validation.hasError || addingCategory || savingRef.current) return;
+    if (validation.hasError || gstRate === null || addingCategory || savingRef.current) return;
 
     const now = new Date().toISOString();
     const productId = createId('prod');
@@ -326,6 +358,9 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
       description: description.trim(),
       category,
       base_unit: baseUnit,
+      hsn_code: hsnCode,
+      gst_rate: gstRate,
+      is_tax_inclusive: isTaxInclusive,
       is_active: true,
       created_at: now,
     };
@@ -337,7 +372,10 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
       label: d.label.trim(),
       weight_value: parseFloat(d.weightValue),
       weight_unit: d.weightUnit,
+      // The database adds the GST when it is on top.
       price_rupees: parseFloat(d.priceRupees),
+      base_price_rupees: null,
+      pack_quantity: Number(d.packQuantity),
       stock_quantity: parseInt(d.initialStock, 10),
       low_stock_threshold: parseInt(d.lowStockThreshold, 10),
       barcode_value: d.barcodeValue.trim(),
@@ -361,6 +399,8 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
     setAddingCategory(false);
     setBaseUnit('g');
     setDescription('');
+    setHsnCode(null);
+    setIsTaxInclusive(true);
     setImage(null);
     setDrafts([
       {
@@ -369,6 +409,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         weightValue: '500',
         weightUnit: 'g',
         priceRupees: '',
+        packQuantity: '1',
         initialStock: '0',
         lowStockThreshold: '5',
         sku: 'FC-ITEM-500G',
@@ -484,6 +525,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         products={products}
         variants={variants}
         onAddStock={onAddStock}
+        onOpenCarton={onOpenCarton}
         onUnknownBarcode={handleUnknownBarcode}
       />
       <form onSubmit={handleSubmit} className="space-y-6" noValidate>
@@ -560,6 +602,32 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
               </select>
             </div>
 
+            <div className="md:col-span-6">
+              <label htmlFor="product-hsn" className="mb-1 block text-xs font-medium text-slate-700">
+                HSN code and GST <span className="text-red-600">*</span>
+              </label>
+              <HsnPicker
+                id="product-hsn"
+                codes={hsnCodes}
+                value={hsnCode}
+                onChange={setHsnCode}
+                invalid={submitAttempted && gstRate === null}
+              />
+              {submitAttempted && gstRate === null && (
+                <p role="alert" className="mt-1 text-xs text-red-600">
+                  Choose an HSN code from the list.
+                </p>
+              )}
+            </div>
+            <div className="md:col-span-6 md:pt-5">
+              <TaxInclusiveToggle checked={isTaxInclusive} onChange={setIsTaxInclusive} />
+              <p className="text-xs text-slate-600">
+                {isTaxInclusive
+                  ? 'Customers pay exactly the price you type.'
+                  : 'GST is added on top of the price you type.'}
+              </p>
+            </div>
+
             <div className="md:col-span-12">
               <ProductImagePicker image={image} onChange={setImage} />
             </div>
@@ -602,6 +670,13 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
               ))}
               <button
                 type="button"
+                onClick={() => appendVariantRow(BOX_PRESET)}
+                className="rounded-md border border-emerald-200 bg-[#F0FDF4] px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100/80 transition-colors whitespace-nowrap shrink-0"
+              >
+                + Box
+              </button>
+              <button
+                type="button"
                 onClick={() => appendVariantRow()}
                 className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
               >
@@ -619,6 +694,11 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
             <div className="divide-y divide-slate-200">
               {drafts.map((draft, index) => {
                 const errs = validation.rowErrors[draft.draftId] ?? [];
+                const price = parseFloat(draft.priceRupees);
+                const gst =
+                  gstRate !== null && price > 0
+                    ? calculateItemGst({ price, gstRate, isTaxInclusive })
+                    : null;
                 const showBarcodeErr =
                   draft.barcodeValue.trim() !== '' &&
                   (!validateBarcode(draft.barcodeValue, draft.barcodeFormat).valid ||
@@ -694,7 +774,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
 
                         <div className="col-span-2">
                           <label className="block text-xs font-medium text-slate-700">
-                            Price (₹)
+                            {isTaxInclusive ? 'MRP with GST (₹)' : 'Price before GST (₹)'}
                           </label>
                           <input
                             type="number"
@@ -707,6 +787,13 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
                             placeholder="145"
                             className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
                           />
+                          {gst && (
+                            <p className="mt-1 text-xs tabular-nums text-slate-600">
+                              {isTaxInclusive
+                                ? `${formatRupees(gst.taxable)} + ${formatRupees(gst.gst)} GST`
+                                : `Customer pays ${formatRupees(gst.total)}`}
+                            </p>
+                          )}
                         </div>
 
                         <div className="col-span-1">
@@ -795,6 +882,28 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
                               <RefreshCw className="h-3.5 w-3.5" />
                             </button>
                           </div>
+                        </div>
+
+                        <div className="col-span-2">
+                          <label
+                            htmlFor={`${draft.draftId}-pack`}
+                            className="block text-xs font-medium text-slate-700"
+                          >
+                            Units inside
+                          </label>
+                          <input
+                            id={`${draft.draftId}-pack`}
+                            type="number"
+                            min="1"
+                            value={draft.packQuantity}
+                            onChange={(e) =>
+                              updateDraft(draft.draftId, { packQuantity: e.target.value })
+                            }
+                            className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                          />
+                          <p className="mt-1 text-xs text-slate-600">
+                            1 for a single pack, 50 for a box of 50.
+                          </p>
                         </div>
                       </div>
 

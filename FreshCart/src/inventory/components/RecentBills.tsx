@@ -4,6 +4,7 @@ import { ChevronDown } from 'lucide-react';
 import { errorMessage, loadRecentSales } from '../api';
 import { Sale } from '../types/inventory';
 import { formatRupees } from '../utils/format';
+import { GstSummary } from './GstSummary';
 
 const TIME_FORMAT = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -82,6 +83,12 @@ export const RecentBills: React.FC<{ shopId: string }> = ({ shopId }) => {
                         </span>
                       </li>
                     ))}
+                    <GstSummary
+                      items={sale.items.map((item) => ({
+                        amount: item.quantity * item.price,
+                        rate: item.gst_rate,
+                      }))}
+                    />
                   </ul>
                 </details>
               </li>

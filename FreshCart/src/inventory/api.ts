@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 
 import {
   BillItem,
+  HsnCode,
   InventoryTransaction,
   OpenBill,
   Product,
@@ -14,6 +15,7 @@ export interface InventoryData {
   products: Product[];
   variants: ProductVariant[];
   transactions: InventoryTransaction[];
+  hsnCodes: HsnCode[];
 }
 
 export interface Shop {
@@ -67,10 +69,12 @@ interface ProductRow {
   image_path: string | null;
   is_active: boolean;
   created_at: string;
+  hsn_code?: string | null;
+  is_tax_inclusive?: boolean;
   categories: { name: string } | null;
 }
 
-function toProduct(row: ProductRow): Product {
+function toProduct(row: ProductRow, hsnCodes: HsnCode[]): Product {
   return {
     id: row.id,
     org_id: row.business_id,
@@ -78,6 +82,9 @@ function toProduct(row: ProductRow): Product {
     description: row.description ?? '',
     category: row.categories?.name ?? 'Uncategorised',
     base_unit: (row.unit ?? 'unit') as Product['base_unit'],
+    hsn_code: row.hsn_code ?? null,
+    gst_rate: hsnCodes.find((item) => item.hsn_code === row.hsn_code)?.gst_rate ?? null,
+    is_tax_inclusive: row.is_tax_inclusive ?? true,
     is_active: row.is_active,
     created_at: row.created_at,
     image_url: row.image_path
@@ -86,14 +93,24 @@ function toProduct(row: ProductRow): Product {
   };
 }
 
+async function loadHsnCodes(): Promise<HsnCode[]> {
+  const { data, error } = await supabase
+    .from('hsn_master')
+    .select('hsn_code, description, gst_rate, cgst_rate, sgst_rate, igst_rate')
+    .order('hsn_code');
+  // The page still loads before the table is added.
+  if (error?.code === 'PGRST205') return [];
+  if (error) throw error;
+  return data;
+}
+
 export async function loadInventory(businessId: string): Promise<InventoryData> {
-  const [products, variants, history] = await Promise.all([
+  const [products, variants, history, hsnCodes] = await Promise.all([
     fetchAll<ProductRow>((from, to) =>
       supabase
         .from('products')
-        .select(
-          'id, business_id, name, description, unit, image_path, is_active, created_at, categories(name)'
-        )
+        // Everything, so the page still loads before the GST columns are added.
+        .select('*, categories(name)')
         .eq('business_id', businessId)
         .eq('is_active', true)
         .order('created_at', { ascending: false })
@@ -116,12 +133,14 @@ export async function loadInventory(businessId: string): Promise<InventoryData> 
       .eq('business_id', businessId)
       .order('created_at', { ascending: false })
       .limit(HISTORY_LIMIT),
+    loadHsnCodes(),
   ]);
   if (history.error) throw history.error;
 
   return {
-    products: products.map(toProduct),
+    products: products.map((row) => toProduct(row, hsnCodes)),
     variants,
+    hsnCodes,
     transactions: (history.data ?? []) as InventoryTransaction[],
   };
 }
@@ -146,6 +165,7 @@ export async function setStock(variantId: string, quantity: number) {
   return data as { variant: ProductVariant; transaction: InventoryTransaction | null };
 }
 
+/** Before GST when the product's GST is added on top; otherwise what the customer pays. */
 export async function setPrice(variantId: string, price: number) {
   const { data, error } = await supabase.rpc('set_variant_price', {
     p_variant_id: variantId,
@@ -153,6 +173,32 @@ export async function setPrice(variantId: string, price: number) {
   });
   if (error) throw error;
   return data as ProductVariant;
+}
+
+export async function setProductGst(productId: string, hsnCode: string, isTaxInclusive: boolean) {
+  const { error } = await supabase.rpc('set_product_gst', {
+    p_product_id: productId,
+    p_hsn_code: hsnCode,
+    p_is_tax_inclusive: isTaxInclusive,
+  });
+  if (error) throw error;
+}
+
+/** Opens one box from stock into single units. */
+export async function openCarton(cartonId: string, unitId: string) {
+  const { data, error } = await supabase.rpc('open_carton', {
+    p_carton_id: cartonId,
+    p_unit_id: unitId,
+  });
+  if (error) throw error;
+  return data as StockChange[];
+}
+
+/** The shop's GST number, or null when it has none saved. */
+export async function loadGstin(): Promise<string | null> {
+  const { data, error } = await supabase.rpc('get_shop_gstin');
+  if (error) throw error;
+  return data;
 }
 
 interface StockChange {
@@ -216,7 +262,7 @@ export async function completeBill(bill: BillItem[]) {
 }
 
 export async function createProduct(product: Product, variants: ProductVariant[]) {
-  const { data, error } = await supabase.rpc('create_product_with_variants', {
+  const { data, error } = await supabase.rpc('create_product_with_gst', {
     p_product: product,
     p_variants: variants,
   });

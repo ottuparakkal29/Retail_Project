@@ -5,6 +5,7 @@ import { BillItem, OpenBill, Product, ProductVariant } from '../types/inventory'
 import { findByBarcode } from '../utils/barcode';
 import { isHandheld, openedForBilling } from '../utils/device';
 import { formatRupees } from '../utils/format';
+import { billGst } from '../utils/gst';
 import { playScanBeep } from '../utils/sound';
 import { BarcodeScanInput, ScanMethod } from './BarcodeScanInput';
 import { ConnectPhone } from './ConnectPhone';
@@ -72,6 +73,12 @@ export const BillingView: React.FC<BillingViewProps> = ({
   });
   const units = lines.reduce((sum, line) => sum + line.quantity, 0);
   const total = lines.reduce((sum, line) => sum + line.quantity * line.variant.price_rupees, 0);
+  const gst = billGst(
+    lines.map((line) => ({
+      amount: line.quantity * line.variant.price_rupees,
+      rate: line.product?.gst_rate,
+    }))
+  );
   const hasShortage = lines.some((line) => line.quantity > line.variant.stock_quantity);
 
   // The next bill has started, maybe on another device.
@@ -372,13 +379,25 @@ export const BillingView: React.FC<BillingViewProps> = ({
         >
           <div className="hidden border-b border-slate-200 lg:block">{customer}</div>
           <div className="flex items-center justify-between gap-4 p-4 lg:block lg:p-6">
-            <div className="lg:flex lg:items-baseline lg:justify-between">
-              <p className="text-sm text-slate-600">
-                Total ({units} {units === 1 ? 'unit' : 'units'})
-              </p>
-              <p className="font-display text-2xl font-bold tracking-tight tabular-nums text-slate-900 lg:text-[1.75rem]">
-                {formatRupees(total)}
-              </p>
+            <div className="min-w-0">
+              <div className="lg:flex lg:items-baseline lg:justify-between">
+                <p className="text-sm text-slate-600">
+                  Total ({units} {units === 1 ? 'unit' : 'units'})
+                </p>
+                <p className="font-display text-2xl font-bold tracking-tight tabular-nums text-slate-900 lg:text-[1.75rem]">
+                  {formatRupees(total)}
+                </p>
+              </div>
+              {lines.length > 0 && (
+                <p className="text-xs text-slate-600 lg:mt-1.5 lg:text-right lg:text-[13px]">
+                  Includes {formatRupees(gst.total)} GST
+                  {gst.missing > 0 && (
+                    <span className="block font-medium text-amber-700">
+                      {gst.missing} {gst.missing === 1 ? 'item has' : 'items have'} no GST rate
+                    </span>
+                  )}
+                </p>
+              )}
             </div>
             <button
               type="button"
