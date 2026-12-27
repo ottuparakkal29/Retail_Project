@@ -1,415 +1,485 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Minus, Plus, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  CameraOff,
+  Clock,
+  History,
+  Phone,
+  ReceiptText,
+  ScanBarcode,
+  User,
+} from 'lucide-react';
 
-import { BillItem, OpenBill, Product, ProductVariant } from '../types/inventory';
+import { FinishedBill, loadSavedBillTotals, loadShopReceiptDetails } from '../api';
+import {
+  OpenBill,
+  PaymentMode,
+  Product,
+  ProductVariant,
+  Sale,
+  SavedBillTotals,
+  ShopReceiptDetails,
+} from '../types/inventory';
 import { findByBarcode } from '../utils/barcode';
+import { BillLine, billLines, formatAmount, formatBillTime, openBillTotals } from '../utils/bill';
 import { isHandheld, openedForBilling } from '../utils/device';
-import { formatRupees } from '../utils/format';
-import { billGst } from '../utils/gst';
+import { normalisePhone } from '../utils/format';
 import { playScanBeep } from '../utils/sound';
-import { BarcodeScanInput, ScanMethod } from './BarcodeScanInput';
+import { BillItems } from './BillItems';
+import { BillReceipt } from './BillReceipt';
+import { BillSummary } from './BillSummary';
+import { CameraScanner } from './CameraScanner';
 import { ConnectPhone } from './ConnectPhone';
-import { CustomerForm } from './CustomerForm';
-import { ProductThumbnail } from './ProductThumbnail';
-import { RecentBills } from './RecentBills';
+import { SavedBills } from './SavedBills';
 
 interface BillingViewProps {
   products: Product[];
   variants: ProductVariant[];
   shopId: string;
+  shopName: string;
   /** null until it has loaded. */
   bill: OpenBill | null;
   /** Tells the shop's other devices whether this phone is the scanner. */
   onScannerChange: (isScanner: boolean) => void;
   // Each resolves to an error message, or null when saved.
-  onStartBill: (name: string, phone: string) => Promise<string | null>;
+  onSetCustomer: (name: string, phone: string) => Promise<string | null>;
   onChangeItem: (variantId: string, delta: number) => Promise<string | null>;
+  onSetDiscount: (variantId: string, value: number, isPercent: boolean) => Promise<string | null>;
   onClearBill: () => Promise<string | null>;
-  onCompleteSale: (bill: BillItem[]) => Promise<string | null>;
+  onFinishBill: (bill: FinishedBill) => Promise<{ sale: Sale } | { error: string }>;
 }
 
-const CARD_CLASS = 'rounded-lg border border-slate-200 bg-white';
-const CARD_TITLE_CLASS =
-  'border-b border-slate-200 px-5 py-4 text-base font-semibold text-slate-900 sm:px-6';
-const STEP_BUTTON_CLASS =
-  'flex h-9 w-9 items-center justify-center text-slate-700 transition-colors hover:bg-slate-100 disabled:text-slate-300';
+const FIELD_LABEL = 'flex items-center gap-1.5 text-xs font-medium text-slate-700';
+const FIELD =
+  'mt-1.5 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none focus:ring-2 focus:ring-[#15803D]/15';
+
+const TABS = [
+  { id: 'counter', label: 'Counter Billing', Icon: ReceiptText },
+  { id: 'saved', label: 'Saved Bills', Icon: History },
+] as const;
+
+/** Text typed over a saved value. It stops counting once the saved value changes. */
+type Draft = { text: string; over: string } | null;
+const shownText = (draft: Draft, saved: string) => (draft?.over === saved ? draft.text : saved);
 
 export const BillingView: React.FC<BillingViewProps> = ({
   products,
   variants,
   shopId,
+  shopName,
   bill,
   onScannerChange,
-  onStartBill,
+  onSetCustomer,
   onChangeItem,
+  onSetDiscount,
   onClearBill,
-  onCompleteSale,
+  onFinishBill,
 }) => {
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('counter');
   const [problem, setProblem] = useState('');
-  const [completed, setCompleted] = useState<{ units: number; total: number } | null>(null);
+  const [name, setName] = useState<Draft>(null);
+  const [phone, setPhone] = useState<Draft>(null);
+  const [barcode, setBarcode] = useState('');
+  const [payment, setPayment] = useState<PaymentMode>('cash');
+  const [cash, setCash] = useState('');
   const [saving, setSaving] = useState(false);
   // State updates too late to stop a second click in the same moment; a ref does not.
   const savingRef = useRef(false);
+  const customerSave = useRef<Promise<string | null>>(Promise.resolve(null));
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const [receipt, setReceipt] = useState<{ sale: Sale; printNow: boolean } | null>(null);
 
-  // Kept between bills, so the scanner stays chosen for the next customer.
-  const [method, setMethod] = useState<ScanMethod | null>(() =>
-    openedForBilling() && isHandheld() ? 'camera' : null
-  );
+  // Kept between bills, so the scanner stays on for the next customer.
+  const [cameraOpen, setCameraOpen] = useState(() => openedForBilling() && isHandheld());
+  // A computer first offers a phone as its scanner.
   const [ownCamera, setOwnCamera] = useState(isHandheld);
-  const [editingCustomer, setEditingCustomer] = useState(false);
-
-  const isScanner = method === 'camera' && isHandheld();
+  const isScanner = cameraOpen && isHandheld();
   useEffect(() => {
     onScannerChange(isScanner);
     return () => onScannerChange(false);
   }, [isScanner, onScannerChange]);
 
-  const items = bill?.items ?? [];
-  const lines = items.flatMap((item) => {
-    const variant = variants.find((v) => v.id === item.variantId);
-    if (!variant) return [];
-    const product = products.find((p) => p.id === variant.product_id);
-    return [{ variant, product, quantity: item.quantity }];
-  });
-  const units = lines.reduce((sum, line) => sum + line.quantity, 0);
-  const total = lines.reduce((sum, line) => sum + line.quantity * line.variant.price_rupees, 0);
-  const gst = billGst(
-    lines.map((line) => ({
-      amount: line.quantity * line.variant.price_rupees,
-      rate: line.product?.gst_rate,
-    }))
-  );
-  const hasShortage = lines.some((line) => line.quantity > line.variant.stock_quantity);
-
-  // The next bill has started, maybe on another device.
-  const isOpen = !!bill && (bill.isStarted || items.length > 0);
+  const [savedTotals, setSavedTotals] = useState<SavedBillTotals | null>(null);
+  const [shop, setShop] = useState<ShopReceiptDetails | null>(null);
+  // If these fail, the totals stay empty and the receipt says its details are missing.
+  const refreshTotals = useCallback(() => loadSavedBillTotals().then(setSavedTotals, () => {}), []);
+  const refreshShop = useCallback(() => loadShopReceiptDetails().then(setShop, () => {}), []);
   useEffect(() => {
-    if (isOpen) setCompleted(null);
-    else setEditingCustomer(false);
-  }, [isOpen]);
+    void refreshTotals();
+    void refreshShop();
+  }, [refreshTotals, refreshShop]);
 
-  const changeQuantity = async (variantId: string, delta: number) => {
-    if (savingRef.current) return;
-    setProblem('');
-    setProblem((await onChangeItem(variantId, delta)) ?? '');
+  // Ready to type or scan straight away. On a phone this would open its keyboard.
+  const isLoaded = !!bill;
+  useEffect(() => {
+    if (isLoaded && tab === 'counter' && !isHandheld()) pickerRef.current?.focus();
+  }, [isLoaded, tab]);
+
+  const closeReceipt = useCallback(() => {
+    setReceipt(null);
+    if (!isHandheld()) pickerRef.current?.focus();
+  }, []);
+
+  const openSaved = (sale: Sale) => {
+    if (!shop) void refreshShop();
+    setReceipt({ sale, printNow: false });
   };
 
-  const handleScan = async (barcode: string) => {
+  const lines = billLines(bill?.items ?? [], products, variants);
+  const totals = openBillTotals(lines);
+  const hasShortage = lines.some((line) => line.item.quantity > line.variant.stock_quantity);
+
+  const fail = (message: string) => {
+    playScanBeep('error');
+    setProblem(message);
+  };
+
+  const addItem = async (variant: ProductVariant) => {
     if (savingRef.current) return;
-    setCompleted(null);
-    const variant = findByBarcode(variants, barcode);
-    if (!variant) {
-      playScanBeep('error');
-      setProblem(`${barcode} is not in your shop. Add it under Create Product first.`);
-      return;
-    }
-    const inBill = items.find((item) => item.variantId === variant.id)?.quantity ?? 0;
+    const inBill = bill?.items.find((item) => item.variantId === variant.id)?.quantity ?? 0;
     if (inBill + 1 > variant.stock_quantity) {
-      playScanBeep('error');
-      const name = products.find((p) => p.id === variant.product_id)?.name ?? 'This item';
-      setProblem(`${name} (${variant.label}) has only ${variant.stock_quantity} in stock.`);
-      return;
+      const product = products.find((p) => p.id === variant.product_id)?.name ?? 'This item';
+      return fail(`${product} (${variant.label}) has only ${variant.stock_quantity} in stock.`);
     }
     const error = await onChangeItem(variant.id, 1);
-    playScanBeep(error ? 'error' : 'success');
-    setProblem(error ?? '');
+    if (error) return fail(error);
+    playScanBeep('success');
+    setProblem('');
   };
 
-  const saveCustomer = async (name: string, phone: string) => {
-    const error = await onStartBill(name, phone);
-    setProblem(error ?? '');
-    if (!error) setEditingCustomer(false);
+  const handleScan = (code: string) => {
+    if (savingRef.current) return;
+    const variant = findByBarcode(variants, code);
+    if (variant) void addItem(variant);
+    else fail(`${code} is not in your shop. Add it under Create Product first.`);
   };
 
-  const handleComplete = async () => {
+  const setQuantity = async (line: BillLine, quantity: number): Promise<boolean> => {
+    if (savingRef.current) return false;
+    if (quantity > line.item.quantity && quantity > line.variant.stock_quantity) {
+      fail(
+        `${line.product?.name ?? 'This item'} has only ${line.variant.stock_quantity} in stock.`
+      );
+      return false;
+    }
+    const error = await onChangeItem(line.variant.id, quantity - line.item.quantity);
+    setProblem(error ?? '');
+    return !error;
+  };
+
+  const setDiscount = async (line: BillLine, value: number, isPercent: boolean) => {
+    if (savingRef.current) return false;
+    const isPossible = isPercent ? value <= 100 : value <= line.amount;
+    // Changing 150 rupees to percent starts again from 0.
+    const isSwitch = isPercent !== line.item.discountIsPercent;
+    if (!isPossible && !isSwitch) {
+      fail(
+        isPercent
+          ? 'A discount cannot be more than 100%.'
+          : `The discount cannot be more than ₹${formatAmount(line.amount)}.`
+      );
+      return false;
+    }
+    const error = await onSetDiscount(line.variant.id, isPossible ? value : 0, isPercent);
+    setProblem(error ?? '');
+    return !error;
+  };
+
+  /** Saves the customer if it was changed. Resolves to an error message, or null. */
+  const saveCustomer = (): Promise<string | null> => {
+    if (!bill) return Promise.resolve(null);
+    const newName = shownText(name, bill.customerName).trim();
+    const typedPhone = shownText(phone, bill.customerPhone).trim();
+    const newPhone = typedPhone ? normalisePhone(typedPhone) : '';
+    if (newPhone === null)
+      return Promise.resolve('Enter a 10-digit phone number, or leave it empty.');
+    if (newName === bill.customerName && newPhone === bill.customerPhone)
+      // Waits for one still being saved; if that failed there is nothing left to save.
+      return customerSave.current.then(() => null);
+    // One after the other, so an older one cannot arrive last.
+    customerSave.current = customerSave.current.then(() => onSetCustomer(newName, newPhone));
+    return customerSave.current;
+  };
+
+  const resetEntry = () => {
+    customerSave.current = Promise.resolve(null);
+    setName(null);
+    setPhone(null);
+    setCash('');
+    setPayment('cash');
+    setProblem('');
+  };
+
+  const handleSave = async () => {
     if (savingRef.current || lines.length === 0) return;
+    const cashReceived = payment === 'cash' && cash !== '' ? Number(cash) : null;
+    if (cashReceived !== null && cashReceived < totals.total)
+      return fail('The cash received is less than the total.');
     savingRef.current = true;
     setSaving(true);
     setProblem('');
-    const error = await onCompleteSale(
-      lines.map((line) => ({ variantId: line.variant.id, quantity: line.quantity }))
-    );
+    const customerError = await saveCustomer();
+    const result = customerError
+      ? { error: customerError }
+      : await onFinishBill({
+          items: lines.map((line) => line.item),
+          total: totals.total,
+          payment,
+          cashReceived,
+        });
+    if ('sale' in result && !shop) await refreshShop();
     savingRef.current = false;
     setSaving(false);
-    if (error) {
-      playScanBeep('error');
-      setProblem(error);
-      return;
-    }
+    if ('error' in result) return fail(result.error);
     playScanBeep('success');
-    setCompleted({ units, total });
+    resetEntry();
+    void refreshTotals();
+    setReceipt({ sale: result.sale, printNow: !isHandheld() });
   };
 
-  const customer = bill && (
-    <div className="px-5 py-4 sm:px-6">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[13px] text-slate-600">Customer</p>
-          <p className="truncate text-base font-semibold text-slate-900">
-            {bill.customerName || 'Walk-in customer'}
-          </p>
-          {bill.customerPhone && (
-            <p className="text-sm tabular-nums text-slate-600">{bill.customerPhone}</p>
-          )}
-        </div>
-        {!editingCustomer && (
-          <button
-            type="button"
-            onClick={() => setEditingCustomer(true)}
-            className="shrink-0 py-1 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+  const handleClear = async () => {
+    // A customer still being saved would otherwise come back.
+    await customerSave.current;
+    const error = await onClearBill();
+    if (error) return setProblem(error);
+    resetEntry();
+  };
+
+  const counter = !bill ? (
+    <p role="status" className="py-12 text-center text-sm text-slate-600">
+      Loading the bill…
+    </p>
+  ) : (
+    <>
+      <section
+        aria-label="Customer and scanner"
+        className="flex flex-col rounded-lg border border-slate-200 bg-white p-3.5"
+      >
+        <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_14rem]">
+          <label className={`${FIELD_LABEL} flex-wrap`}>
+            <User className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+            Customer Name
+            <input
+              type="text"
+              autoComplete="off"
+              maxLength={100}
+              disabled={saving}
+              value={shownText(name, bill.customerName)}
+              placeholder="Walk-in Customer"
+              onChange={(e) => setName({ text: e.target.value, over: bill.customerName })}
+              onBlur={async () => setProblem((await saveCustomer()) ?? '')}
+              className={FIELD}
+            />
+          </label>
+          <label className={`${FIELD_LABEL} flex-wrap`}>
+            <Phone className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+            Phone Number
+            <input
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              disabled={saving}
+              value={shownText(phone, bill.customerPhone)}
+              placeholder="10-digit mobile number"
+              onChange={(e) => setPhone({ text: e.target.value, over: bill.customerPhone })}
+              onBlur={async () => setProblem((await saveCustomer()) ?? '')}
+              className={FIELD}
+            />
+          </label>
+          <form
+            className="flex items-end gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const code = barcode.trim();
+              setBarcode('');
+              if (code) handleScan(code);
+            }}
           >
-            {bill.customerName ? 'Edit' : 'Add details'}
-          </button>
+            <label className={`${FIELD_LABEL} min-w-0 flex-1 flex-wrap`}>
+              <ScanBarcode className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              Scan / USB Barcode
+              <input
+                type="text"
+                autoComplete="off"
+                value={barcode}
+                placeholder="Barcode + Enter"
+                onChange={(e) => setBarcode(e.target.value)}
+                className={FIELD}
+              />
+            </label>
+            <button
+              type="submit"
+              className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold leading-5 text-slate-800 hover:bg-slate-100"
+            >
+              Add
+            </button>
+          </form>
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              aria-pressed={cameraOpen}
+              onClick={() => setCameraOpen(!cameraOpen)}
+              className="flex w-full items-center justify-center gap-2 rounded-md bg-[#15803D] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#166534]"
+            >
+              {cameraOpen ? (
+                <CameraOff className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Camera className="h-4 w-4" aria-hidden="true" />
+              )}
+              {cameraOpen ? 'Close Camera' : 'Camera Scan'}
+            </button>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-md border border-emerald-300 bg-[#F0FDF4] px-2.5 py-1">
+              <span className="whitespace-nowrap font-mono text-[11px] font-semibold text-[#15803D]">
+                {bill.nextBillNumber || 'New bill'}
+              </span>
+              <BillClock />
+            </div>
+          </div>
+        </div>
+
+        {/* On a phone the camera stays on top, near the barcode being scanned. */}
+        {cameraOpen && !receipt && (
+          <div className="max-xl:order-first max-xl:mb-4 max-xl:[&>*]:mt-0">
+            {ownCamera ? (
+              <CameraScanner onScan={handleScan} />
+            ) : (
+              <ConnectPhone
+                connected={bill.phoneConnected}
+                onUseThisCamera={() => setOwnCamera(true)}
+              />
+            )}
+          </div>
         )}
+        {!cameraOpen && bill.phoneConnected && (
+          <p role="status" className="mt-3 flex items-center gap-2 text-xs text-slate-600">
+            <span className="h-2 w-2 rounded-full bg-[#15803D]" aria-hidden="true" />
+            Phone connected. Items scanned with the phone appear on this bill.
+          </p>
+        )}
+      </section>
+
+      <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="min-w-0">
+          {problem && (
+            <p
+              role="alert"
+              className="mb-3.5 rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800 xl:hidden"
+            >
+              {problem}
+            </p>
+          )}
+          <BillItems
+            products={products}
+            variants={variants}
+            lines={lines}
+            disabled={saving}
+            pickerRef={pickerRef}
+            onPick={(variant) => void addItem(variant)}
+            onEnterCode={handleScan}
+            onSetQuantity={setQuantity}
+            onSetDiscount={setDiscount}
+          />
+          {/* Stays at the bottom of the screen until the summary below comes into view. */}
+          <a
+            href="#bill-summary"
+            className="sticky bottom-3 z-10 mt-3.5 flex items-center justify-between gap-4 rounded-lg bg-[#15803D] px-4 py-3 text-white shadow-lg xl:hidden"
+          >
+            <span className="font-display text-lg font-bold tabular-nums">
+              ₹{formatAmount(totals.total)}
+            </span>
+            <span className="text-[13px] font-semibold">Go to payment</span>
+          </a>
+        </div>
+        <BillSummary
+          billNumber={bill.nextBillNumber}
+          itemCount={lines.length}
+          totals={totals}
+          payment={payment}
+          cash={cash}
+          saving={saving}
+          canSave={lines.length > 0 && !hasShortage}
+          problem={problem}
+          onPaymentChange={setPayment}
+          onCashChange={setCash}
+          onSave={() => void handleSave()}
+          onClear={() => void handleClear()}
+        />
       </div>
-      {editingCustomer && (
-        <CustomerForm
-          stacked
-          initialName={bill.customerName}
-          initialPhone={bill.customerPhone}
-          submitLabel="Save customer"
-          onSubmit={saveCustomer}
+    </>
+  );
+
+  return (
+    <div className="space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">Counter Billing POS</h1>
+          <p className="text-xs text-slate-600">
+            Fast keyboard entry, barcode scanning, HSN GST breakdown &amp; thermal receipts.
+          </p>
+        </div>
+        <div
+          role="group"
+          aria-label="Billing pages"
+          className="inline-flex rounded-lg border border-slate-200 bg-white p-1"
+        >
+          {TABS.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={tab === id}
+              onClick={() => {
+                setTab(id);
+                if (id === 'saved') void refreshTotals();
+              }}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                tab === id ? 'bg-[#15803D] text-white' : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              {label}
+              {id === 'saved' && savedTotals && (
+                <span
+                  className={`rounded px-1.5 text-[11px] tabular-nums ${
+                    tab === id ? 'bg-white/20' : 'bg-slate-100'
+                  }`}
+                >
+                  {savedTotals.count}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {tab === 'counter' ? (
+        counter
+      ) : (
+        <SavedBills shopId={shopId} totals={savedTotals} onOpen={openSaved} />
+      )}
+
+      {receipt && (
+        <BillReceipt
+          sale={receipt.sale}
+          shopName={shopName}
+          shop={shop}
+          printNow={receipt.printNow && !!shop}
+          onClose={closeReceipt}
         />
       )}
     </div>
   );
-  const problemMessage = problem && (
-    <p
-      role="alert"
-      className="mt-4 rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
-    >
-      {problem}
-    </p>
-  );
-  const title = (
-    <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-      {isOpen ? 'Current Bill' : 'Billing'}
-    </h1>
-  );
+};
 
-  if (!bill) {
-    return (
-      <div className="space-y-6">
-        {title}
-        <p role="status" className="text-sm text-slate-600">
-          Loading the bill…
-        </p>
-      </div>
-    );
-  }
-
-  if (!isOpen) {
-    return (
-      <div className="space-y-6">
-        {title}
-        {completed && (
-          <p
-            role="status"
-            className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-emerald-300 bg-emerald-50 px-5 py-3.5 text-sm text-emerald-900"
-          >
-            <CheckCircle2 className="h-5 w-5 text-emerald-700" aria-hidden="true" />
-            <span className="font-semibold tabular-nums">
-              Sale complete: {formatRupees(completed.total)}
-            </span>
-            <span>
-              {completed.units} {completed.units === 1 ? 'unit' : 'units'} taken out of stock.
-            </span>
-          </p>
-        )}
-        <section className={CARD_CLASS}>
-          <h2 className={CARD_TITLE_CLASS}>New Bill</h2>
-          <div className="px-5 pb-6 pt-1 sm:px-6">
-            {isScanner && (
-              <p role="status" className="mt-3 text-sm text-slate-600">
-                This phone is connected as the scanner. The camera opens when the bill starts.
-              </p>
-            )}
-            <CustomerForm
-              initialName=""
-              initialPhone=""
-              submitLabel="Start bill"
-              onSubmit={saveCustomer}
-              onSkip={() => saveCustomer('', '')}
-            />
-            {problemMessage}
-          </div>
-        </section>
-        <RecentBills shopId={shopId} />
-      </div>
-    );
-  }
-
+const BillClock: React.FC = () => {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 10000);
+    return () => window.clearInterval(timer);
+  }, []);
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        {title}
-        <button
-          type="button"
-          disabled={saving}
-          onClick={async () => setProblem((await onClearBill()) ?? '')}
-          className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-red-300 hover:text-red-700 disabled:opacity-60"
-        >
-          {lines.length > 0 ? 'Clear bill' : 'Cancel bill'}
-        </button>
-      </div>
-
-      {/* On phones the total is pinned to the bottom of the screen, which needs one flex column. */}
-      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6">
-        <section className={`${CARD_CLASS} lg:col-start-1 lg:row-start-1`}>
-          <h2 className={CARD_TITLE_CLASS}>Scan Items</h2>
-          <div className="px-5 pb-5 pt-1 sm:px-6">
-            <BarcodeScanInput
-              onScan={(barcode) => void handleScan(barcode)}
-              defaultMethod={method}
-              onMethodChange={setMethod}
-              cameraPanel={
-                ownCamera ? undefined : (
-                  <ConnectPhone
-                    connected={bill.phoneConnected}
-                    onUseThisCamera={() => setOwnCamera(true)}
-                  />
-                )
-              }
-            />
-            {problemMessage}
-          </div>
-        </section>
-
-        <section className={`${CARD_CLASS} lg:col-start-1 lg:row-start-2`}>
-          <h2 className={CARD_TITLE_CLASS}>Items</h2>
-          {lines.length === 0 ? (
-            <p role="status" className="px-6 py-12 text-center text-sm text-slate-600">
-              No items yet. Scan a barcode to add the first one.
-            </p>
-          ) : (
-            <table className="block w-full text-sm sm:table">
-              <thead className="hidden sm:table-header-group">
-                <tr className="border-b border-slate-200 bg-slate-50 text-left text-[13px] text-slate-600">
-                  <th scope="col" className="py-2.5 pl-6 pr-3 font-medium">
-                    Item
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-medium">
-                    Price
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 text-center font-medium">
-                    Quantity
-                  </th>
-                  <th scope="col" className="py-2.5 pl-3 pr-6 text-right font-medium">
-                    Amount
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="block divide-y divide-slate-200 sm:table-row-group">
-                {lines.map(({ variant, product, quantity }) => (
-                  <tr
-                    key={variant.id}
-                    className="flex flex-wrap items-center justify-between gap-y-3 px-5 py-4 sm:table-row sm:px-0 sm:py-0"
-                  >
-                    <td className="w-full sm:w-auto sm:py-3 sm:pl-6 sm:pr-3">
-                      <div className="flex items-center gap-3.5">
-                        <ProductThumbnail
-                          src={product?.image_url}
-                          alt={product?.name ?? ''}
-                          size="md"
-                        />
-                        <div className="min-w-0">
-                          <p className="font-semibold text-slate-900">{product?.name}</p>
-                          <p className="text-[13px] text-slate-600">
-                            {variant.label}
-                            <span className="tabular-nums sm:hidden">
-                              {' '}
-                              · {formatRupees(variant.price_rupees)}
-                            </span>
-                          </p>
-                          {quantity > variant.stock_quantity && (
-                            <p className="text-[13px] font-medium text-red-700">
-                              Only {variant.stock_quantity} in stock
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="hidden px-3 text-right tabular-nums text-slate-700 sm:table-cell">
-                      {formatRupees(variant.price_rupees)}
-                    </td>
-                    <td className="sm:px-3">
-                      <div className="mx-auto flex w-fit items-center overflow-hidden rounded-md border border-slate-300">
-                        <button
-                          type="button"
-                          disabled={saving}
-                          onClick={() => changeQuantity(variant.id, -1)}
-                          aria-label={`One less ${product?.name}`}
-                          className={STEP_BUTTON_CLASS}
-                        >
-                          {quantity === 1 ? (
-                            <Trash2 className="h-3.5 w-3.5" />
-                          ) : (
-                            <Minus className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                        <span className="flex h-9 min-w-10 items-center justify-center border-x border-slate-300 px-2 font-semibold tabular-nums text-slate-900">
-                          {quantity}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={saving || quantity + 1 > variant.stock_quantity}
-                          onClick={() => changeQuantity(variant.id, 1)}
-                          aria-label={`One more ${product?.name}`}
-                          className={STEP_BUTTON_CLASS}
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                    <td className="text-right font-semibold tabular-nums text-slate-900 sm:pl-3 sm:pr-6">
-                      {formatRupees(quantity * variant.price_rupees)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
-
-        <section className={`${CARD_CLASS} order-first lg:hidden`}>{customer}</section>
-
-        <section
-          aria-label="Bill summary"
-          className={`${CARD_CLASS} sticky bottom-3 z-10 shadow-lg shadow-slate-900/10 lg:bottom-auto lg:top-6 lg:col-start-2 lg:row-start-1 lg:row-end-3 lg:shadow-none`}
-        >
-          <div className="hidden border-b border-slate-200 lg:block">{customer}</div>
-          <div className="flex items-center justify-between gap-4 p-4 lg:block lg:p-6">
-            <div className="min-w-0">
-              <div className="lg:flex lg:items-baseline lg:justify-between">
-                <p className="text-sm text-slate-600">
-                  Total ({units} {units === 1 ? 'unit' : 'units'})
-                </p>
-                <p className="font-display text-2xl font-bold tracking-tight tabular-nums text-slate-900 lg:text-[1.75rem]">
-                  {formatRupees(total)}
-                </p>
-              </div>
-              {lines.length > 0 && (
-                <p className="text-xs text-slate-600 lg:mt-1.5 lg:text-right lg:text-[13px]">
-                  Includes {formatRupees(gst.total)} GST
-                  {gst.missing > 0 && (
-                    <span className="block font-medium text-amber-700">
-                      {gst.missing} {gst.missing === 1 ? 'item has' : 'items have'} no GST rate
-                    </span>
-                  )}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={handleComplete}
-              disabled={saving || hasShortage || lines.length === 0}
-              className="shrink-0 rounded-md bg-emerald-700 px-6 py-3 text-[15px] font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600 lg:mt-5 lg:w-full"
-            >
-              {saving ? 'Saving…' : 'Complete Sale'}
-            </button>
-          </div>
-        </section>
-      </div>
-    </div>
+    <span className="flex items-center gap-1 whitespace-nowrap text-[10px] tabular-nums text-slate-600">
+      <Clock className="h-3 w-3" aria-hidden="true" />
+      {formatBillTime(now)}
+    </span>
   );
 };

@@ -2,12 +2,12 @@ export type PeriodInterval = 'daily' | 'monthly' | 'yearly';
 
 export type ChartMetric = 'revenue' | 'units';
 
-/** Shop bills do not record how the customer paid. */
-export type PaymentMethod = 'UPI / Online' | 'COD' | 'Shop bill';
+/** 'Shop bill' is for older bills, which did not record how the customer paid. */
+export type PaymentMethod = 'UPI / Online' | 'COD' | 'Cash' | 'Shop bill';
 
 export type TransactionStatus = 'Completed' | 'Pending' | 'Cancelled';
 
-export type TransactionFilter = 'All' | 'Online' | 'COD' | 'Completed';
+export type TransactionFilter = 'All' | 'Online' | 'Cash' | 'Completed';
 
 export interface TransactionItem {
   /** The pack, or its name when the pack no longer exists. */

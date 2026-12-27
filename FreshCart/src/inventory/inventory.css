@@ -53,6 +53,13 @@
     overflow: visible !important;
   }
 
+  /* Thermal printers have no grey or colours. */
+  .thermal-receipt,
+  .thermal-receipt * {
+    color: #000000 !important;
+    border-color: #000000 !important;
+  }
+
   .print-sticker-grid {
     display: flex !important;
     flex-wrap: wrap !important;

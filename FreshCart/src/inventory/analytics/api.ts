@@ -2,8 +2,10 @@ import { Order, ORDER_STATUS_LABELS, orderCharges, OrderStatus } from '@/lib/ord
 import { supabase } from '@/lib/supabase';
 
 import { fetchAll } from '../api';
-import type { Sale } from '../types/inventory';
-import type { Transaction, TransactionItem, TransactionStatus } from './types';
+import type { PaymentMode, Sale } from '../types/inventory';
+import { billNumber, saleItemTotal } from '../utils/bill';
+import { round } from '../utils/gst';
+import type { PaymentMethod, Transaction, TransactionItem, TransactionStatus } from './types';
 
 type OrderRow = Pick<
   Order,
@@ -55,6 +57,8 @@ function toItem(
   return { productKey, name, packSize, quantity, unitPrice, lineTotal };
 }
 
+const BILL_PAYMENTS: Record<PaymentMode, PaymentMethod> = { cash: 'Cash', upi: 'UPI / Online' };
+
 function fromSale(sale: Sale): Transaction {
   const items = sale.items.map((item) => ({
     ...toItem(
@@ -63,26 +67,28 @@ function fromSale(sale: Sale): Transaction {
       item.label,
       item.quantity,
       item.price,
-      item.price * item.quantity
+      saleItemTotal(item)
     ),
     gstRate: item.gst_rate,
     hsnCode: item.hsn_code,
   }));
+  const roundOff = sale.round_off ?? 0;
   return {
     id: sale.id,
-    reference: `BILL-${sale.id.slice(0, 8).toUpperCase()}`,
+    reference: billNumber(sale),
     customerName: sale.customer_name ?? 'Walk-in customer',
     customerPhone: sale.customer_phone,
     channel: 'Shop bill',
     date: new Date(sale.created_at),
-    paymentMethod: 'Shop bill',
+    paymentMethod: sale.payment_method ? BILL_PAYMENTS[sale.payment_method] : 'Shop bill',
     isPaid: true,
     status: 'Completed',
     stage: 'Sold in the shop',
     items,
-    subtotal: sale.total_rupees,
+    subtotal: round(sale.total_rupees - roundOff),
+    // Already taken off the items.
     discount: 0,
-    charges: [],
+    charges: roundOff === 0 ? [] : [{ label: 'Round off', amount: roundOff }],
     totalAmount: sale.total_rupees,
   };
 }
@@ -129,7 +135,8 @@ export async function loadTransactions(businessId: string): Promise<Transaction[
     fetchAll<Sale>((from, to) =>
       supabase
         .from('sales')
-        .select('id, customer_name, customer_phone, items, total_rupees, created_at')
+        // Everything, so the page still loads before the newest columns are added.
+        .select('*')
         .eq('business_id', businessId)
         .order('created_at', { ascending: false })
         .order('id')

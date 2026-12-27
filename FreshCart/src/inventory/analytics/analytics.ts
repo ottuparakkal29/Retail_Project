@@ -200,7 +200,7 @@ export function itemsSummary({ items }: Transaction): string {
 
 function matches(transaction: Transaction, filter: TransactionFilter, query: string): boolean {
   if (filter === 'Online' && transaction.paymentMethod !== 'UPI / Online') return false;
-  if (filter === 'COD' && transaction.paymentMethod !== 'COD') return false;
+  if (filter === 'Cash' && !['COD', 'Cash'].includes(transaction.paymentMethod)) return false;
   if (filter === 'Completed' && transaction.status !== 'Completed') return false;
   return [
     transaction.customerName,

@@ -15,7 +15,10 @@ import {
   adjustStock,
   changeBillItem,
   clearBill,
-  completeBill,
+  finishBill,
+  FinishedBill,
+  setBillCustomer,
+  setBillItemDiscount,
   createProduct,
   deleteProducts,
   errorCode,
@@ -30,17 +33,16 @@ import {
   setProductImage,
   setStock,
   Shop,
-  startBill,
   subscribeToChanges,
   uploadProductImage,
 } from './api';
 import {
   ActiveTab,
-  BillItem,
   OpenBill,
   PrintableLabelItem,
   Product,
   ProductVariant,
+  Sale,
   StockMutationResult,
   ToastMessage,
   TransactionReason,
@@ -68,6 +70,7 @@ const EMPTY_BILL: OpenBill = {
   customerName: '',
   customerPhone: '',
   phoneConnected: false,
+  nextBillNumber: '',
   items: [],
 };
 
@@ -462,10 +465,10 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
     [refresh, refreshBill]
   );
 
-  const handleCompleteSale = useCallback(
-    async (items: BillItem[]): Promise<string | null> => {
+  const handleFinishBill = useCallback(
+    async (finished: FinishedBill): Promise<{ sale: Sale } | { error: string }> => {
       try {
-        const changes = await completeBill(items);
+        const { changes, sale } = await finishBill(finished);
         const sold = new Map(changes.map(({ variant }) => [variant.id, variant]));
         const newIds = new Set(changes.map(({ transaction }) => transaction.id));
         setStore((prev) => ({
@@ -479,7 +482,9 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
         // Also makes any older bill still loading get ignored.
         billLoad.current.shown = ++billLoad.current.started;
         setBill((prev) => ({ ...EMPTY_BILL, phoneConnected: prev?.phoneConnected ?? false }));
-        return null;
+        // For the next bill's number.
+        refreshBill().catch(() => {});
+        return { sale };
       } catch (error) {
         const code = errorCode(error);
         if (code === 'BILL_CHANGED') {
@@ -488,9 +493,11 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
         if (code === 'INSUFFICIENT_STOCK' || code === 'NOT_FOUND') {
           // Marks the short items on the bill with their real stock.
           await refresh().catch(() => {});
-          return 'Nothing was sold: some items no longer have enough stock. Check the bill.';
+          return {
+            error: 'Nothing was sold: some items no longer have enough stock. Check the bill.',
+          };
         }
-        return errorMessage(error);
+        return { error: errorMessage(error) };
       }
     },
     [refresh, refreshBill]
@@ -612,14 +619,18 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               products={store.products}
               variants={store.variants}
               shopId={shop.id}
+              shopName={shop.name}
               bill={bill}
               onScannerChange={setIsScanner}
-              onStartBill={(name, phone) => updateBill(() => startBill(name, phone))}
+              onSetCustomer={(name, phone) => updateBill(() => setBillCustomer(name, phone))}
               onChangeItem={(variantId, delta) =>
                 updateBill(() => changeBillItem(variantId, delta))
               }
+              onSetDiscount={(variantId, value, isPercent) =>
+                updateBill(() => setBillItemDiscount(variantId, value, isPercent))
+              }
               onClearBill={() => updateBill(clearBill)}
-              onCompleteSale={handleCompleteSale}
+              onFinishBill={handleFinishBill}
             />
           )}
 

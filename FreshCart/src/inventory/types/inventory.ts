@@ -93,7 +93,12 @@ export type ActiveTab = 'inventory' | 'create' | 'billing' | 'orders' | 'analyti
 export interface BillItem {
   variantId: string;
   quantity: number;
+  /** In rupees for the whole line, or percent. */
+  discount: number;
+  discountIsPercent: boolean;
 }
+
+export type PaymentMode = 'cash' | 'upi';
 
 /** The shop's open bill, shared by all its devices. */
 export interface OpenBill {
@@ -102,6 +107,8 @@ export interface OpenBill {
   customerName: string;
   customerPhone: string;
   phoneConnected: boolean;
+  /** The number this bill gets when it is saved. */
+  nextBillNumber: string;
   items: BillItem[];
 }
 
@@ -119,9 +126,36 @@ export interface Sale {
     // Missing on bills from before GST was recorded.
     gst_rate?: number | null;
     hsn_code?: string | null;
+    /** In rupees, for the whole line. Missing on older bills. */
+    discount?: number;
   }[];
+  unit_count: number;
   total_rupees: number;
+  // Empty on bills from before these were saved.
+  bill_number?: string | null;
+  payment_method?: PaymentMode | null;
+  /** What the customer handed over, when it was typed in. */
+  cash_received?: number | null;
+  /** Already part of total_rupees. */
+  round_off?: number | null;
   created_at: string;
+}
+
+/** All the shop's bills added up. */
+export interface SavedBillTotals {
+  count: number;
+  total: number;
+  upi_count: number;
+  upi: number;
+  cash_count: number;
+  cash: number;
+}
+
+/** For the top of a receipt. */
+export interface ShopReceiptDetails {
+  gstin: string | null;
+  address: string | null;
+  district: string | null;
 }
 
 export interface StockMutationResult {
