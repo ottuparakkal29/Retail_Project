@@ -29,7 +29,7 @@ const IMAGE_BUCKET = 'product-images';
 type PageResult = { data: unknown[] | null; error: unknown };
 
 // Supabase returns at most 1000 rows per request, so read page by page.
-async function fetchAll<T>(getPage: (from: number, to: number) => PromiseLike<PageResult>) {
+export async function fetchAll<T>(getPage: (from: number, to: number) => PromiseLike<PageResult>) {
   const rows: T[] = [];
   for (;;) {
     const { data, error } = await getPage(rows.length, rows.length + PAGE_SIZE - 1);

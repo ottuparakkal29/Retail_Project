@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import {
+  ChartLine,
   ClipboardList,
   LogOut,
   Menu,
@@ -16,6 +17,7 @@ const NAV_ITEMS: { id: ActiveTab; label: string; Icon: typeof Package }[] = [
   { id: 'create', label: 'Create Product', Icon: PlusSquare },
   { id: 'billing', label: 'Billing', Icon: ReceiptText },
   { id: 'orders', label: 'Orders', Icon: ShoppingBag },
+  { id: 'analytics', label: 'Analytics', Icon: ChartLine },
   { id: 'audit', label: 'Audit & Labels', Icon: ClipboardList },
 ];
 
