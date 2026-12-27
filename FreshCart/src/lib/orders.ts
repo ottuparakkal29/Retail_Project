@@ -273,6 +273,18 @@ export function watchOrders(
   };
 }
 
+/** What the shop reads. */
+export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  pending: 'New',
+  accepted: 'Accepted',
+  preparing: 'Preparing',
+  ready_for_pickup: 'Ready for pickup',
+  out_for_delivery: 'Out for delivery',
+  delivered: 'Completed',
+  rejected: 'Rejected',
+  cancelled: 'Cancelled by customer',
+};
+
 /** What the customer reads. The shop has its own wording for the next step. */
 export function customerStatus(order: Order): { label: string; detail: string } {
   const shop = order.business_profiles?.business_name ?? 'The shop';
@@ -303,7 +315,12 @@ export function customerStatus(order: Order): { label: string; detail: string } 
 }
 
 /** Every charge on top of the items, for a bill. A discount is negative. */
-export function orderCharges(order: Order): { label: string; amount: number }[] {
+export function orderCharges(
+  order: Pick<
+    Order,
+    'coupon_code' | 'discount_amount' | 'delivery_charge' | 'handling_fee' | 'tip_amount'
+  >
+): { label: string; amount: number }[] {
   return [
     { label: `Coupon (${order.coupon_code})`, amount: -order.discount_amount },
     { label: 'Delivery', amount: order.delivery_charge },

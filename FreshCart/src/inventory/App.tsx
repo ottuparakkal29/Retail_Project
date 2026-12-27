@@ -51,6 +51,7 @@ import { InventoryDashboard } from './components/InventoryDashboard';
 import { CreateProductView } from './components/CreateProductView';
 import { BillingView } from './components/BillingView';
 import { OrdersView } from './components/OrdersView';
+import { AnalyticsView } from './analytics/AnalyticsView';
 import { AuditAndLabelsView } from './components/AuditAndLabelsView';
 import { PrintLabelModal } from './components/PrintLabelModal';
 import { BarcodeLabel } from './components/BarcodeLabel';
@@ -522,7 +523,20 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
 
       {/* Main Content Viewport */}
       <div className="flex flex-1 flex-col lg:pl-60 no-print">
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 py-7 no-print">
+        {/* Has its own top bar, so it sits outside the padded page. */}
+        {activeTab === 'analytics' && (
+          <AnalyticsView
+            shopId={shop.id}
+            products={store.products}
+            variants={store.variants}
+            onToast={addToast}
+          />
+        )}
+
+        <main
+          hidden={activeTab === 'analytics'}
+          className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 py-7 no-print"
+        >
           {activeTab === 'inventory' && (
             <InventoryDashboard
               products={store.products}

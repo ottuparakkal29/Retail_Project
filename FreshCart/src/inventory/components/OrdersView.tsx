@@ -4,6 +4,7 @@ import {
   formatOrderTime,
   isOpenOrder,
   Order,
+  ORDER_STATUS_LABELS,
   orderCharges,
   OrderStatus,
   slotText,
@@ -29,17 +30,6 @@ const FILTERS: { id: Filter; label: string; empty: string }[] = [
   { id: 'active', label: 'In progress', empty: 'No orders in progress.' },
   { id: 'finished', label: 'Finished', empty: 'No finished orders yet.' },
 ];
-
-const STATUS_LABELS: Record<OrderStatus, string> = {
-  pending: 'New',
-  accepted: 'Accepted',
-  preparing: 'Preparing',
-  ready_for_pickup: 'Ready for pickup',
-  out_for_delivery: 'Out for delivery',
-  delivered: 'Completed',
-  rejected: 'Rejected',
-  cancelled: 'Cancelled by customer',
-};
 
 const REJECT_REASONS = ['Item not available', 'Shop is closed', 'Too far to deliver'];
 
@@ -167,7 +157,7 @@ const OrderCard: React.FC<
           </p>
         </div>
         <p className="shrink-0 text-right text-sm font-semibold text-slate-900">
-          {STATUS_LABELS[order.status]}
+          {ORDER_STATUS_LABELS[order.status]}
           <span className="block text-[13px] font-normal text-slate-600">
             {order.fulfillment_type === 'pickup' ? 'Collect from shop' : 'Home delivery'}
           </span>
