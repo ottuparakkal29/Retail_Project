@@ -55,11 +55,28 @@ export function calculateItemGst({
   };
 }
 
+export interface GstItem {
+  amount: number;
+  rate: number | null | undefined;
+}
+
+/** Takes a bill's discount off its items in proportion, as GST is due on what is really paid. */
+function spreadDiscount(items: GstItem[], discount: number): GstItem[] {
+  let discountLeft = discount;
+  let amountLeft = items.reduce((sum, item) => sum + item.amount, 0);
+  return items.map((item) => {
+    const share = amountLeft > 0 ? round((discountLeft * item.amount) / amountLeft) : 0;
+    discountLeft -= share;
+    amountLeft -= item.amount;
+    return { ...item, amount: item.amount - share };
+  });
+}
+
 /** The GST in a bill, one line per rate. `missing` counts items without a rate. */
-export function billGst(items: { amount: number; rate: number | null | undefined }[]) {
+export function billGst(items: GstItem[], discount = 0) {
   const amounts = new Map<number, number>();
   let missing = 0;
-  for (const { amount, rate } of items) {
+  for (const { amount, rate } of spreadDiscount(items, discount)) {
     if (rate === null || rate === undefined) missing++;
     else amounts.set(rate, (amounts.get(rate) ?? 0) + amount);
   }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { errorMessage } from '@/inventory/api';
+import { GstSummary } from '@/inventory/components/GstSummary';
 import {
   customerStatus,
   formatOrderTime,
@@ -112,6 +113,13 @@ export function OrdersPanel({ orders, onChanged }: OrdersPanelProps) {
                     <span className="tabular-nums">{formatRupees(charge.amount)}</span>
                   </li>
                 ))}
+                <GstSummary
+                  items={order.order_items.map((item) => ({
+                    amount: item.total_price,
+                    rate: item.gst_rate,
+                  }))}
+                  discount={order.discount_amount}
+                />
               </ul>
               <p className="mt-2 flex justify-between text-sm font-bold text-[#111827]">
                 <span>Total</span>
