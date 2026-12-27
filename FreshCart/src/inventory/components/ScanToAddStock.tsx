@@ -16,6 +16,8 @@ interface ScanToAddStockProps {
     delta: number,
     reason: TransactionReason
   ) => Promise<StockMutationResult>;
+  /** Opens one box from stock. Resolves to true when saved. */
+  onOpenCarton: (cartonId: string, unitId: string) => Promise<boolean>;
   /** Called with a barcode no item uses yet, so the new-product form can take it. */
   onUnknownBarcode: (barcode: string) => void;
 }
@@ -28,10 +30,13 @@ export const ScanToAddStock: React.FC<ScanToAddStockProps> = ({
   products,
   variants,
   onAddStock,
+  onOpenCarton,
   onUnknownBarcode,
 }) => {
   const [variantId, setVariantId] = useState<string | null>(null);
   const [units, setUnits] = useState('');
+  // The single pack a scanned box is opened into, when the shop picked another than the first.
+  const [chosenUnitId, setChosenUnitId] = useState('');
   const [saving, setSaving] = useState(false);
   // State updates too late to stop a second submit in the same moment; a ref does not.
   const savingRef = useRef(false);
@@ -40,13 +45,19 @@ export const ScanToAddStock: React.FC<ScanToAddStockProps> = ({
 
   const variant = variants.find((v) => v.id === variantId);
   const product = products.find((p) => p.id === variant?.product_id);
+  const isBox = !!variant && variant.pack_quantity > 1;
+  const singles = isBox
+    ? variants.filter((v) => v.product_id === variant.product_id && v.pack_quantity === 1)
+    : [];
+  const single = singles.find((v) => v.id === chosenUnitId) ?? singles[0];
 
   const handleScan = (scanned: string) => {
     setMessage(null);
     const match = findByBarcode(variants, scanned);
     if (match) {
       playScanBeep('success');
-      setUnits('');
+      setUnits(match.pack_quantity > 1 ? '1' : '');
+      setChosenUnitId('');
       setVariantId(match.id);
       return;
     }
@@ -60,31 +71,48 @@ export const ScanToAddStock: React.FC<ScanToAddStockProps> = ({
     return 'stop' as const;
   };
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const finish = (text: string) => {
+    setMessage({ ok: true, text });
+    setVariantId(null);
+    codeRef.current?.focus();
+  };
+
+  /** Adds what was typed. Boxes go in as single units when `unpack` is true. */
+  const add = async (unpack: boolean) => {
     if (!variant || savingRef.current) return;
+    const target = unpack && single ? single : variant;
     const quantity = Number(units);
     // The upper limit catches a barcode scanned into the units box by mistake.
     if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 100000) {
-      setMessage({ ok: false, text: 'Enter the number of units as a whole number, 1 to 100000.' });
+      setMessage({ ok: false, text: `Enter the number of ${isBox ? 'boxes' : 'units'} as a whole number, 1 to 100000.` });
       return;
     }
     savingRef.current = true;
     setSaving(true);
-    const result = await onAddStock(variant.id, quantity, 'RESTOCK');
+    const added = target === variant ? quantity : quantity * variant.pack_quantity;
+    const result = await onAddStock(target.id, added, 'RESTOCK');
     savingRef.current = false;
     setSaving(false);
     if (!result.ok || !result.variant) {
       setMessage({ ok: false, text: result.message ?? 'Stock was not added. Please try again.' });
       return;
     }
-    setMessage({
-      ok: true,
-      text: `Added ${quantity} to ${product?.name ?? 'item'} (${result.variant.label}). Now ${result.variant.stock_quantity} in stock.`,
-    });
-    setVariantId(null);
-    codeRef.current?.focus();
+    finish(
+      `Added ${added} to ${product?.name ?? 'item'} (${result.variant.label}). Now ${result.variant.stock_quantity} in stock.`
+    );
   };
+
+  const openFromStock = async () => {
+    if (!variant || !single || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    const opened = await onOpenCarton(variant.id, single.id);
+    savingRef.current = false;
+    setSaving(false);
+    if (opened) finish(`Opened 1 ${variant.label}: ${variant.pack_quantity} added to ${single.label}.`);
+  };
+
+  const boxUnits = isBox && Number(units) > 0 ? Number(units) * variant.pack_quantity : 0;
 
   return (
     <section className="rounded-lg border border-slate-200 bg-white p-6">
@@ -107,7 +135,10 @@ export const ScanToAddStock: React.FC<ScanToAddStockProps> = ({
       {variant && (
         <form
           key={variant.id}
-          onSubmit={handleAdd}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void add(isBox);
+          }}
           noValidate
           className="mt-4 flex flex-wrap items-center gap-4 rounded-md border border-emerald-200 bg-[#F0FDF4] p-4"
         >
@@ -117,8 +148,23 @@ export const ScanToAddStock: React.FC<ScanToAddStockProps> = ({
             <p className="text-xs text-slate-600">
               {variant.label} · {formatRupees(variant.price_rupees)} · {variant.stock_quantity} in
               stock now
+              {isBox && ` · ${variant.pack_quantity} units inside`}
             </p>
           </div>
+          {singles.length > 1 && (
+            <select
+              value={single?.id}
+              onChange={(e) => setChosenUnitId(e.target.value)}
+              aria-label="Unpack into"
+              className={INPUT_CLASS}
+            >
+              {singles.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          )}
           <input
             type="number"
             inputMode="numeric"
@@ -126,8 +172,8 @@ export const ScanToAddStock: React.FC<ScanToAddStockProps> = ({
             autoFocus
             value={units}
             onChange={(e) => setUnits(e.target.value)}
-            placeholder="Units"
-            aria-label="Units to add"
+            placeholder={isBox ? 'Boxes' : 'Units'}
+            aria-label={isBox ? 'Boxes to add' : 'Units to add'}
             className={`${INPUT_CLASS} w-28`}
           />
           <button
@@ -136,8 +182,24 @@ export const ScanToAddStock: React.FC<ScanToAddStockProps> = ({
             className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 transition-colors disabled:opacity-60 whitespace-nowrap"
           >
             <PackagePlus className="h-4 w-4" />
-            {saving ? 'Adding…' : 'Add Stock'}
+            {saving
+              ? 'Adding…'
+              : single
+                ? `Unpack into Single Units (+${boxUnits})`
+                : isBox
+                  ? 'Add as Boxes'
+                  : 'Add Stock'}
           </button>
+          {single && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void add(false)}
+              className="rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
+            >
+              Keep as Boxes
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -150,6 +212,24 @@ export const ScanToAddStock: React.FC<ScanToAddStockProps> = ({
           >
             <X className="h-4 w-4" />
           </button>
+          {single && variant.stock_quantity >= 1 && (
+            <p className="basis-full text-xs text-slate-700">
+              Is this box already counted in your stock?{' '}
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void openFromStock()}
+                className="font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-900 disabled:opacity-60"
+              >
+                Open 1 box from stock
+              </button>
+            </p>
+          )}
+          {isBox && !single && (
+            <p className="basis-full text-xs text-slate-700">
+              This product has no single pack, so the box cannot be unpacked.
+            </p>
+          )}
         </form>
       )}
 

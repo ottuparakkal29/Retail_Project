@@ -53,16 +53,18 @@ function toItem(
 }
 
 function fromSale(sale: Sale): Transaction {
-  const items = sale.items.map((item) =>
-    toItem(
+  const items = sale.items.map((item) => ({
+    ...toItem(
       item.variant_id,
       item.name,
       item.label,
       item.quantity,
       item.price,
       item.price * item.quantity
-    )
-  );
+    ),
+    gstRate: item.gst_rate,
+    hsnCode: item.hsn_code,
+  }));
   return {
     id: sale.id,
     reference: `BILL-${sale.id.slice(0, 8).toUpperCase()}`,

@@ -10,6 +10,7 @@ import {
   PackagePlus,
 } from 'lucide-react';
 import {
+  HsnCode,
   PrintableLabelItem,
   Product,
   ProductVariant,
@@ -17,8 +18,10 @@ import {
   TransactionReason,
 } from '../types/inventory';
 import { formatRupees, getStockStatus } from '../utils/format';
+import { calculateItemGst } from '../utils/gst';
 import { DeleteProductsModal } from './DeleteProductsModal';
 import { EditableNumber } from './EditableNumber';
+import { ProductGst } from './ProductGst';
 import { ProductThumbnail } from './ProductThumbnail';
 import { StockStatusLabel } from './StockStatusLabel';
 
@@ -29,6 +32,8 @@ interface InventoryDashboardProps {
   // Each resolves to true when saved.
   onSetStock: (variantId: string, quantity: number) => Promise<boolean>;
   onSetPrice: (variantId: string, price: number) => Promise<boolean>;
+  onSetGst: (productId: string, hsnCode: string, isTaxInclusive: boolean) => Promise<boolean>;
+  hsnCodes: HsnCode[];
   onDeleteProducts: (productIds: string[]) => Promise<boolean>;
   onOpenPrintModal: (items: PrintableLabelItem[]) => void;
   onNavigateCreate: () => void;
@@ -42,6 +47,8 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   onAdjustStock,
   onSetStock,
   onSetPrice,
+  onSetGst,
+  hsnCodes,
   onDeleteProducts,
   onOpenPrintModal,
   onNavigateCreate,
@@ -50,6 +57,7 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set(products.map((p) => p.id)));
+  const [missingGstOnly, setMissingGstOnly] = useState(false);
   // Tick boxes are shown only after pressing Delete items.
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -71,6 +79,8 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
     }
     return map;
   }, [variants]);
+
+  const missingGstCount = products.filter((p) => p.gst_rate === null).length;
 
   const metrics = useMemo(() => {
     let totalUnits = 0;
@@ -114,12 +124,13 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
 
         const categoryOk = categoryFilter === 'ALL' || product.category === categoryFilter;
         if (!categoryOk) return null;
+        if (missingGstOnly && product.gst_rate !== null) return null;
         if (matchingVariants.length === 0) return null;
 
         return { product, variants: matchingVariants, allVariants: allProductVariants };
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-  }, [products, variantsByProduct, searchQuery, categoryFilter, statusFilter]);
+  }, [products, variantsByProduct, searchQuery, categoryFilter, statusFilter, missingGstOnly]);
 
   // Only what is on screen counts, so a filter never hides something about to be deleted.
   const selectedProducts = filteredProducts
@@ -182,10 +193,14 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
     setSearchQuery('');
     setCategoryFilter('ALL');
     setStatusFilter('ALL');
+    setMissingGstOnly(false);
   };
 
   const hasActiveFilters =
-    searchQuery.trim() !== '' || categoryFilter !== 'ALL' || statusFilter !== 'ALL';
+    searchQuery.trim() !== '' ||
+    categoryFilter !== 'ALL' ||
+    statusFilter !== 'ALL' ||
+    missingGstOnly;
 
   return (
     <div className="space-y-6">
@@ -244,6 +259,23 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
           <p className="mt-0.5 text-xs text-slate-500">Low stock / Out of stock</p>
         </div>
       </div>
+
+      {(missingGstCount > 0 || missingGstOnly) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
+          <span>
+            {missingGstCount === 0
+              ? 'Every product has a GST rate now.'
+              : `${missingGstCount} ${missingGstCount === 1 ? 'product has' : 'products have'} no GST rate yet.`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setMissingGstOnly((only) => !only)}
+            className="font-semibold underline underline-offset-2 hover:text-amber-700"
+          >
+            {missingGstOnly ? 'Show all products' : 'Show only these'}
+          </button>
+        </div>
+      )}
 
       {/* Filters & search toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -461,6 +493,16 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                           <p className="text-xs text-slate-500">Price range</p>
                           <p className="text-sm font-medium text-slate-900 tabular-nums">{priceRange}</p>
                         </div>
+                        <div className="hidden min-w-[56px] md:block">
+                          <p className="text-xs text-slate-500">GST</p>
+                          <p
+                            className={`text-sm font-medium tabular-nums ${
+                              product.gst_rate === null ? 'text-amber-700' : 'text-slate-900'
+                            }`}
+                          >
+                            {product.gst_rate === null ? 'Not set' : `${product.gst_rate}%`}
+                          </p>
+                        </div>
                         <div className="min-w-[80px]">
                           <p className="text-xs text-slate-500">Total stock</p>
                           <p className="text-sm font-semibold text-slate-900 tabular-nums">
@@ -487,13 +529,15 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                   {/* Expanded Variants Table */}
                   {isExpanded && (
                     <div className="border-t border-slate-100 bg-slate-50/40 overflow-x-auto">
-                      <table className="w-full min-w-[780px] text-left border-collapse">
+                      <ProductGst product={product} hsnCodes={hsnCodes} onSave={onSetGst} />
+                      <table className="w-full min-w-[900px] text-left border-collapse border-t border-slate-200/80">
                         <thead>
                           <tr className="border-b border-slate-200/80 text-xs font-medium text-slate-500">
                             <th className="py-2.5 pl-14 pr-4">Variant</th>
                             <th className="py-2.5 px-4">SKU</th>
                             <th className="py-2.5 px-4">Barcode</th>
                             <th className="py-2.5 px-4 text-right">Price</th>
+                            <th className="py-2.5 px-4 text-right">GST</th>
                             <th className="py-2.5 px-4 text-right">Live Stock</th>
                             <th className="py-2.5 px-4">Status</th>
                             <th className="py-2.5 pl-4 pr-5 text-right">Actions</th>
@@ -509,6 +553,14 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                   ? 'bg-amber-50/75 hover:bg-amber-50'
                                   : 'bg-white hover:bg-slate-50/70';
 
+                            const gst =
+                              product.gst_rate === null
+                                ? null
+                                : calculateItemGst({
+                                    price: variant.price_rupees,
+                                    gstRate: product.gst_rate,
+                                  });
+
                             const isRestocking = restockingVariantId === variant.id;
 
                             return (
@@ -516,7 +568,10 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                 <td className="py-2.5 pl-14 pr-4">
                                   <p className="font-medium text-slate-900">{variant.label}</p>
                                   <p className="text-xs text-slate-500 tabular-nums">
-                                    {variant.weight_value} {variant.weight_unit} · Alert ≤{' '}
+                                    {variant.pack_quantity > 1
+                                      ? `${variant.pack_quantity} units inside`
+                                      : `${variant.weight_value} ${variant.weight_unit}`}{' '}
+                                    · Alert ≤{' '}
                                     {variant.low_stock_threshold}
                                   </p>
                                 </td>
@@ -533,8 +588,10 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                 </td>
                                 <td className="py-2.5 px-4 text-right font-mono text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
                                   <EditableNumber
-                                    value={variant.price_rupees}
-                                    display={formatRupees(variant.price_rupees)}
+                                    value={variant.base_price_rupees ?? variant.price_rupees}
+                                    display={formatRupees(
+                                      variant.base_price_rupees ?? variant.price_rupees
+                                    )}
                                     label={`price for ${variant.label}`}
                                     prefix="₹"
                                     decimals={2}
@@ -542,6 +599,28 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                     max={999999}
                                     onSave={(price) => onSetPrice(variant.id, price)}
                                   />
+                                  <p className="px-1.5 font-sans text-xs font-normal text-slate-500">
+                                    {variant.base_price_rupees
+                                      ? `Customer pays ${formatRupees(variant.price_rupees)}`
+                                      : 'With GST'}
+                                  </p>
+                                </td>
+                                <td className="py-2.5 px-4 text-right tabular-nums whitespace-nowrap">
+                                  {gst ? (
+                                    <>
+                                      <p className="font-medium text-slate-900">
+                                        {formatRupees(gst.gst)}
+                                        <span className="ml-1.5 text-xs font-normal text-slate-500">
+                                          {gst.rate}%
+                                        </span>
+                                      </p>
+                                      <p className="text-xs text-slate-500">
+                                        {formatRupees(gst.taxable)} before GST
+                                      </p>
+                                    </>
+                                  ) : (
+                                    <span className="text-xs font-medium text-amber-700">Not set</span>
+                                  )}
                                 </td>
                                 <td className="py-2.5 px-4 text-right whitespace-nowrap">
                                   <div className="inline-flex items-center gap-1.5">

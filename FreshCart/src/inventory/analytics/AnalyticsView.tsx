@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { watchOrders } from '@/lib/orders';
 
-import { errorMessage } from '../api';
+import { errorMessage, loadGstin } from '../api';
 import type { Product, ProductVariant, ToastMessage } from '../types/inventory';
 import { buildAnalytics, groupTransactions } from './analytics';
 import { loadTransactions } from './api';
@@ -25,6 +25,7 @@ const INTERVAL_OPTIONS: { value: PeriodInterval; label: string }[] = [
 
 interface AnalyticsViewProps {
   shopId: string;
+  shopName: string;
   products: Product[];
   variants: ProductVariant[];
   onToast: (toast: Omit<ToastMessage, 'id'>) => void;
@@ -32,6 +33,7 @@ interface AnalyticsViewProps {
 
 export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   shopId,
+  shopName,
   products,
   variants,
   onToast,
@@ -43,6 +45,22 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const [filter, setFilter] = useState<TransactionFilter>('All');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Transaction | null>(null);
+
+  const [gstin, setGstin] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    loadGstin().then(
+      (number) => {
+        if (!cancelled) setGstin(number);
+      },
+      () => {
+        // Receipts still open, without the number.
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [shopId]);
 
   // Only the newest load may update the screen.
   const loadId = useRef(0);
@@ -192,7 +210,14 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         )}
       </main>
 
-      {selected && <ReceiptDrawer transaction={selected} onClose={closeReceipt} />}
+      {selected && (
+        <ReceiptDrawer
+          transaction={selected}
+          shopName={shopName}
+          gstin={gstin}
+          onClose={closeReceipt}
+        />
+      )}
     </div>
   );
 };

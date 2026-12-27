@@ -2,16 +2,20 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Printer, X } from 'lucide-react';
 
+import { GstSummary } from '../components/GstSummary';
 import { formatRupees } from '../utils/format';
 import { formatDate, formatTime } from './analytics';
 import type { Transaction } from './types';
 
 interface ReceiptDrawerProps {
   transaction: Transaction;
+  shopName: string;
+  /** null when the shop has none saved. */
+  gstin: string | null;
   onClose: () => void;
 }
 
-export function ReceiptDrawer({ transaction, onClose }: ReceiptDrawerProps) {
+export function ReceiptDrawer({ transaction, shopName, gstin, onClose }: ReceiptDrawerProps) {
   const [copiedId, setCopiedId] = useState(false);
 
   useEffect(() => {
@@ -77,6 +81,10 @@ export function ReceiptDrawer({ transaction, onClose }: ReceiptDrawerProps) {
               Order Receipt
             </h2>
             <p className="mt-0.5 font-mono text-xs text-[#78716C]">{transaction.reference}</p>
+            <p className="mt-0.5 text-xs text-[#57534E]">
+              {shopName}
+              {gstin && ` · GSTIN ${gstin}`}
+            </p>
           </div>
           <button
             type="button"
@@ -173,6 +181,7 @@ export function ReceiptDrawer({ transaction, onClose }: ReceiptDrawerProps) {
                         </>
                       )}
                       {item.quantity} × {formatRupees(item.unitPrice)}
+                      {item.hsnCode && ` · HSN ${item.hsnCode}`}
                     </p>
                   </div>
                   <span className="shrink-0 font-semibold text-[#1C1917] tabular-nums">
@@ -199,6 +208,14 @@ export function ReceiptDrawer({ transaction, onClose }: ReceiptDrawerProps) {
                 <dd>{formatRupees(transaction.totalAmount)}</dd>
               </div>
             </dl>
+            <ul className="mt-4 space-y-1.5 text-xs text-[#57534E]">
+              <GstSummary
+                items={transaction.items.map((item) => ({
+                  amount: item.lineTotal,
+                  rate: item.gstRate,
+                }))}
+              />
+            </ul>
           </div>
         </div>
 

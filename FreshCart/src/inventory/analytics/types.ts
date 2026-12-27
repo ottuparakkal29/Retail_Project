@@ -17,6 +17,9 @@ export interface TransactionItem {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  /** Missing for online orders and for bills from before GST was recorded. */
+  gstRate?: number | null;
+  hsnCode?: string | null;
 }
 
 /** A completed shop bill or an online order. */
