@@ -562,6 +562,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
             shopName={shop.name}
             products={store.products}
             variants={store.variants}
+            hsnCodes={store.hsnCodes}
             onToast={addToast}
           />
         )}

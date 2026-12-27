@@ -3,10 +3,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { watchOrders } from '@/lib/orders';
 
 import { errorMessage, loadGstin } from '../api';
-import type { Product, ProductVariant, ToastMessage } from '../types/inventory';
+import type { HsnCode, Product, ProductVariant, ToastMessage } from '../types/inventory';
 import { buildAnalytics, groupTransactions } from './analytics';
 import { loadTransactions } from './api';
 import { exportToExcel } from './exportExcel';
+import { GstReport } from './GstReport';
 import { KpiSummaryGrid } from './KpiSummaryGrid';
 import { ReceiptDrawer } from './ReceiptDrawer';
 import { TopNav } from './TopNav';
@@ -28,6 +29,7 @@ interface AnalyticsViewProps {
   shopName: string;
   products: Product[];
   variants: ProductVariant[];
+  hsnCodes: HsnCode[];
   onToast: (toast: Omit<ToastMessage, 'id'>) => void;
 }
 
@@ -36,6 +38,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   shopName,
   products,
   variants,
+  hsnCodes,
   onToast,
 }) => {
   // null until they have loaded.
@@ -171,7 +174,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </p>
         )}
 
-        {analytics && (
+        {loaded && analytics && (
           <>
             <div className="mt-7">
               <KpiSummaryGrid metrics={analytics.metrics} topSeller={analytics.topSelling[0]} />
@@ -196,6 +199,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 onFilterChange={setFilter}
                 onSearchChange={setSearch}
                 onSelectTransaction={setSelected}
+              />
+            </div>
+
+            <div className="mt-6">
+              <GstReport
+                transactions={loaded.transactions}
+                hsnCodes={hsnCodes}
+                shopName={shopName}
+                gstin={gstin}
+                onToast={onToast}
               />
             </div>
 

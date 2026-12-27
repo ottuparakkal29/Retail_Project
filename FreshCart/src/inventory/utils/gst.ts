@@ -1,4 +1,4 @@
-const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+export const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 interface ItemGstInput {
   /** Per unit, in rupees. */
@@ -60,16 +60,25 @@ export interface GstItem {
   rate: number | null | undefined;
 }
 
-/** Takes a bill's discount off its items in proportion, as GST is due on what is really paid. */
-function spreadDiscount(items: GstItem[], discount: number): GstItem[] {
-  let discountLeft = discount;
-  let amountLeft = items.reduce((sum, item) => sum + item.amount, 0);
-  return items.map((item) => {
-    const share = amountLeft > 0 ? round((discountLeft * item.amount) / amountLeft) : 0;
-    discountLeft -= share;
-    amountLeft -= item.amount;
-    return { ...item, amount: item.amount - share };
+/** Splits a total in proportion to the amounts. The shares always add up to the total. */
+export function shareOut(total: number, amounts: number[]): number[] {
+  let totalLeft = total;
+  let amountLeft = amounts.reduce((sum, amount) => sum + amount, 0);
+  return amounts.map((amount) => {
+    const share = amountLeft > 0 ? round((totalLeft * amount) / amountLeft) : 0;
+    totalLeft -= share;
+    amountLeft -= amount;
+    return share;
   });
+}
+
+/** Takes a bill's discount off its items in proportion, as GST is due on what is really paid. */
+export function spreadDiscount<T extends GstItem>(items: T[], discount: number): T[] {
+  const shares = shareOut(
+    discount,
+    items.map((item) => item.amount)
+  );
+  return items.map((item, index) => ({ ...item, amount: item.amount - shares[index] }));
 }
 
 /** The GST in a bill, one line per rate. `missing` counts items without a rate. */

@@ -4,6 +4,7 @@ const SECTIONS = [
   { id: 'overview', label: 'Overview' },
   { id: 'product-trends', label: 'Product Trends' },
   { id: 'transactions', label: 'Transactions' },
+  { id: 'gst-report', label: 'GST Report' },
 ];
 
 interface TopNavProps {
