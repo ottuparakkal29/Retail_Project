@@ -214,6 +214,7 @@ export function ReceiptDrawer({ transaction, shopName, gstin, onClose }: Receipt
                   amount: item.lineTotal,
                   rate: item.gstRate,
                 }))}
+                discount={transaction.discount}
               />
             </ul>
           </div>

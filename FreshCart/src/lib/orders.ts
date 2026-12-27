@@ -54,6 +54,8 @@ export interface OrderItem {
   variant_label: string | null;
   quantity: number;
   total_price: number;
+  /** Missing on orders from before GST was recorded. */
+  gst_rate?: number | null;
 }
 
 export interface Order {
@@ -101,7 +103,8 @@ const ORDER_COLUMNS =
   'tip_amount, discount_amount, coupon_code, delivery_slot, total_amount, ' +
   'customer_name, customer_phone, delivery_address, customer_notes, rejection_reason, ' +
   'created_at, updated_at, business_profiles(business_name, contact_phone), ' +
-  'order_items(id, product_name, variant_label, quantity, total_price)';
+  // Everything, so orders still load before the GST columns are added.
+  'order_items(*)';
 
 const OPEN_STATUSES: OrderStatus[] = [
   'pending',

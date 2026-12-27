@@ -17,7 +17,7 @@ export interface TransactionItem {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
-  /** Missing for online orders and for bills from before GST was recorded. */
+  /** Missing for sales from before GST was recorded. */
   gstRate?: number | null;
   hsnCode?: string | null;
 }
@@ -38,6 +38,8 @@ export interface Transaction {
   stage: string;
   items: TransactionItem[];
   subtotal: number;
+  /** A coupon's discount; also listed in charges. */
+  discount: number;
   /** Everything added to the subtotal; a discount is negative. */
   charges: { label: string; amount: number }[];
   totalAmount: number;

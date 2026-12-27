@@ -11,6 +11,7 @@ import {
 } from '@/lib/orders';
 
 import { formatRupees } from '../utils/format';
+import { GstSummary } from './GstSummary';
 
 interface OrdersViewProps {
   /** null until they have loaded. */
@@ -205,6 +206,13 @@ const OrderCard: React.FC<
               <span className="tabular-nums">{formatRupees(charge.amount)}</span>
             </li>
           ))}
+          <GstSummary
+            items={order.order_items.map((item) => ({
+              amount: item.total_price,
+              rate: item.gst_rate,
+            }))}
+            discount={order.discount_amount}
+          />
         </ul>
         <p className="flex justify-between border-t border-slate-200 pt-3 text-base font-bold text-slate-900">
           <span>{isOpenOrder(order) ? 'Cash to collect' : 'Total'}</span>

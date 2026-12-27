@@ -31,6 +31,8 @@ type OrderRow = Pick<
     quantity: number;
     unit_price: number;
     total_price: number;
+    gst_rate?: number | null;
+    hsn_code?: string | null;
   }[];
 };
 
@@ -38,7 +40,8 @@ const ORDER_COLUMNS =
   'id, order_number, status, fulfillment_type, subtotal, delivery_charge, handling_fee, ' +
   'tip_amount, discount_amount, coupon_code, total_amount, customer_name, customer_phone, ' +
   'created_at, payment_method, payment_status, ' +
-  'order_items(variant_id, product_name, variant_label, quantity, unit_price, total_price)';
+  // Everything, so the page still loads before the GST columns are added.
+  'order_items(*)';
 
 function toItem(
   variantId: string | null,
@@ -78,6 +81,7 @@ function fromSale(sale: Sale): Transaction {
     stage: 'Sold in the shop',
     items,
     subtotal: sale.total_rupees,
+    discount: 0,
     charges: [],
     totalAmount: sale.total_rupees,
   };
@@ -100,17 +104,20 @@ function fromOrder(order: OrderRow): Transaction {
     isPaid: order.payment_status === 'paid',
     status: orderStatus(order.status),
     stage: ORDER_STATUS_LABELS[order.status],
-    items: order.order_items.map((item) =>
-      toItem(
+    items: order.order_items.map((item) => ({
+      ...toItem(
         item.variant_id,
         item.product_name,
         item.variant_label ?? '',
         item.quantity,
         item.unit_price,
         item.total_price
-      )
-    ),
+      ),
+      gstRate: item.gst_rate,
+      hsnCode: item.hsn_code,
+    })),
     subtotal: order.subtotal,
+    discount: order.discount_amount,
     charges: orderCharges(order),
     totalAmount: order.total_amount,
   };
