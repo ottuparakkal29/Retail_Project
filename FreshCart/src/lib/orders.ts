@@ -50,6 +50,8 @@ export interface Coupon {
 
 export interface OrderItem {
   id: string;
+  /** Missing on orders from before pack sizes. */
+  variant_id?: string | null;
   product_name: string;
   variant_label: string | null;
   quantity: number;
@@ -80,6 +82,8 @@ export interface Order {
   delivery_otp?: string | null;
   created_at: string;
   updated_at: string;
+  /** When it reached each step. Loaded for the shop only; steps from before this was saved are missing. */
+  status_times?: Partial<Record<OrderStatus, string>>;
   business_profiles: { business_name: string; contact_phone: string | null } | null;
   order_items: OrderItem[];
 }
@@ -208,21 +212,44 @@ export async function loadCustomerOrders(customerId: string): Promise<Order[]> {
   return data as unknown as Order[];
 }
 
-/** The shop's open orders, and its latest finished ones, newest first. */
-export async function loadShopOrders(businessId: string): Promise<Order[]> {
-  const shopOrders = () =>
-    supabase
-      .from('orders')
-      .select(ORDER_COLUMNS)
-      .eq('business_id', businessId)
-      .order('created_at', { ascending: false });
-  const [open, closed] = await Promise.all([
-    shopOrders().in('status', OPEN_STATUSES).limit(SHOP_OPEN_LIMIT),
-    shopOrders().in('status', ['delivered', 'rejected', 'cancelled']).limit(SHOP_CLOSED_LIMIT),
-  ]);
-  if (open.error) throw open.error;
-  if (closed.error) throw closed.error;
-  return [...open.data, ...closed.data] as unknown as Order[];
+export interface ShopOrders {
+  /** Every open order and the latest finished ones, newest first. */
+  orders: Order[];
+  /** All finished orders, including ones too old to be in the list. */
+  finishedCount: number;
+  /** Finished orders that reached the customer. */
+  deliveredCount: number;
+}
+
+export async function loadShopOrders(businessId: string): Promise<ShopOrders> {
+  const load = (columns: string) => {
+    const shopOrders = () =>
+      supabase
+        .from('orders')
+        .select(columns, { count: 'exact' })
+        .eq('business_id', businessId)
+        .order('created_at', { ascending: false });
+    return Promise.all([
+      shopOrders().in('status', OPEN_STATUSES).limit(SHOP_OPEN_LIMIT),
+      shopOrders().in('status', ['delivered', 'rejected', 'cancelled']).limit(SHOP_CLOSED_LIMIT),
+      supabase
+        .from('orders')
+        .select('id', { count: 'exact', head: true })
+        .eq('business_id', businessId)
+        .eq('status', 'delivered'),
+    ]);
+  };
+  let results = await load(`${ORDER_COLUMNS}, status_times`);
+  // The step times column has not been added to this database yet.
+  if (results.some(({ error }) => error?.code === '42703')) results = await load(ORDER_COLUMNS);
+  const [open, closed, delivered] = results;
+  const error = open.error ?? closed.error ?? delivered.error;
+  if (error) throw error;
+  return {
+    orders: [...(open.data ?? []), ...(closed.data ?? [])] as unknown as Order[],
+    finishedCount: closed.count ?? 0,
+    deliveredCount: delivered.count ?? 0,
+  };
 }
 
 /** The database checks who may make this change and that it is the next step. */

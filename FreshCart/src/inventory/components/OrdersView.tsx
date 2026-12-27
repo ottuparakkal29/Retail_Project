@@ -1,100 +1,176 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
 
-import {
-  formatOrderTime,
-  isOpenOrder,
-  Order,
-  ORDER_STATUS_LABELS,
-  orderCharges,
-  OrderStatus,
-  slotText,
-} from '@/lib/orders';
+import { isOpenOrder, Order, ShopOrders } from '@/lib/orders';
 
+import { Product, ProductVariant } from '../types/inventory';
 import { formatRupees } from '../utils/format';
-import { GstSummary } from './GstSummary';
+import { OrderActions, OrderCard, StockInfo } from './OrderCard';
 
-interface OrdersViewProps {
+interface OrdersViewProps extends OrderActions {
   /** null until they have loaded. */
-  orders: Order[] | null;
+  shopOrders: ShopOrders | null;
   /** Set when loading failed and there is nothing to show. */
   problem: string;
-  /** Resolves to true when saved. */
-  onSetStatus: (order: Order, status: OrderStatus, reason?: string) => Promise<boolean>;
-  /** Finishes a home delivery. Resolves to an error message, or null when saved. */
-  onConfirmDelivery: (order: Order, code: string) => Promise<string | null>;
+  products: Product[];
+  variants: ProductVariant[];
 }
 
-type Filter = 'new' | 'active' | 'finished';
+type Tab = 'incoming' | 'pending' | 'completed';
 
-const FILTERS: { id: Filter; label: string; empty: string }[] = [
-  { id: 'new', label: 'New', empty: 'No new orders. They appear here by themselves.' },
-  { id: 'active', label: 'In progress', empty: 'No orders in progress.' },
-  { id: 'finished', label: 'Finished', empty: 'No finished orders yet.' },
+const TABS: { id: Tab; label: string; empty: string }[] = [
+  {
+    id: 'incoming',
+    label: 'Incoming',
+    empty: 'No new orders. They appear here by themselves.',
+  },
+  { id: 'pending', label: 'Pending', empty: 'No orders in progress.' },
+  { id: 'completed', label: 'Completed', empty: 'No finished orders yet.' },
 ];
 
-const REJECT_REASONS = ['Item not available', 'Shop is closed', 'Too far to deliver'];
-
-function filterOf(order: Order): Filter {
-  if (order.status === 'pending') return 'new';
-  return isOpenOrder(order) ? 'active' : 'finished';
+function tabOf(order: Order): Tab {
+  if (order.status === 'pending') return 'incoming';
+  return isOpenOrder(order) ? 'pending' : 'completed';
 }
 
-function nextStep(order: Order): { status: OrderStatus; label: string } | null {
-  const isPickup = order.fulfillment_type === 'pickup';
-  switch (order.status) {
-    case 'pending':
-      return { status: 'accepted', label: 'Accept order' };
-    case 'accepted':
-      return { status: 'preparing', label: 'Start preparing' };
-    case 'preparing':
-      return isPickup
-        ? { status: 'ready_for_pickup', label: 'Ready for pickup' }
-        : { status: 'out_for_delivery', label: 'Send for delivery' };
-    case 'ready_for_pickup':
-      return { status: 'delivered', label: 'Collected, cash received' };
-    case 'out_for_delivery':
-      return { status: 'delivered', label: 'Delivered, cash received' };
-    default:
-      return null;
-  }
+function matches(order: Order, search: string): boolean {
+  return [
+    order.order_number,
+    order.customer_name,
+    order.customer_phone,
+    ...order.order_items.map((item) => item.product_name),
+  ].some((text) => text?.toLowerCase().includes(search));
 }
 
 export const OrdersView: React.FC<OrdersViewProps> = ({
-  orders,
+  shopOrders,
   problem,
+  products,
+  variants,
   onSetStatus,
   onConfirmDelivery,
 }) => {
-  const [filter, setFilter] = useState<Filter>('new');
-  const shown = (orders ?? []).filter((order) => filterOf(order) === filter);
+  const [tab, setTab] = useState<Tab>('incoming');
+  const [searchText, setSearchText] = useState('');
+  const search = searchText.trim().toLowerCase();
+
+  const stock = useMemo(() => {
+    const images = new Map(products.map((product) => [product.id, product.image_url]));
+    return new Map<string, StockInfo>(
+      variants.map((variant) => [
+        variant.id,
+        { sku: variant.sku, image: images.get(variant.product_id) },
+      ])
+    );
+  }, [products, variants]);
+
+  const orders = shopOrders?.orders ?? [];
+  const finishedCount = shopOrders?.finishedCount ?? 0;
+  const openOrders = orders.filter(isOpenOrder);
+  const incoming = openOrders.filter((order) => order.status === 'pending').length;
+  const openValue = openOrders.reduce((sum, order) => sum + order.total_amount, 0);
+
+  const found = search ? orders.filter((order) => matches(order, search)) : orders;
+  const shown = found.filter((order) => tabOf(order) === tab);
+  const countIn = (id: Tab) =>
+    id === 'completed' && !search
+      ? finishedCount
+      : found.filter((order) => tabOf(order) === id).length;
+  const listedFinished = orders.length - openOrders.length;
+
+  const emptyText = () => {
+    if (!shopOrders) return problem || 'Loading orders…';
+    const { label, empty } = TABS.find((t) => t.id === tab)!;
+    return search ? `No ${label.toLowerCase()} orders match “${searchText.trim()}”.` : empty;
+  };
+
+  const kpis = [
+    {
+      label: 'Incoming Orders',
+      value: incoming,
+      detail: 'Waiting for you to accept',
+    },
+    {
+      label: 'Pending in Transit',
+      value: openOrders.length - incoming,
+      detail: 'Accepted, packing, or on the way',
+      color: 'text-emerald-600',
+    },
+    {
+      label: 'Completed',
+      value: shopOrders?.deliveredCount ?? 0,
+      detail: 'Delivered or collected',
+    },
+    {
+      label: 'Order Value',
+      value: formatRupees(openValue),
+      detail: `Across ${openOrders.length} active ${openOrders.length === 1 ? 'order' : 'orders'}`,
+    },
+  ];
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold tracking-tight text-slate-900">Orders</h1>
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Orders</h1>
+        <p className="mt-1 text-sm text-slate-600">
+          Track every order from placement through packing, dispatch, and doorstep delivery.
+        </p>
+      </div>
 
       <div
         role="group"
-        aria-label="Show orders"
-        className="flex w-fit max-w-full overflow-x-auto rounded-md border border-slate-300 bg-white"
+        aria-label="Order summary"
+        className="grid grid-cols-2 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white lg:grid-cols-4 lg:divide-x lg:divide-y-0"
       >
-        {FILTERS.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={filter === id}
-            onClick={() => setFilter(id)}
-            className={`whitespace-nowrap border-r border-slate-300 px-4 py-2 text-sm font-medium transition-colors last:border-r-0 ${
-              filter === id ? 'bg-emerald-50 text-emerald-800' : 'text-slate-700 hover:bg-slate-50'
-            }`}
+        {kpis.map(({ label, value, detail, color = 'text-slate-900' }, index) => (
+          <div
+            key={label}
+            className={`px-4 py-4 sm:px-5 ${index % 2 ? 'border-l border-slate-200 lg:border-l-0' : ''}`}
           >
-            {label}
-            {id !== 'finished' && (
-              <span className="ml-1.5 tabular-nums">
-                ({(orders ?? []).filter((order) => filterOf(order) === id).length})
-              </span>
-            )}
-          </button>
+            <p className="text-xs font-medium text-slate-500">{label}</p>
+            <p
+              className={`mt-1.5 font-display text-2xl font-bold tracking-tight tabular-nums ${color}`}
+            >
+              {shopOrders ? value : '–'}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-500">{detail}</p>
+          </div>
         ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="group"
+          aria-label="Show orders"
+          className="inline-flex max-w-full items-center rounded-md border border-slate-200 bg-slate-100/80 p-0.5"
+        >
+          {TABS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={tab === id}
+              onClick={() => setTab(id)}
+              className={`whitespace-nowrap rounded px-3 py-1.5 text-xs font-medium transition-colors sm:px-4 ${
+                tab === id
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {label} <span className="tabular-nums">({countIn(id)})</span>
+            </button>
+          ))}
+        </div>
+        <div className="relative w-full sm:w-80">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            aria-label="Search orders"
+            placeholder="Search order ID, customer, or item…"
+            className="w-full rounded-md border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+          />
+        </div>
       </div>
 
       {shown.length === 0 ? (
@@ -102,233 +178,28 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           role="status"
           className="rounded-lg border border-slate-200 bg-white px-6 py-12 text-center text-sm text-slate-600"
         >
-          {orders ? FILTERS.find((f) => f.id === filter)!.empty : problem || 'Loading orders…'}
+          {emptyText()}
         </p>
       ) : (
-        <ul className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
+        <ul aria-label="Orders" className="space-y-5">
           {shown.map((order) => (
             <OrderCard
               key={order.id}
               order={order}
+              stock={stock}
               onSetStatus={onSetStatus}
               onConfirmDelivery={onConfirmDelivery}
             />
           ))}
         </ul>
       )}
-    </div>
-  );
-};
 
-const OrderCard: React.FC<
-  { order: Order } & Pick<OrdersViewProps, 'onSetStatus' | 'onConfirmDelivery'>
-> = ({ order, onSetStatus, onConfirmDelivery }) => {
-  const [saving, setSaving] = useState(false);
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState('');
-  const [code, setCode] = useState('');
-  const [codeProblem, setCodeProblem] = useState('');
-  const needsCode = order.status === 'out_for_delivery' && order.fulfillment_type === 'delivery';
-  const next = nextStep(order);
-
-  const change = async (status: OrderStatus, why?: string) => {
-    setSaving(true);
-    await onSetStatus(order, status, why);
-    setSaving(false);
-  };
-
-  const confirmCode = async () => {
-    if (saving) return;
-    if (code.length !== 4) return setCodeProblem('Enter the 4 digits.');
-    setSaving(true);
-    const message = await onConfirmDelivery(order, code);
-    setSaving(false);
-    setCodeProblem(message ?? '');
-  };
-
-  return (
-    <li className="rounded-lg border border-slate-200 bg-white">
-      <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
-        <div className="min-w-0">
-          <p className="truncate text-base font-semibold text-slate-900">
-            {order.customer_name ?? 'Customer'}
-          </p>
-          <p className="text-[13px] tabular-nums text-slate-600">
-            {order.order_number} · {formatOrderTime(order.created_at)}
-          </p>
-        </div>
-        <p className="shrink-0 text-right text-sm font-semibold text-slate-900">
-          {ORDER_STATUS_LABELS[order.status]}
-          <span className="block text-[13px] font-normal text-slate-600">
-            {order.fulfillment_type === 'pickup' ? 'Collect from shop' : 'Home delivery'}
-          </span>
+      {tab === 'completed' && finishedCount > listedFinished && (
+        <p className="text-center text-[13px] text-slate-600">
+          Only the latest {listedFinished} of {finishedCount} finished orders are listed and
+          searched here.
         </p>
-      </div>
-
-      <div className="space-y-3 px-5 py-4 text-sm text-slate-700">
-        {order.customer_phone && (
-          <p>
-            <a
-              href={`tel:${order.customer_phone}`}
-              className="font-medium tabular-nums text-emerald-700 hover:text-emerald-900"
-            >
-              {order.customer_phone}
-            </a>
-          </p>
-        )}
-        {order.delivery_address && (
-          <p className="whitespace-pre-line break-words">{order.delivery_address}</p>
-        )}
-        {slotText(order) && <p className="font-medium text-slate-900">{slotText(order)}</p>}
-        {order.customer_notes && (
-          <p className="break-words rounded-md bg-amber-50 px-3 py-2 text-amber-900">
-            Note: {order.customer_notes}
-          </p>
-        )}
-        {order.rejection_reason && (
-          <p className="break-words text-red-700">Reason: {order.rejection_reason}</p>
-        )}
-
-        <ul className="space-y-1.5 border-t border-slate-200 pt-3">
-          {order.order_items.map((item) => (
-            <li key={item.id} className="flex justify-between gap-3">
-              <span>
-                <span className="font-semibold text-slate-900">{item.quantity} ×</span>{' '}
-                {item.product_name}
-                {item.variant_label && ` (${item.variant_label})`}
-              </span>
-              <span className="tabular-nums">{formatRupees(item.total_price)}</span>
-            </li>
-          ))}
-          {orderCharges(order).map((charge) => (
-            <li key={charge.label} className="flex justify-between gap-3">
-              <span>{charge.label}</span>
-              <span className="tabular-nums">{formatRupees(charge.amount)}</span>
-            </li>
-          ))}
-          <GstSummary
-            items={order.order_items.map((item) => ({
-              amount: item.total_price,
-              rate: item.gst_rate,
-            }))}
-            discount={order.discount_amount}
-          />
-        </ul>
-        <p className="flex justify-between border-t border-slate-200 pt-3 text-base font-bold text-slate-900">
-          <span>{isOpenOrder(order) ? 'Cash to collect' : 'Total'}</span>
-          <span className="tabular-nums">{formatRupees(order.total_amount)}</span>
-        </p>
-      </div>
-
-      {needsCode ? (
-        <form
-          noValidate
-          className="border-t border-slate-200 px-5 py-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void confirmCode();
-          }}
-        >
-          <label className="block text-sm font-medium text-slate-700">
-            Customer’s 4-digit delivery code
-            <span className="mt-1.5 flex gap-3">
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={4}
-                value={code}
-                onChange={(e) => {
-                  setCode(e.target.value.replace(/\D/g, ''));
-                  setCodeProblem('');
-                }}
-                className="w-24 rounded-md border border-slate-300 px-3 py-2.5 text-center font-mono text-base tracking-widest focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
-              />
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex-1 rounded-md bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-60"
-              >
-                {saving ? 'Saving…' : 'Delivered, cash received'}
-              </button>
-            </span>
-          </label>
-          {codeProblem && (
-            <p role="alert" className="mt-2 text-sm text-red-700">
-              {codeProblem}
-            </p>
-          )}
-          <p className="mt-2 text-[13px] text-slate-600">
-            The customer sees the code in My Orders. Ask for it at the door.
-          </p>
-        </form>
-      ) : rejecting ? (
-        <form
-          className="space-y-3 border-t border-slate-200 px-5 py-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (reason.trim() && !saving) void change('rejected', reason.trim());
-          }}
-        >
-          <label className="block text-sm font-medium text-slate-700">
-            Why can’t you take this order? The customer will see this.
-            <input
-              type="text"
-              autoFocus
-              maxLength={300}
-              list="reject-reasons"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              className="mt-1.5 w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
-            />
-          </label>
-          <datalist id="reject-reasons">
-            {REJECT_REASONS.map((text) => (
-              <option key={text} value={text} />
-            ))}
-          </datalist>
-          <div className="flex gap-3">
-            <button
-              type="submit"
-              disabled={saving || !reason.trim()}
-              className="rounded-md bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
-            >
-              Reject order
-            </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => setRejecting(false)}
-              className="rounded-md px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-            >
-              Go back
-            </button>
-          </div>
-        </form>
-      ) : (
-        next && (
-          <div className="flex gap-3 border-t border-slate-200 px-5 py-4">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void change(next.status)}
-              className="flex-1 rounded-md bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-60"
-            >
-              {saving ? 'Saving…' : next.label}
-            </button>
-            {order.status === 'pending' && (
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => setRejecting(true)}
-                className="rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:border-red-300 hover:text-red-700 disabled:opacity-60"
-              >
-                Reject
-              </button>
-            )}
-          </div>
-        )
       )}
-    </li>
+    </div>
   );
 };

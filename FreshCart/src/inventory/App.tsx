@@ -6,6 +6,7 @@ import {
   Order,
   OrderStatus,
   setOrderStatus,
+  ShopOrders,
   watchOrders,
 } from '@/lib/orders';
 import { supabase } from '@/lib/supabase';
@@ -162,7 +163,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
   // This device is a phone being used as the scanner.
   const [isScanner, setIsScanner] = useState(false);
   // Online orders; null until they have loaded.
-  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [shopOrders, setShopOrders] = useState<ShopOrders | null>(null);
   const [ordersProblem, setOrdersProblem] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [printModalItems, setPrintModalItems] = useState<PrintableLabelItem[]>([]);
@@ -242,14 +243,15 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
   const refreshOrders = useCallback(async () => {
     const id = ++orderLoadId.current;
     try {
-      const loaded = await loadShopOrders(shop.id);
+      const result = await loadShopOrders(shop.id);
+      const loaded = result.orders;
       if (id !== orderLoadId.current) return;
       const known = knownOrderIds.current;
       const arrived = known
         ? loaded.filter((order) => order.status === 'pending' && !known.has(order.id))
         : [];
       knownOrderIds.current = new Set(loaded.map((order) => order.id));
-      setOrders(loaded);
+      setShopOrders(result);
       setOrdersProblem('');
       if (arrived.length > 0) {
         playScanBeep('success');
@@ -549,7 +551,9 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
         onMobileOpenChange={setMobileMenuOpen}
         onSelectTab={handleSelectTab}
         shopName={shop.name}
-        newOrderCount={(orders ?? []).filter((order) => order.status === 'pending').length}
+        newOrderCount={
+          (shopOrders?.orders ?? []).filter((order) => order.status === 'pending').length
+        }
         onSignOut={signOut}
       />
 
@@ -621,7 +625,9 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
 
           {activeTab === 'orders' && (
             <OrdersView
-              orders={orders}
+              shopOrders={shopOrders}
+              products={store.products}
+              variants={store.variants}
               problem={ordersProblem}
               onSetStatus={handleSetOrderStatus}
               onConfirmDelivery={handleConfirmDelivery}
