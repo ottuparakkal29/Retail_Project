@@ -3,11 +3,11 @@ import * as XLSX from 'xlsx';
 import { formatDate, formatTime, itemsSummary } from './analytics';
 import type { SalesAnalytics, TransactionGroup } from './types';
 
-type Row = Record<string, string | number>;
+export type Row = Record<string, string | number>;
 
 const round = (value: number, digits = 2) => Number(value.toFixed(digits));
 
-function addSheet(workbook: XLSX.WorkBook, name: string, rows: Row[], widths: number[]) {
+export function addSheet(workbook: XLSX.WorkBook, name: string, rows: Row[], widths: number[]) {
   const sheet = XLSX.utils.json_to_sheet(rows);
   sheet['!cols'] = widths.map((wch) => ({ wch }));
   XLSX.utils.book_append_sheet(workbook, sheet, name);
