@@ -25,7 +25,7 @@ export interface GstReportData {
   missing: { transaction: Transaction; name: string; amount: number }[];
   missingAmount: number;
   billCount: number;
-  /** Delivery, handling and tips. */
+  /** Delivery, handling, tips and round-off. */
   otherCharges: number;
   /** Everything customers paid. */
   salesAmount: number;
@@ -152,11 +152,11 @@ export function exportGstReport(
     ['How this matches total sales', 'INR'],
     ['Items with GST set', report.totals.total],
     ['Items with no GST set', report.missingAmount],
-    ['Delivery, handling and tips (no GST worked out)', report.otherCharges],
+    ['Delivery, handling, tips and round-off (no GST worked out)', report.otherCharges],
     ['Total sales', report.salesAmount],
     [],
     ['Cancelled orders and orders not delivered yet are left out. Orders count in the month they were placed.'],
-    ['Coupon discounts are taken off before the GST is worked out.'],
+    ['Discounts are taken off before the GST is worked out.'],
   ]);
   summary['!cols'] = [46, ...amountWidths].map((wch) => ({ wch }));
   XLSX.utils.book_append_sheet(workbook, summary, 'Summary');

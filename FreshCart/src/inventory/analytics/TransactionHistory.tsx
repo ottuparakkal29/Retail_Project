@@ -20,7 +20,7 @@ interface TransactionHistoryProps {
 const FILTER_OPTIONS: { value: TransactionFilter; label: string }[] = [
   { value: 'All', label: 'All' },
   { value: 'Online', label: 'UPI / Online' },
-  { value: 'COD', label: 'Cash on Delivery' },
+  { value: 'Cash', label: 'Cash' },
   { value: 'Completed', label: 'Completed' },
 ];
 

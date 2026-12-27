@@ -5,9 +5,12 @@ import {
   HsnCode,
   InventoryTransaction,
   OpenBill,
+  PaymentMode,
   Product,
   ProductVariant,
   Sale,
+  SavedBillTotals,
+  ShopReceiptDetails,
   TransactionReason,
 } from './types/inventory';
 
@@ -25,7 +28,7 @@ export interface Shop {
 
 const PAGE_SIZE = 1000;
 const HISTORY_LIMIT = 500;
-const RECENT_SALES_LIMIT = 10;
+export const SAVED_BILLS_LIMIT = 50;
 const IMAGE_BUCKET = 'product-images';
 
 type PageResult = { data: unknown[] | null; error: unknown };
@@ -215,26 +218,54 @@ export async function loadBill(isScanner: boolean): Promise<OpenBill> {
     customerName: data.customer_name ?? '',
     customerPhone: data.customer_phone ?? '',
     phoneConnected: data.phone_connected,
-    items: data.items.map((item: { variant_id: string; quantity: number }) => ({
-      variantId: item.variant_id,
-      quantity: item.quantity,
-    })),
+    nextBillNumber: data.next_bill_number ?? '',
+    items: data.items.map(
+      (item: {
+        variant_id: string;
+        quantity: number;
+        discount?: number;
+        discount_is_percent?: boolean;
+      }) => ({
+        variantId: item.variant_id,
+        quantity: item.quantity,
+        discount: item.discount ?? 0,
+        discountIsPercent: item.discount_is_percent ?? false,
+      })
+    ),
   };
 }
 
-/** Starts the bill, or corrects its customer. Leave both empty for a walk-in customer. */
-export async function startBill(name: string, phone: string) {
+/** Saves the open bill's customer. Leave both empty for a walk-in customer. */
+export async function setBillCustomer(name: string, phone: string) {
   const { error } = await supabase.rpc('start_bill', { p_name: name, p_phone: phone });
   if (error) throw error;
 }
 
-export async function loadRecentSales(businessId: string): Promise<Sale[]> {
-  const { data, error } = await supabase
-    .from('sales')
-    .select('id, customer_name, customer_phone, items, total_rupees, created_at')
-    .eq('business_id', businessId)
+/** The latest saved bills, or the latest that match a bill number, name or phone number. */
+export async function loadSavedBills(businessId: string, search: string): Promise<Sale[]> {
+  // Everything, so the page still loads before the newest columns are added.
+  let query = supabase.from('sales').select('*').eq('business_id', businessId);
+  // These characters have a meaning of their own in a filter.
+  const text = search.replace(/[%_*,()."\\]/g, ' ').trim();
+  if (text) {
+    const like = `ilike."%${text}%"`;
+    query = query.or(`bill_number.${like},customer_name.${like},customer_phone.${like}`);
+  }
+  const { data, error } = await query
     .order('created_at', { ascending: false })
-    .limit(RECENT_SALES_LIMIT);
+    .limit(SAVED_BILLS_LIMIT);
+  if (error) throw error;
+  return data;
+}
+
+export async function loadSavedBillTotals(): Promise<SavedBillTotals> {
+  const { data, error } = await supabase.rpc('get_bill_totals');
+  if (error) throw error;
+  return data;
+}
+
+export async function loadShopReceiptDetails(): Promise<ShopReceiptDetails> {
+  const { data, error } = await supabase.rpc('get_shop_receipt_details');
   if (error) throw error;
   return data;
 }
@@ -247,18 +278,39 @@ export async function changeBillItem(variantId: string, delta: number) {
   if (error) throw error;
 }
 
+export async function setBillItemDiscount(variantId: string, discount: number, isPercent: boolean) {
+  const { error } = await supabase.rpc('set_bill_item_discount', {
+    p_variant_id: variantId,
+    p_discount: discount,
+    p_is_percent: isPercent,
+  });
+  if (error) throw error;
+}
+
 export async function clearBill() {
   const { error } = await supabase.rpc('clear_bill');
   if (error) throw error;
 }
 
-/** Sells the bill and empties it, or does nothing if an item is short or the bill has changed. */
-export async function completeBill(bill: BillItem[]) {
-  const { data, error } = await supabase.rpc('complete_bill', {
-    p_items: bill.map((item) => ({ variant_id: item.variantId, quantity: item.quantity })),
+export interface FinishedBill {
+  /** What the cashier saw; nothing is sold if the real bill is different. */
+  items: BillItem[];
+  total: number;
+  payment: PaymentMode;
+  /** null when it was not typed in. */
+  cashReceived: number | null;
+}
+
+/** Sells the bill, saves it and empties it, or does nothing if an item is short. */
+export async function finishBill({ items, total, payment, cashReceived }: FinishedBill) {
+  const { data, error } = await supabase.rpc('finish_bill', {
+    p_items: items.map((item) => ({ variant_id: item.variantId, quantity: item.quantity })),
+    p_total: total,
+    p_payment_method: payment,
+    p_cash_received: cashReceived,
   });
   if (error) throw error;
-  return data as StockChange[];
+  return data as { changes: StockChange[]; sale: Sale };
 }
 
 export async function createProduct(product: Product, variants: ProductVariant[]) {

@@ -4,6 +4,7 @@ import { Check, Copy, Printer, X } from 'lucide-react';
 
 import { GstSummary } from '../components/GstSummary';
 import { formatRupees } from '../utils/format';
+import { round } from '../utils/gst';
 import { formatDate, formatTime } from './analytics';
 import type { Transaction } from './types';
 
@@ -181,6 +182,8 @@ export function ReceiptDrawer({ transaction, shopName, gstin, onClose }: Receipt
                         </>
                       )}
                       {item.quantity} × {formatRupees(item.unitPrice)}
+                      {item.unitPrice * item.quantity - item.lineTotal >= 0.01 &&
+                        ` · ${formatRupees(round(item.unitPrice * item.quantity - item.lineTotal))} off`}
                       {item.hsnCode && ` · HSN ${item.hsnCode}`}
                     </p>
                   </div>

@@ -68,7 +68,7 @@ export const ConnectPhone: React.FC<ConnectPhoneProps> = ({ connected, onUseThis
                 : 'Open this dashboard on the phone and go to Billing.'}
             </li>
             <li>Sign in with this shop account.</li>
-            <li>{qr ? 'Allow the camera.' : 'Choose Phone scanner and allow the camera.'}</li>
+            <li>{qr ? 'Allow the camera.' : 'Press Camera Scan and allow the camera.'}</li>
           </ol>
           <p role="status" className="mt-3 text-xs text-slate-500">
             Waiting for a phone…
