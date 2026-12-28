@@ -7,7 +7,15 @@ import { errorMessage } from '../api';
 const INPUT_CLASS =
   'mt-1.5 w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15';
 
-export const SignInView: React.FC = () => {
+interface SignInViewProps {
+  title?: string;
+  detail?: string;
+}
+
+export const SignInView: React.FC<SignInViewProps> = ({
+  title = 'Shop sign in',
+  detail = 'Use your business account to manage your inventory.',
+}) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -36,10 +44,8 @@ export const SignInView: React.FC = () => {
         <p className="font-display text-xl font-bold tracking-tight">
           Fresh<span className="text-emerald-600">Cart</span>
         </p>
-        <h1 className="mt-4 text-xl font-bold tracking-tight">Shop sign in</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Use your business account to manage your inventory.
-        </p>
+        <h1 className="mt-4 text-xl font-bold tracking-tight">{title}</h1>
+        <p className="mt-1 text-sm text-slate-600">{detail}</p>
       </div>
       <label className="block text-xs font-medium text-slate-700">
         Email

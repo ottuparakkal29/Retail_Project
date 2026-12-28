@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react';
 
+import { Place } from '@/lib/delivery';
+
 import { Account } from './account';
-import { loadAddresses, NewAddress, removeAddress, saveAddress, SavedAddress } from './addresses';
+import {
+  loadAddresses,
+  NewAddress,
+  removeAddress,
+  saveAddress,
+  saveAddressPin,
+  SavedAddress,
+} from './addresses';
 
 export interface AddressBook {
   /** null until they have loaded, and when nobody is signed in. */
@@ -10,6 +19,7 @@ export interface AddressBook {
   selected: SavedAddress | null;
   select: (id: string) => void;
   add: (address: NewAddress) => Promise<void>;
+  setPin: (id: string, pin: Place) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }
 
@@ -49,6 +59,10 @@ export function useAddressBook(account: Account | null): AddressBook {
       const saved = await saveAddress(account.id, address);
       setAddresses((prev) => [saved, ...(prev ?? [])]);
       setSelectedId(saved.id);
+    },
+    async setPin(id, { lat, lng }) {
+      await saveAddressPin(id, { lat, lng });
+      setAddresses((prev) => prev && prev.map((a) => (a.id === id ? { ...a, lat, lng } : a)));
     },
     async remove(id) {
       await removeAddress(id);

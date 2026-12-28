@@ -3,6 +3,7 @@ import { ArrowLeft, Check, LoaderCircle, ShoppingBasket, X } from 'lucide-react'
 
 import { errorCode, errorMessage } from '@/inventory/api';
 import { normalisePhone } from '@/inventory/utils/format';
+import { toPlace } from '@/lib/delivery';
 import { cartBill, Coupon, loadCoupons, Order, OrderRequest, placeOrder } from '@/lib/orders';
 
 import { Account } from '../data/account';
@@ -201,6 +202,7 @@ export function CartDrawerModal({
       name: pickup ? contact.name.trim() : address!.recipient,
       phone: pickup ? normalisePhone(contact.phone)! : address!.phone,
       address: pickup ? '' : formatAddress(address!),
+      pin: pickup ? null : toPlace(address!.lat, address!.lng),
       notes: [
         ...(pickup ? [] : preferences),
         note.trim(),
@@ -431,6 +433,7 @@ export function CartDrawerModal({
             addressId={address?.id ?? null}
             onSelectAddress={addressBook.select}
             onSaveAddress={addressBook.add}
+            onSetPin={addressBook.setPin}
             onRemoveAddress={addressBook.remove}
             contact={contact}
             onContactChange={setContact}

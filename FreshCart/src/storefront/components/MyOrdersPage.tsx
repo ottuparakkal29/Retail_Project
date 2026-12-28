@@ -6,6 +6,7 @@ import { isOpenOrder, Order } from '@/lib/orders';
 import { formatRupees } from '../data/mockStoreData';
 import { Catalog } from '../types/store';
 import { MyOrderCard } from './MyOrderCard';
+import { TrackingPage } from './TrackingPage';
 
 interface MyOrdersPageProps {
   /** null until they have loaded. They update by themselves. */
@@ -39,7 +40,29 @@ export function MyOrdersPage({ orders, catalog, onChanged, onClose }: MyOrdersPa
   const backRef = useRef<HTMLButtonElement>(null);
   const search = searchText.trim().toLowerCase();
 
-  const leave = useCallback(() => setLeaving(true), []);
+  // The live map lies over this page and has its own history entry.
+  const [trackedId, setTrackedId] = useState<string | null>(null);
+  const [closingMap, setClosingMap] = useState(false);
+  const mapOpen = useRef(false);
+
+  const leave = useCallback(() => {
+    if (!mapOpen.current) return setLeaving(true);
+    mapOpen.current = false;
+    setClosingMap(true);
+  }, []);
+
+  const track = useCallback((id: string) => {
+    window.history.pushState({ ...window.history.state, [HISTORY_KEY]: true }, '');
+    mapOpen.current = true;
+    setClosingMap(false);
+    setTrackedId(id);
+  }, []);
+
+  useEffect(() => {
+    if (!closingMap) return;
+    const timer = window.setTimeout(() => setTrackedId(null), LEAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [closingMap]);
 
   useEffect(() => {
     if (!leaving) return;
@@ -56,6 +79,8 @@ export function MyOrdersPage({ orders, catalog, onChanged, onClose }: MyOrdersPa
   }, [leave]);
 
   const goBack = useCallback(() => {
+    // The map closes when the history entry goes, so that one press never closes both.
+    if (mapOpen.current) return window.history.back();
     leave();
     if (window.history.state?.[HISTORY_KEY]) window.history.back();
   }, [leave]);
@@ -89,6 +114,7 @@ export function MyOrdersPage({ orders, catalog, onChanged, onClose }: MyOrdersPa
   );
 
   const all = orders ?? [];
+  const tracked = all.find((order) => order.id === trackedId);
   const open = all.filter(isOpenOrder);
   // An order that finishes while the page is open stays where the customer is watching it.
   const tabOf = (order: Order): Tab =>
@@ -135,134 +161,142 @@ export function MyOrdersPage({ orders, catalog, onChanged, onClose }: MyOrdersPa
           : 'No past orders yet.';
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="my-orders-title"
-      className={`fixed inset-0 z-50 overflow-y-auto overflow-x-hidden overscroll-contain bg-[#FAFAF9] [--font-mono:var(--font-sans)] ${
-        leaving ? 'animate-page-leave pointer-events-none' : 'animate-page-enter'
-      }`}
-    >
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center px-4 py-3">
-          <button
-            ref={backRef}
-            type="button"
-            onClick={goBack}
-            className="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-emerald-50 hover:text-emerald-800"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Back to shop
-          </button>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl space-y-6 px-4 pb-16 pt-6">
-        <div className="animate-rise-in">
-          <h1
-            id="my-orders-title"
-            className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl"
-          >
-            My Orders
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Follow every order from the shop to your door. This page updates by itself.
-          </p>
-        </div>
-
-        <div
-          role="group"
-          aria-label="Order summary"
-          style={{ animationDelay: '60ms' }}
-          className="animate-rise-in grid grid-cols-2 rounded-xl border border-slate-200 bg-white lg:grid-cols-4"
-        >
-          {kpis.map(({ label, value, detail, color = 'text-slate-900' }, index) => (
-            <div
-              key={label}
-              className={`border-slate-200 px-4 py-4 sm:px-5 ${index % 2 ? 'border-l' : ''} ${
-                index > 1 ? 'border-t lg:border-t-0' : ''
-              } ${index === 2 ? 'lg:border-l' : ''}`}
+    <>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="my-orders-title"
+        className={`fixed inset-0 z-50 overflow-y-auto overflow-x-hidden overscroll-contain bg-[#FAFAF9] [--font-mono:var(--font-sans)] ${
+          leaving ? 'animate-page-leave pointer-events-none' : 'animate-page-enter'
+        }`}
+      >
+        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
+          <div className="mx-auto flex max-w-5xl items-center px-4 py-3">
+            <button
+              ref={backRef}
+              type="button"
+              onClick={goBack}
+              className="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-emerald-50 hover:text-emerald-800"
             >
-              <p className="text-xs font-medium text-slate-500">{label}</p>
-              <p
-                className={`mt-1.5 font-display text-2xl font-bold tracking-tight tabular-nums ${color}`}
-              >
-                {orders ? value : '–'}
-              </p>
-              <p className="mt-0.5 text-xs text-slate-500">{detail}</p>
-            </div>
-          ))}
-        </div>
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Back to shop
+            </button>
+          </div>
+        </header>
 
-        <div
-          style={{ animationDelay: '120ms' }}
-          className="animate-rise-in flex flex-wrap items-center justify-between gap-3"
-        >
+        <main className="mx-auto max-w-5xl space-y-6 px-4 pb-16 pt-6">
+          <div className="animate-rise-in">
+            <h1
+              id="my-orders-title"
+              className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl"
+            >
+              My Orders
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Follow every order from the shop to your door. This page updates by itself.
+            </p>
+          </div>
+
           <div
             role="group"
-            aria-label="Show orders"
-            className="relative grid grid-cols-2 rounded-lg border border-slate-200 bg-slate-100/80 p-0.5"
+            aria-label="Order summary"
+            style={{ animationDelay: '60ms' }}
+            className="animate-rise-in grid grid-cols-2 rounded-xl border border-slate-200 bg-white lg:grid-cols-4"
           >
-            <span
-              aria-hidden="true"
-              className={`absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-white shadow-xs transition-transform duration-300 ease-out motion-reduce:transition-none ${
-                tab === 'past' ? 'translate-x-full' : ''
-              }`}
-            />
-            {tabs.map(({ id, label }) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={tab === id}
-                onClick={() => setTab(id)}
-                className={`relative whitespace-nowrap px-5 py-2 text-xs font-semibold transition-colors ${
-                  tab === id ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
-                }`}
+            {kpis.map(({ label, value, detail, color = 'text-slate-900' }, index) => (
+              <div
+                key={label}
+                className={`border-slate-200 px-4 py-4 sm:px-5 ${index % 2 ? 'border-l' : ''} ${
+                  index > 1 ? 'border-t lg:border-t-0' : ''
+                } ${index === 2 ? 'lg:border-l' : ''}`}
               >
-                {label}{' '}
-                <span className="tabular-nums">
-                  ({found.filter((order) => tabOf(order) === id).length})
-                </span>
-              </button>
+                <p className="text-xs font-medium text-slate-500">{label}</p>
+                <p
+                  className={`mt-1.5 font-display text-2xl font-bold tracking-tight tabular-nums ${color}`}
+                >
+                  {orders ? value : '–'}
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">{detail}</p>
+              </div>
             ))}
           </div>
-          <div className="relative w-full sm:w-80">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              aria-label="Search my orders"
-              placeholder="Search order ID, shop, or item…"
-              className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
-            />
-          </div>
-        </div>
 
-        {shown.length === 0 ? (
           <div
-            key={tab}
-            role="status"
-            className="animate-rise-in rounded-xl border border-slate-200 bg-white px-6 py-14 text-center text-sm text-slate-600"
+            style={{ animationDelay: '120ms' }}
+            className="animate-rise-in flex flex-wrap items-center justify-between gap-3"
           >
-            <PackageOpen className="mx-auto mb-3 h-8 w-8 text-emerald-600" aria-hidden="true" />
-            {emptyText}
+            <div
+              role="group"
+              aria-label="Show orders"
+              className="relative grid grid-cols-2 rounded-lg border border-slate-200 bg-slate-100/80 p-0.5"
+            >
+              <span
+                aria-hidden="true"
+                className={`absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-white shadow-xs transition-transform duration-300 ease-out motion-reduce:transition-none ${
+                  tab === 'past' ? 'translate-x-full' : ''
+                }`}
+              />
+              {tabs.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={tab === id}
+                  onClick={() => setTab(id)}
+                  className={`relative whitespace-nowrap px-5 py-2 text-xs font-semibold transition-colors ${
+                    tab === id ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {label}{' '}
+                  <span className="tabular-nums">
+                    ({found.filter((order) => tabOf(order) === id).length})
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full sm:w-80">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                aria-label="Search my orders"
+                placeholder="Search order ID, shop, or item…"
+                className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+              />
+            </div>
           </div>
-        ) : (
-          // A new list for each tab, so that its cards rise in again.
-          <ul key={tab} aria-label="My orders" className="space-y-5">
-            {shown.map((order, index) => (
-              <li
-                key={order.id}
-                className="animate-rise-in"
-                style={{ animationDelay: `${Math.min(index, 5) * 70 + 120}ms` }}
-              >
-                <MyOrderCard order={order} photos={photos} onChanged={onChanged} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </main>
-    </div>
+
+          {shown.length === 0 ? (
+            <div
+              key={tab}
+              role="status"
+              className="animate-rise-in rounded-xl border border-slate-200 bg-white px-6 py-14 text-center text-sm text-slate-600"
+            >
+              <PackageOpen className="mx-auto mb-3 h-8 w-8 text-emerald-600" aria-hidden="true" />
+              {emptyText}
+            </div>
+          ) : (
+            // A new list for each tab, so that its cards rise in again.
+            <ul key={tab} aria-label="My orders" className="space-y-5">
+              {shown.map((order, index) => (
+                <li
+                  key={order.id}
+                  className="animate-rise-in"
+                  style={{ animationDelay: `${Math.min(index, 5) * 70 + 120}ms` }}
+                >
+                  <MyOrderCard
+                    order={order}
+                    photos={photos}
+                    onChanged={onChanged}
+                    onTrack={() => track(order.id)}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </main>
+      </div>
+      {tracked && <TrackingPage order={tracked} leaving={closingMap} onBack={goBack} />}
+    </>
   );
 }

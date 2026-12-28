@@ -1,3 +1,4 @@
+import type { Place } from './delivery';
 import { supabase } from './supabase';
 
 export type OrderStatus =
@@ -80,6 +81,9 @@ export interface Order {
   rejection_reason: string | null;
   /** Loaded for the customer only, who reads it out at the door. */
   delivery_otp?: string | null;
+  /** Who brings it; null when the shop does it itself. */
+  delivery_staff_id?: string | null;
+  picked_up_at?: string | null;
   created_at: string;
   updated_at: string;
   /** When it reached each step. Steps from before this was saved are missing. */
@@ -94,6 +98,8 @@ export interface OrderRequest {
   name: string;
   phone: string;
   address: string;
+  /** Where the address is on the map, if the customer set it. */
+  pin: Place | null;
   notes: string;
   slot: DeliverySlot | null;
   tip: number;
@@ -106,7 +112,7 @@ const ORDER_COLUMNS =
   'id, order_number, status, fulfillment_type, subtotal, delivery_charge, handling_fee, ' +
   'tip_amount, discount_amount, coupon_code, delivery_slot, total_amount, ' +
   'customer_name, customer_phone, delivery_address, customer_notes, rejection_reason, ' +
-  'created_at, updated_at, business_profiles(business_name, contact_phone), ' +
+  'created_at, updated_at, delivery_staff_id, picked_up_at, business_profiles(business_name, contact_phone), ' +
   // Everything, so orders still load before the GST columns are added.
   'order_items(*)';
 
@@ -183,7 +189,7 @@ export async function loadCoupons(): Promise<Coupon[]> {
 
 /** Places one order per shop. Sending the same requestId again returns the same orders. */
 export async function placeOrder(order: OrderRequest, requestId: string): Promise<string[]> {
-  const { data, error } = await supabase.rpc('place_order', {
+  const { data, error } = await supabase.rpc('place_order_with_pin', {
     p_items: order.items.map((item) => ({ variant_id: item.variantId, quantity: item.quantity })),
     p_fulfillment: order.fulfillment,
     p_name: order.name,
@@ -195,6 +201,8 @@ export async function placeOrder(order: OrderRequest, requestId: string): Promis
     p_slot: order.slot,
     p_tip: order.tip,
     p_coupon: order.couponCode,
+    p_lat: order.pin?.lat ?? null,
+    p_lng: order.pin?.lng ?? null,
   });
   if (error) throw error;
   return data;
