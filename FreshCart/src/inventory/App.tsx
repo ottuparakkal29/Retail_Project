@@ -723,6 +723,8 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               shopId={shop.id}
               products={store.products}
               variants={store.variants}
+              hsnCodes={store.hsnCodes}
+              onRefresh={refresh}
               onStockChanged={showStockChanges}
               onToast={addToast}
               onCreateProduct={() => handleSelectTab('create')}

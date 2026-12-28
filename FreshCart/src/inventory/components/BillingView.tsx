@@ -22,6 +22,7 @@ import {
   ShopReceiptDetails,
 } from '../types/inventory';
 import { findByBarcode } from '../utils/barcode';
+import { readBillCode } from '../utils/billCode';
 import { BillLine, billLines, formatAmount, formatBillTime, openBillTotals } from '../utils/bill';
 import { isHandheld, openedForBilling } from '../utils/device';
 import { normalisePhone } from '../utils/format';
@@ -196,6 +197,8 @@ export const BillingView: React.FC<BillingViewProps> = ({
     if (savingRef.current) return;
     const variant = findByBarcode(variants, code);
     if (variant) void addItem(variant);
+    else if (readBillCode(code))
+      fail('This is the code of a bill. Scan it in Purchases to add its items to your stock.');
     else fail(`${code} is not in your shop. Add it under Create Product first.`);
   };
 

@@ -2,22 +2,31 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 
+import { readBillCode } from '../utils/billCode';
+
 interface CameraScannerProps {
   /** Called once each time a barcode comes into view. */
   onScan: (barcode: string) => void;
+  /** Also reads the QR code on bills. Off elsewhere, as many packs have a QR code of their own. */
+  readsBills?: boolean;
 }
 
 // A barcode counts again only after it has been out of view this long, so holding an item in
 // front of the camera does not add it over and over.
 const REPEAT_GAP_MS = 2000;
 
-const HINTS = new Map<DecodeHintType, unknown>([
-  [
-    DecodeHintType.POSSIBLE_FORMATS,
-    [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_E, BarcodeFormat.CODE_128],
-  ],
-  [DecodeHintType.TRY_HARDER, true],
-]);
+const BARCODES = [
+  BarcodeFormat.EAN_13,
+  BarcodeFormat.EAN_8,
+  BarcodeFormat.UPC_E,
+  BarcodeFormat.CODE_128,
+];
+
+const hints = (readsBills: boolean) =>
+  new Map<DecodeHintType, unknown>([
+    [DecodeHintType.POSSIBLE_FORMATS, readsBills ? [BarcodeFormat.QR_CODE, ...BARCODES] : BARCODES],
+    [DecodeHintType.TRY_HARDER, true],
+  ]);
 
 function cameraProblem(error: unknown): string {
   switch ((error as { name?: string } | null)?.name) {
@@ -33,7 +42,7 @@ function cameraProblem(error: unknown): string {
   }
 }
 
-export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan }) => {
+export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan, readsBills = false }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const onScanRef = useRef(onScan);
   const [problem, setProblem] = useState('');
@@ -52,7 +61,9 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan }) => {
     let done = false;
     let lastCode = '';
     let lastSeen = 0;
-    const reader = new BrowserMultiFormatReader(HINTS, { delayBetweenScanAttempts: 120 });
+    const reader = new BrowserMultiFormatReader(hints(readsBills), {
+      delayBetweenScanAttempts: 120,
+    });
     const starting = reader.decodeFromConstraints(
       {
         audio: false,
@@ -66,6 +77,7 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan }) => {
       (result) => {
         if (!result || done) return;
         const code = result.getText();
+        if (result.getBarcodeFormat() === BarcodeFormat.QR_CODE && !readBillCode(code)) return;
         const now = Date.now();
         const isNew = code !== lastCode || now - lastSeen > REPEAT_GAP_MS;
         lastCode = code;
@@ -89,7 +101,7 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan }) => {
         () => {}
       );
     };
-  }, []);
+  }, [readsBills]);
 
   if (problem) {
     return (
@@ -103,14 +115,18 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan }) => {
     <div className="relative mt-4 w-full max-w-xl overflow-hidden rounded-lg bg-slate-950 aspect-[4/3] sm:aspect-video">
       <video ref={videoRef} muted playsInline className="h-full w-full object-cover" />
       <div
-        className="pointer-events-none absolute inset-x-[10%] top-1/2 h-28 -translate-y-1/2 rounded-md border-2 border-emerald-400"
+        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 rounded-md border-2 border-emerald-400 ${
+          readsBills ? 'left-1/2 aspect-square h-[70%] -translate-x-1/2' : 'inset-x-[10%] h-28'
+        }`}
         aria-hidden="true"
       />
       <p
         role="status"
         className="absolute inset-x-0 bottom-0 bg-slate-950/60 px-3 py-2 text-center text-xs text-white"
       >
-        {ready ? 'Hold the barcode inside the green box' : 'Starting camera…'}
+        {!ready
+          ? 'Starting camera…'
+          : `Hold the ${readsBills ? 'QR code or barcode' : 'barcode'} inside the green box`}
       </p>
     </div>
   );

@@ -8,6 +8,7 @@ import { formatRupees, formatTimestamp } from '../utils/format';
 import { nextStep, orderHistory, orderSteps } from '../utils/orderSteps';
 import { GstSummary } from './GstSummary';
 import { OrderProgress } from './OrderProgress';
+import { OrderBillButton } from './OrderReceipt';
 import { ProductThumbnail } from './ProductThumbnail';
 
 export interface OrderActions {
@@ -329,7 +330,10 @@ const Details: React.FC<Pick<OrderCardProps, 'order' | 'stock'>> = ({ order, sto
   return (
     <div className="grid gap-x-8 gap-y-6 border-t border-slate-200 px-4 py-5 sm:px-5 lg:grid-cols-2">
       <section className="min-w-0">
-        <h2 className="text-sm font-semibold text-slate-900">Order Items</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-slate-900">Order Items</h2>
+          <OrderBillButton order={order} />
+        </div>
         <ul
           aria-label="Order items"
           className="mt-3 divide-y divide-slate-200 rounded-md border border-slate-200"

@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 
 import { fetchAll, StockChange } from './api';
+import { BarcodeFormat, BaseUnit } from './types/inventory';
 
 export interface Supplier {
   id: string;
@@ -57,6 +58,58 @@ export interface NewPurchaseData {
   pricesWithGst: boolean;
   items: { variantId: string; quantity: number; price: number }[];
   isPaid: boolean;
+}
+
+/** An item of a bill scanned from another FreshCart shop. */
+export interface SharedBillItem {
+  /** Missing on old orders. */
+  seller_variant_id: string | null;
+  seller_product_id: string | null;
+  /** This shop's own item, when it chose one for an earlier bill. */
+  variant_id: string | null;
+  name: string;
+  label: string;
+  /** This and the details below are missing when the seller deleted the item. */
+  barcode: string | null;
+  barcode_format: BarcodeFormat | null;
+  weight_value: number | null;
+  weight_unit: BaseUnit | null;
+  pack_quantity: number;
+  category: string | null;
+  gst_rate: number | null;
+  hsn_code: string | null;
+  quantity: number;
+  /** What was paid for one, with GST and after discounts. */
+  price: number;
+}
+
+export interface SharedBill {
+  bill_number: string;
+  bill_date: string;
+  total: number;
+  seller_name: string;
+  seller_phone: string | null;
+  seller_gstin: string | null;
+  /** Already among this shop's purchases. */
+  is_saved: boolean;
+  items: SharedBillItem[];
+}
+
+export async function readSharedBill(code: string): Promise<SharedBill> {
+  const { data, error } = await supabase.rpc('read_shared_bill', { p_code: code });
+  if (error) throw error;
+  return data;
+}
+
+/** Remembers which of the shop's items belong to a supplier's items, for the next bill. */
+export async function linkPurchaseItems(links: { sellerVariantId: string; variantId: string }[]) {
+  const { error } = await supabase.rpc('link_purchase_items', {
+    p_links: links.map(({ sellerVariantId, variantId }) => ({
+      seller_variant_id: sellerVariantId,
+      variant_id: variantId,
+    })),
+  });
+  if (error) throw error;
 }
 
 export const PURCHASES_LIMIT = 50;

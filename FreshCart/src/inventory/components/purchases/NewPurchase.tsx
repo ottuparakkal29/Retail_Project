@@ -1,10 +1,25 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Camera, CameraOff, PackageCheck, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  Camera,
+  CameraOff,
+  CircleCheck,
+  PackageCheck,
+  QrCode,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 
-import { errorMessage, StockChange } from '../../api';
-import { Purchase, savePurchase, Supplier } from '../../purchasesApi';
-import { Product, ProductVariant } from '../../types/inventory';
+import { errorMessage, InventoryData, setProductGst, StockChange } from '../../api';
+import {
+  linkPurchaseItems,
+  Purchase,
+  readSharedBill,
+  savePurchase,
+  Supplier,
+} from '../../purchasesApi';
+import { HsnCode, Product, ProductVariant } from '../../types/inventory';
 import { findByBarcode } from '../../utils/barcode';
+import { readBillCode } from '../../utils/billCode';
 import { formatAmount } from '../../utils/bill';
 import { formatRupees, normalisePhone } from '../../utils/format';
 import { round } from '../../utils/gst';
@@ -12,13 +27,26 @@ import { purchaseAmounts } from '../../utils/purchase';
 import { playScanBeep } from '../../utils/sound';
 import { CameraScanner } from '../CameraScanner';
 import { ItemPicker } from '../ItemPicker';
-import { DraftLine, emptyDraft, keepDraft, PurchaseDraft, readDraft, today } from './draft';
+import {
+  DraftLine,
+  emptyDraft,
+  keepDraft,
+  PurchaseDraft,
+  readDraft,
+  ScannedItem,
+  today,
+} from './draft';
+import { NewItems } from './NewItems';
+import { asOwnItem, createNewItems, draftFromBill, withCreatedItems } from './scannedBill';
 
 interface NewPurchaseProps {
   shopId: string;
   products: Product[];
   variants: ProductVariant[];
   suppliers: Supplier[];
+  hsnCodes: HsnCode[];
+  /** Loads the shop's items again. */
+  onRefresh: () => Promise<InventoryData>;
   onSaved: (purchase: Purchase, changes: StockChange[]) => void;
   onCreateProduct: () => void;
 }
@@ -38,13 +66,18 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
   products,
   variants,
   suppliers,
+  hsnCodes,
+  onRefresh,
   onSaved,
   onCreateProduct,
 }) => {
   const [draft, setDraft] = useState<PurchaseDraft>(() => readDraft(shopId));
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
-  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState<'bill' | 'items' | null>(null);
+  const [reading, setReading] = useState(false);
+  const [scanProblem, setScanProblem] = useState('');
+  const readingRef = useRef(false);
   // State updates too late to stop a second click in the same moment; a ref does not.
   const savingRef = useRef(false);
   const pickerRef = useRef<HTMLInputElement>(null);
@@ -56,6 +89,7 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
     if (savingRef.current) return;
     setDraft((prev) => ({ ...prev, ...update(prev), requestId: crypto.randomUUID() }));
     setProblem('');
+    setScanProblem('');
   };
   const set = (values: Partial<PurchaseDraft>) => change(() => values);
   const changeLine = (variantId: string, values: Partial<DraftLine>) =>
@@ -78,9 +112,14 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
         : null;
     return [{ line, variant, product, quantity, price, amounts }];
   });
-  const total = round(lines.reduce((sum, { amounts }) => sum + (amounts?.total ?? 0), 0));
-  const gst = round(lines.reduce((sum, { amounts }) => sum + (amounts?.gst ?? 0), 0));
-  const units = lines.reduce((sum, { quantity }) => sum + quantity, 0);
+  const itemCount = lines.length + draft.newItems.length;
+  const allAmounts = [
+    ...lines.map(({ amounts }) => amounts),
+    ...draft.newItems.map((item) => purchaseAmounts(item.price, item.quantity, item.gstRate, true)),
+  ];
+  const total = round(allAmounts.reduce((sum, amounts) => sum + (amounts?.total ?? 0), 0));
+  const gst = round(allAmounts.reduce((sum, amounts) => sum + (amounts?.gst ?? 0), 0));
+  const units = [...lines, ...draft.newItems].reduce((sum, { quantity }) => sum + quantity, 0);
 
   const addItem = (variant: ProductVariant) => {
     if (savingRef.current) return;
@@ -95,7 +134,37 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
         : [...before, { variantId: variant.id, quantity: '1', price: '' }],
     }));
   };
+  const openBill = async (code: string) => {
+    if (readingRef.current || savingRef.current) return;
+    setCameraOpen(null);
+    if (itemCount > 0) {
+      playScanBeep('error');
+      setScanProblem('Save or clear the bill on this page first, then scan the next one.');
+      return;
+    }
+    readingRef.current = true;
+    setReading(true);
+    setScanProblem('');
+    try {
+      const bill = await readSharedBill(code);
+      if (bill.is_saved)
+        throw new Error(
+          `Bill ${bill.bill_number} from ${bill.seller_name} is already in your purchases.`
+        );
+      setDraft(draftFromBill(bill, variants));
+      setProblem('');
+      playScanBeep('success');
+    } catch (error) {
+      playScanBeep('error');
+      setScanProblem(errorMessage(error));
+    } finally {
+      readingRef.current = false;
+      setReading(false);
+    }
+  };
   const handleCode = (code: string) => {
+    const bill = readBillCode(code);
+    if (bill) return void openBill(bill);
     const variant = findByBarcode(variants, code);
     if (variant) return addItem(variant);
     playScanBeep('error');
@@ -125,28 +194,65 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
     const empty = lines.find(({ amounts }) => !amounts);
     if (empty)
       return `Enter the quantity and price of ${empty.product?.name ?? 'every item'} (${empty.variant.label}).`;
+    const unpriced = draft.newItems.find((item) => !(Number(item.sellingPrice) > 0));
+    if (unpriced) return `Enter your selling price of ${unpriced.name} (${unpriced.label}).`;
+    const noGst = draft.newItems.find((item) => !item.hsnCode);
+    if (noGst) return `Choose the HSN code of ${noGst.name} (${noGst.label}).`;
     return '';
   };
 
+  const handleSetGst = async (product: Product, hsnCode: string) => {
+    try {
+      await setProductGst(product.id, hsnCode, product.is_tax_inclusive);
+      await onRefresh();
+    } catch (error) {
+      setProblem(errorMessage(error));
+    }
+  };
+
   const handleSave = async () => {
-    if (savingRef.current || lines.length === 0) return;
+    if (savingRef.current || readingRef.current || itemCount === 0) return;
     const found = findProblem();
     if (found) return setProblem(found);
     savingRef.current = true;
     setSaving(true);
     setProblem('');
     try {
+      let ready = draft;
+      let shopVariants = variants;
+      if (draft.newItems.length > 0) {
+        // Some may be there already, when an earlier try stopped halfway.
+        ready = withCreatedItems(draft, (await onRefresh()).variants);
+        await createNewItems(ready.newItems, shopId);
+        shopVariants = (await onRefresh()).variants;
+        ready = withCreatedItems(ready, shopVariants);
+        // If only the last step fails, the next try sends the same purchase again.
+        setDraft(ready);
+        if (ready.newItems.length > 0)
+          throw new Error('A new item could not be created. Try again.');
+      }
+      const bought = ready.lines.filter((line) =>
+        shopVariants.some((variant) => variant.id === line.variantId)
+      );
       const { purchase, changes } = await savePurchase({
-        ...draft,
-        supplierPhone: normalisePhone(draft.supplierPhone) ?? '',
-        items: lines.map(({ variant, quantity, price }) => ({
-          variantId: variant.id,
-          quantity,
-          price,
+        ...ready,
+        supplierPhone: normalisePhone(ready.supplierPhone) ?? '',
+        items: bought.map((line) => ({
+          variantId: line.variantId,
+          quantity: Number(line.quantity),
+          price: Number(line.price),
         })),
       });
-      setDraft(emptyDraft(draft.pricesWithGst));
-      setCameraOpen(false);
+      const links = bought.flatMap(({ variantId, scanned = [] }) =>
+        scanned.flatMap(({ sellerVariantId }) =>
+          sellerVariantId ? [{ sellerVariantId, variantId }] : []
+        )
+      );
+      // Only saves time on the next bill, so the purchase does not depend on it.
+      if (links.length > 0) linkPurchaseItems(links).catch(() => {});
+      setDraft(emptyDraft(ready.pricesWithGst));
+      setCameraOpen(null);
+      setScanProblem('');
       onSaved(purchase, changes);
     } catch (error) {
       setProblem(errorMessage(error));
@@ -159,6 +265,71 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
   return (
     <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,1fr)_19rem]">
       <div className="min-w-0 space-y-3.5">
+        <section
+          aria-label="Scan a bill"
+          className="rounded-lg border border-emerald-300 bg-[#F0FDF4] p-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 basis-60 items-start gap-2.5">
+              {draft.scannedBill ? (
+                <CircleCheck
+                  className="mt-0.5 h-5 w-5 shrink-0 text-[#15803D]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <QrCode className="mt-0.5 h-5 w-5 shrink-0 text-[#15803D]" aria-hidden="true" />
+              )}
+              {draft.scannedBill ? (
+                <p role="status" className="min-w-0 break-words text-[13px] text-slate-700">
+                  <span className="font-semibold text-slate-900">
+                    Bill {draft.scannedBill.number} from {draft.scannedBill.seller} is filled in.
+                  </span>{' '}
+                  {draft.scannedBill.itemCount}{' '}
+                  {draft.scannedBill.itemCount === 1 ? 'item' : 'items'}, bill total{' '}
+                  {formatRupees(draft.scannedBill.total)}. Check the items, then save.
+                </p>
+              ) : (
+                <p className="min-w-0 text-[13px] text-slate-700">
+                  <span className="font-semibold text-slate-900">
+                    Bought from a FreshCart shop?
+                  </span>{' '}
+                  Scan the QR code on the bill. The supplier, GST, items and prices fill in by
+                  themselves.
+                </p>
+              )}
+            </div>
+            {!draft.scannedBill && (
+              <button
+                type="button"
+                aria-pressed={cameraOpen === 'bill'}
+                disabled={reading || saving}
+                onClick={() => {
+                  setScanProblem('');
+                  setCameraOpen(cameraOpen === 'bill' ? null : 'bill');
+                }}
+                className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[#15803D] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#166534] disabled:opacity-60"
+              >
+                {cameraOpen === 'bill' ? (
+                  <CameraOff className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Camera className="h-4 w-4" aria-hidden="true" />
+                )}
+                {reading
+                  ? 'Reading the bill…'
+                  : cameraOpen === 'bill'
+                    ? 'Close Camera'
+                    : 'Scan Bill'}
+              </button>
+            )}
+          </div>
+          {scanProblem && (
+            <p role="alert" className="mt-2.5 text-[13px] font-medium text-red-700">
+              {scanProblem}
+            </p>
+          )}
+          {cameraOpen === 'bill' && <CameraScanner onScan={handleCode} readsBills />}
+        </section>
+
         <section
           aria-label="Supplier"
           className="grid gap-3 rounded-lg border border-slate-200 bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-6"
@@ -236,21 +407,21 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
             <h2 className="text-sm font-semibold text-slate-900">Items You Bought</h2>
             <button
               type="button"
-              aria-pressed={cameraOpen}
-              onClick={() => setCameraOpen(!cameraOpen)}
+              aria-pressed={cameraOpen === 'items'}
+              onClick={() => setCameraOpen(cameraOpen === 'items' ? null : 'items')}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
-              {cameraOpen ? (
+              {cameraOpen === 'items' ? (
                 <CameraOff className="h-3.5 w-3.5" aria-hidden="true" />
               ) : (
                 <Camera className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              {cameraOpen ? 'Close Camera' : 'Camera Scan'}
+              {cameraOpen === 'items' ? 'Close Camera' : 'Camera Scan'}
             </button>
           </div>
-          {cameraOpen && (
+          {cameraOpen === 'items' && (
             <div className="border-t border-slate-200 p-3.5">
-              <CameraScanner onScan={handleCode} />
+              <CameraScanner onScan={handleCode} readsBills />
             </div>
           )}
           <div
@@ -291,6 +462,17 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
                           ? `Last time you paid ${formatRupees(variant.cost_rupees)} with GST`
                           : `You sell at ${formatRupees(variant.price_rupees)}`}
                     </p>
+                    {line.scanned?.map((item) => (
+                      <OnBill
+                        key={item.sellerVariantId ?? item.name}
+                        item={item}
+                        product={product}
+                        variant={variant}
+                        saving={saving}
+                        canUseHsn={hsnCodes.some((code) => code.hsn_code === item.hsnCode)}
+                        onUseHsn={handleSetGst}
+                      />
+                    ))}
                   </div>
                   <button
                     type="button"
@@ -341,6 +523,27 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
               );
             })}
           </ul>
+          {draft.newItems.length > 0 && (
+            <NewItems
+              items={draft.newItems}
+              products={products}
+              variants={variants}
+              hsnCodes={hsnCodes}
+              saving={saving}
+              onChange={(item, values) =>
+                change((prev) => ({
+                  newItems: prev.newItems.map((other) =>
+                    other.barcode === item.barcode ? { ...other, ...values } : other
+                  ),
+                }))
+              }
+              onUseOwn={(item, variant) => {
+                if (savingRef.current) return;
+                setDraft((prev) => asOwnItem(prev, item, variant.id));
+                setProblem('');
+              }}
+            />
+          )}
           <div className="space-y-2 rounded-b-lg border-t border-slate-200 bg-[#F0FDF4]/70 px-3.5 py-2.5 first:border-t-0">
             <ItemPicker
               products={products}
@@ -379,12 +582,13 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
             { label: 'Before GST', value: false },
           ]}
           value={draft.pricesWithGst}
-          disabled={saving}
+          // The prices of a scanned bill are always with GST.
+          disabled={saving || !!draft.scannedBill}
           onChange={(pricesWithGst) => set({ pricesWithGst })}
         />
         <dl className="space-y-2 text-[13px] text-slate-600">
           {[
-            ['Items / Units', `${lines.length} / ${units}`],
+            ['Items / Units', `${itemCount} / ${units}`],
             ['Before GST', `₹${formatAmount(round(total - gst))}`],
             ['GST you paid', `₹${formatAmount(gst)}`],
           ].map(([label, value]) => (
@@ -422,7 +626,7 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
           <button
             type="button"
             onClick={() => void handleSave()}
-            disabled={saving || lines.length === 0}
+            disabled={saving || reading || itemCount === 0}
             className="flex w-full items-center justify-center gap-2 rounded-md bg-[#15803D] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#166534] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <PackageCheck className="h-4 w-4" aria-hidden="true" />
@@ -430,7 +634,10 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => set(emptyDraft(draft.pricesWithGst))}
+            onClick={() => {
+              set(emptyDraft(draft.pricesWithGst));
+              setScanProblem('');
+            }}
             disabled={saving}
             className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 transition-colors hover:border-red-300 hover:text-red-700 disabled:opacity-60"
           >
@@ -440,6 +647,52 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
         </div>
       </section>
     </div>
+  );
+};
+
+/** What the supplier's bill says about an item, where it differs from the shop's own item. */
+const OnBill: React.FC<{
+  item: ScannedItem;
+  product: Product | undefined;
+  variant: ProductVariant;
+  saving: boolean;
+  canUseHsn: boolean;
+  onUseHsn: (product: Product, hsnCode: string) => Promise<void>;
+}> = ({ item, product, variant, saving, canUseHsn, onUseHsn }) => {
+  const [busy, setBusy] = useState(false);
+  const isOtherName =
+    `${item.name} ${item.label}`.toLowerCase() !==
+    `${product?.name} ${variant.label}`.toLowerCase();
+  const rate = product?.gst_rate ?? null;
+  const isOtherRate = item.gstRate !== null && item.gstRate !== rate;
+  return (
+    <>
+      {isOtherName && (
+        <p className="break-words text-[11px] text-slate-500">
+          On the bill: {item.name} {item.label}
+        </p>
+      )}
+      {isOtherRate && (
+        <p className="text-[11px] font-medium text-amber-800">
+          The bill has {item.gstRate}% GST, your item has{' '}
+          {rate === null ? 'no GST rate' : `${rate}%`}.{' '}
+          {rate === null && product && item.hsnCode && canUseHsn && (
+            <button
+              type="button"
+              disabled={saving || busy}
+              onClick={async () => {
+                setBusy(true);
+                await onUseHsn(product, item.hsnCode!);
+                setBusy(false);
+              }}
+              className="font-semibold text-[#15803D] underline underline-offset-2"
+            >
+              {busy ? 'Saving…' : `Use ${item.gstRate}%`}
+            </button>
+          )}
+        </p>
+      )}
+    </>
   );
 };
 

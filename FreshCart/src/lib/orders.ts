@@ -59,6 +59,7 @@ export interface OrderItem {
   total_price: number;
   /** Missing on orders from before GST was recorded. */
   gst_rate?: number | null;
+  hsn_code?: string | null;
 }
 
 export interface Order {

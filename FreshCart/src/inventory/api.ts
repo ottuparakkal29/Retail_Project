@@ -282,6 +282,16 @@ export async function loadShopReceiptDetails(): Promise<ShopReceiptDetails> {
   return data;
 }
 
+/** For the bill of an online order, for its customer and the shop. */
+export async function loadOrderBillDetails(
+  orderId: string
+): Promise<ShopReceiptDetails & { name: string }> {
+  const { data, error } = await supabase.rpc('get_order_bill_details', { p_order_id: orderId });
+  if (error) throw error;
+  if (!data) throw new Error('The shop’s details could not be loaded.');
+  return data;
+}
+
 export async function changeBillItem(variantId: string, delta: number) {
   const { error } = await supabase.rpc('change_bill_item', {
     p_variant_id: variantId,
