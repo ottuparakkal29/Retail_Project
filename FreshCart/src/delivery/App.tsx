@@ -7,7 +7,6 @@ import { formatRupees } from '@/inventory/utils/format';
 import {
   DeliveryDashboard,
   DeliveryOrder,
-  directionsUrl,
   distanceKm,
   finishDelivery,
   formatDistance,
@@ -19,9 +18,12 @@ import {
 import { supabase } from '@/lib/supabase';
 
 import { DeliveryCard } from './components/DeliveryCard';
+import { DirectionsPage } from './components/DirectionsPage';
 import { JoinForm } from './components/JoinForm';
 import { ProgressBar } from './components/ProgressBar';
+import { formatMinutes } from './route';
 import { usePlace } from './usePlace';
+import { useRoute } from './useRoute';
 import { useShareLocation } from './useShareLocation';
 
 const LiveMap = lazy(() => import('./components/LiveMap'));
@@ -87,6 +89,8 @@ function Deliveries() {
   const [tab, setTab] = useState<Tab>('all');
   const [sharing, setSharing] = useState(true);
   const [showShops, setShowShops] = useState(false);
+  const [guiding, setGuiding] = useState(false);
+  const stopGuiding = useCallback(() => setGuiding(false), []);
   const mapRef = useRef<HTMLElement>(null);
 
   // Loads can finish out of order; one older than what is on screen is ignored.
@@ -138,7 +142,13 @@ function Deliveries() {
   const shopPlace = usePlace(shop?.shop_lat, shop?.shop_lng);
   const homePlace = usePlace(selected?.lat, selected?.lng);
   // A finished order has no one on the way.
-  const personPlace = selected?.status === 'out_for_delivery' ? gps.place : null;
+  const onTheWay = selected?.status === 'out_for_delivery';
+  const personPlace = onTheWay ? gps.place : null;
+  const { position } = useRoute(
+    personPlace ?? shopPlace,
+    onTheWay ? homePlace : null,
+    selected?.customer_name ?? 'the customer'
+  );
 
   const change = async (work: () => Promise<string | null | void>): Promise<string | null> => {
     let message: string | null = null;
@@ -403,26 +413,33 @@ function Deliveries() {
           </div>
           <div className="overflow-hidden rounded-xl border border-stone-200">
             <Suspense fallback={<div className="h-[320px] bg-stone-100 sm:h-[380px]" />}>
-              <LiveMap shop={shopPlace} home={homePlace} person={personPlace} homeLabel="Customer">
+              <LiveMap
+                shop={shopPlace}
+                home={homePlace}
+                person={personPlace}
+                homeLabel="Customer"
+                line={position?.line}
+              >
                 {selected.status === 'out_for_delivery' && (
-                  <a
-                    href={directionsUrl(homePlace, selected.address)}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => setGuiding(true)}
                     className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#15803D] px-3.5 text-sm font-semibold text-white hover:bg-[#166534]"
                   >
                     <Navigation className="h-4 w-4" aria-hidden="true" />
                     Directions
-                  </a>
+                  </button>
                 )}
                 <span className="ml-auto pr-1 text-xs font-medium text-stone-700">
                   {selected.status === 'delivered'
                     ? 'Delivered'
-                    : personPlace && homePlace
-                      ? `${formatDistance(distanceKm(personPlace, homePlace))} away`
-                      : homePlace
-                        ? 'Pickup first'
-                        : 'No pin from customer'}
+                    : position
+                      ? `${formatDistance(position.metresLeft / 1000)} · ${formatMinutes(position.secondsLeft)}${personPlace ? '' : ' from shop'}`
+                      : personPlace && homePlace
+                        ? `${formatDistance(distanceKm(personPlace, homePlace))} away`
+                        : homePlace
+                          ? 'Pickup first'
+                          : 'No pin from customer'}
                 </span>
               </LiveMap>
             </Suspense>
@@ -433,6 +450,26 @@ function Deliveries() {
             />
           </div>
         </section>
+      )}
+
+      {guiding && selected?.status === 'out_for_delivery' && (
+        <DirectionsPage
+          key={selected.id}
+          order={selected}
+          shopName={shop.shop_name}
+          shop={shopPlace}
+          home={homePlace}
+          onStart={() => {
+            setChosenOrder(selected.id);
+            return change(() => startDelivery(selected.id));
+          }}
+          onEnterCode={() => {
+            setTab('active');
+            // After the page behind can scroll again.
+            window.setTimeout(() => document.getElementById(`code-${selected.id}`)?.focus(), 150);
+          }}
+          onClose={stopGuiding}
+        />
       )}
 
       {shown.length === 0 ? (
