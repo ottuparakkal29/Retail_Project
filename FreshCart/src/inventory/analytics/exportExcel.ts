@@ -1,6 +1,8 @@
 import * as XLSX from 'xlsx';
 
 import { formatDate, formatTime, itemsSummary } from './analytics';
+import { marginOf } from '../utils/profit';
+import type { ProfitReportData } from './buildProfitReport';
 import type { SalesAnalytics, TransactionGroup } from './types';
 
 export type Row = Record<string, string | number>;
@@ -14,7 +16,11 @@ export function addSheet(workbook: XLSX.WorkBook, name: string, rows: Row[], wid
 }
 
 /** Downloads the period on screen as an Excel file and returns its name. */
-export function exportToExcel(analytics: SalesAnalytics, groups: TransactionGroup[]): string {
+export function exportToExcel(
+  analytics: SalesAnalytics,
+  groups: TransactionGroup[],
+  profit: ProfitReportData
+): string {
   const { interval, metrics, salesHistory, topSelling } = analytics;
   const title = interval.charAt(0).toUpperCase() + interval.slice(1);
   const workbook = XLSX.utils.book_new();
@@ -88,6 +94,22 @@ export function exportToExcel(analytics: SalesAnalytics, groups: TransactionGrou
     })),
     [8, 18, 30, 18, 14, 16, 18, 18]
   );
+
+  if (profit.products.length > 0) {
+    addSheet(
+      workbook,
+      'Profit',
+      [...profit.products, { ...profit, name: 'TOTAL', units: '' }].map((row) => ({
+        Item: row.name,
+        'Units Sold': row.units,
+        'Sales before GST (INR)': round(row.sales),
+        'Buying Cost before GST (INR)': round(row.cost),
+        'Profit (INR)': round(row.profit),
+        'Margin (%)': round(marginOf(row) ?? 0, 1),
+      })),
+      [30, 12, 22, 28, 16, 12]
+    );
+  }
 
   addSheet(
     workbook,

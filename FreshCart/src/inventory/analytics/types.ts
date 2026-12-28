@@ -20,6 +20,8 @@ export interface TransactionItem {
   /** Missing for sales from before GST was recorded. */
   gstRate?: number | null;
   hsnCode?: string | null;
+  /** The buying price of one when it was sold. Empty when it was not known then. */
+  cost?: number | null;
 }
 
 /** A completed shop bill or an online order. */

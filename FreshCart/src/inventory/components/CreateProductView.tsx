@@ -27,6 +27,7 @@ import {
 } from '../utils/barcode';
 import { createId, formatRupees } from '../utils/format';
 import { calculateItemGst } from '../utils/gst';
+import { marginOf, profitOn } from '../utils/profit';
 import { createCategory, errorMessage, loadCategories } from '../api';
 import { BarcodeLabel } from './BarcodeLabel';
 import { CategoryPicker } from './CategoryPicker';
@@ -42,6 +43,8 @@ interface VariantDraft {
   weightValue: string;
   weightUnit: BaseUnit;
   priceRupees: string;
+  /** What the shop pays for one; may be left empty. */
+  costRupees: string;
   /** Units inside; 1 for a single pack. */
   packQuantity: string;
   initialStock: string;
@@ -118,6 +121,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         weightValue: '500',
         weightUnit: 'g',
         priceRupees: '120',
+        costRupees: '',
         packQuantity: '1',
         initialStock: '0',
         lowStockThreshold: '5',
@@ -219,6 +223,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         weightValue: wVal,
         weightUnit: wUnit,
         priceRupees: '',
+        costRupees: '',
         packQuantity: String(preset?.packQuantity ?? 1),
         initialStock: '0',
         lowStockThreshold: '5',
@@ -313,6 +318,10 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
       if (!Number.isFinite(w) || w <= 0) errs.push('Weight must be greater than 0.');
       const p = parseFloat(d.priceRupees);
       if (!Number.isFinite(p) || p <= 0) errs.push('Price (₹) must be greater than 0.');
+      const c = Number(d.costRupees);
+      if (d.costRupees !== '' && (!Number.isFinite(c) || c <= 0 || c > 999999)) {
+        errs.push('Buying price must be greater than 0, or left empty.');
+      }
       const units = Number(d.packQuantity);
       if (!Number.isInteger(units) || units < 1 || units > 10000) {
         errs.push('Units inside must be a whole number, 1 to 10000.');
@@ -375,6 +384,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
       // The database adds the GST when it is on top.
       price_rupees: parseFloat(d.priceRupees),
       base_price_rupees: null,
+      cost_rupees: d.costRupees === '' ? null : parseFloat(d.costRupees),
       pack_quantity: Number(d.packQuantity),
       stock_quantity: parseInt(d.initialStock, 10),
       low_stock_threshold: parseInt(d.lowStockThreshold, 10),
@@ -409,6 +419,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         weightValue: '500',
         weightUnit: 'g',
         priceRupees: '',
+        costRupees: '',
         packQuantity: '1',
         initialStock: '0',
         lowStockThreshold: '5',
@@ -699,6 +710,8 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
                   gstRate !== null && price > 0
                     ? calculateItemGst({ price, gstRate, isTaxInclusive })
                     : null;
+                const cost = parseFloat(draft.costRupees);
+                const earned = gst && cost > 0 ? profitOn(gst.total, cost, gstRate) : null;
                 const showBarcodeErr =
                   draft.barcodeValue.trim() !== '' &&
                   (!validateBarcode(draft.barcodeValue, draft.barcodeFormat).valid ||
@@ -794,6 +807,36 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
                                 : `Customer pays ${formatRupees(gst.total)}`}
                             </p>
                           )}
+                        </div>
+
+                        <div className="col-span-2">
+                          <label className="block text-xs font-medium text-slate-700">
+                            Buying Price with GST (₹)
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={draft.costRupees}
+                              onChange={(e) =>
+                                updateDraft(draft.draftId, { costRupees: e.target.value })
+                              }
+                              placeholder="Optional"
+                              className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono text-sm font-normal tabular-nums text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                            />
+                          </label>
+                          <p
+                            className={`mt-1 text-xs tabular-nums ${
+                              !earned
+                                ? 'text-slate-600'
+                                : earned.profit < 0
+                                  ? 'text-red-700'
+                                  : 'text-emerald-700'
+                            }`}
+                          >
+                            {earned
+                              ? `${earned.profit < 0 ? 'Loss' : 'Profit'} ${formatRupees(Math.abs(earned.profit))} on each (${Math.abs(marginOf(earned) ?? 0).toFixed(0)}%)`
+                              : 'What you pay. Only you can see it.'}
+                          </p>
                         </div>
 
                         <div className="col-span-1">

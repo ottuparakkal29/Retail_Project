@@ -35,6 +35,7 @@ type OrderRow = Pick<
     total_price: number;
     gst_rate?: number | null;
     hsn_code?: string | null;
+    order_item_costs?: { cost_rupees: number } | null;
   }[];
 };
 
@@ -43,7 +44,7 @@ const ORDER_COLUMNS =
   'tip_amount, discount_amount, coupon_code, total_amount, customer_name, customer_phone, ' +
   'created_at, payment_method, payment_status, ' +
   // Everything, so the page still loads before the GST columns are added.
-  'order_items(*)';
+  'order_items(*, order_item_costs(cost_rupees))';
 
 function toItem(
   variantId: string | null,
@@ -71,6 +72,7 @@ function fromSale(sale: Sale): Transaction {
     ),
     gstRate: item.gst_rate,
     hsnCode: item.hsn_code,
+    cost: item.cost,
   }));
   const roundOff = sale.round_off ?? 0;
   return {
@@ -121,6 +123,7 @@ function fromOrder(order: OrderRow): Transaction {
       ),
       gstRate: item.gst_rate,
       hsnCode: item.hsn_code,
+      cost: item.order_item_costs?.cost_rupees,
     })),
     subtotal: order.subtotal,
     discount: order.discount_amount,

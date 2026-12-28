@@ -30,6 +30,7 @@ import {
   loadInventory,
   loadShop,
   openCarton,
+  setCost,
   setPrice,
   setProductGst,
   setProductImage,
@@ -469,6 +470,22 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
       };
     });
 
+  const handleSetCost = (variantId: string, cost: number) =>
+    saveEdit('Buying price not changed', async () => {
+      const variant = await setCost(variantId, cost);
+      setStore((prev) => ({
+        ...prev,
+        variants: prev.variants.map((v) => (v.id === variantId ? variant : v)),
+      }));
+      const name = `${productName(variant)} (${variant.label})`;
+      return variant.cost_rupees
+        ? {
+            title: 'Buying price updated',
+            description: `You pay ${formatRupees(variant.cost_rupees)} for ${name}.`,
+          }
+        : { title: 'Buying price removed', description: name };
+    });
+
   const handleSetGst = (productId: string, hsnCode: string, isTaxInclusive: boolean) =>
     saveEdit('GST not changed', async () => {
       await setProductGst(productId, hsnCode, isTaxInclusive);
@@ -645,6 +662,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
             products={store.products}
             variants={store.variants}
             hsnCodes={store.hsnCodes}
+            onOpenInventory={() => handleSelectTab('inventory')}
             onToast={addToast}
           />
         )}
@@ -662,6 +680,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               }
               onSetStock={handleSetStock}
               onSetPrice={handleSetPrice}
+              onSetCost={handleSetCost}
               onSetGst={handleSetGst}
               hsnCodes={store.hsnCodes}
               onDeleteProducts={handleDeleteProducts}

@@ -178,6 +178,16 @@ export async function setPrice(variantId: string, price: number) {
   return data as ProductVariant;
 }
 
+/** What the shop pays for one, GST included. 0 removes it. */
+export async function setCost(variantId: string, cost: number) {
+  const { data, error } = await supabase.rpc('set_variant_cost', {
+    p_variant_id: variantId,
+    p_cost: cost,
+  });
+  if (error) throw error;
+  return data as ProductVariant;
+}
+
 export async function setProductGst(productId: string, hsnCode: string, isTaxInclusive: boolean) {
   const { error } = await supabase.rpc('set_product_gst', {
     p_product_id: productId,
