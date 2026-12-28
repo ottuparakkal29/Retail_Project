@@ -84,19 +84,20 @@ export const LiveTracking: React.FC<LiveTrackingProps> = ({
             <div
               role="group"
               aria-label="Order on the map"
-              className="flex max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1"
+              className="no-scrollbar flex max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1 sm:flex-wrap"
             >
               {orders.map((each) => (
                 <button
                   key={each.id}
                   type="button"
+                  title={each.order_number}
                   aria-pressed={each === order}
                   onClick={() => onSelect(each.id)}
                   className={`shrink-0 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
                     each === order ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                   }`}
                 >
-                  {nameOf(each.staff_id).split(' ')[0]} · {each.order_number}
+                  {nameOf(each.staff_id).split(' ')[0]} · {each.order_number.split('-').pop()}
                 </button>
               ))}
             </div>

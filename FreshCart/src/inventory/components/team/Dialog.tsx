@@ -5,20 +5,33 @@ interface DialogProps {
   title: string;
   detail: string;
   Icon: React.ComponentType<{ className?: string }>;
+  /** Fading away; see useClosing. */
+  leaving: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }
 
 /** The browser's own dialog: it keeps the focus inside and closes with Escape. */
-export const Dialog: React.FC<DialogProps> = ({ title, detail, Icon, onClose, children }) => {
+export const Dialog: React.FC<DialogProps> = ({
+  title,
+  detail,
+  Icon,
+  leaving,
+  onClose,
+  children,
+}) => {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
-    const before = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    // The page behind stays still. Its scroll bar goes, so its room is kept and nothing jumps.
+    const { style } = document.body;
+    const before = { overflow: style.overflow, paddingRight: style.paddingRight };
+    const bar = window.innerWidth - document.documentElement.clientWidth;
+    style.overflow = 'hidden';
+    if (bar > 0) style.paddingRight = `${bar}px`;
     return () => {
-      document.body.style.overflow = before;
+      Object.assign(style, before);
       dialog.close();
     };
   }, []);
@@ -27,15 +40,16 @@ export const Dialog: React.FC<DialogProps> = ({ title, detail, Icon, onClose, ch
     <dialog
       ref={ref}
       aria-label={title}
+      data-leaving={leaving}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
       }}
       // Pressed on the dark part around the box.
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-      className="m-auto max-h-[92dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-3xl bg-white text-slate-900 shadow-2xl backdrop:bg-slate-900/50 backdrop:backdrop-blur-[2px]"
+      className="fc-dialog no-scrollbar m-auto max-h-[92dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto overscroll-contain rounded-3xl bg-white text-slate-900 shadow-2xl"
     >
-      <div className="animate-rise-in p-5 sm:p-7">
+      <div className="p-5 sm:p-7">
         <div className="mb-5 flex items-start gap-3.5">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]">
             <Icon className="h-5 w-5" />

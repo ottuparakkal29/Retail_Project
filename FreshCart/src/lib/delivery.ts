@@ -116,14 +116,11 @@ const personArgs = (details: PersonDetails) => ({
   p_vehicle_type: details.vehicleType,
   p_vehicle_number: details.vehicleNumber,
 });
-export const addDeliveryPerson = (details: PersonDetails, online: boolean) =>
-  call<{ id: string; code: string }>('add_delivery_person', {
-    ...personArgs(details),
-    p_online: online,
-  });
+export const addDeliveryPerson = (details: PersonDetails) =>
+  call<{ id: string; code: string }>('add_delivery_person', personArgs(details));
 export const updateDeliveryPerson = (staffId: string, details: PersonDetails) =>
   call<void>('update_delivery_person', { p_staff_id: staffId, ...personArgs(details) });
-/** The shop and the person can both change it. */
+/** Only the person can change it, not the shop. */
 export const setDeliveryOnline = (staffId: string, online: boolean) =>
   call<void>('set_delivery_online', { p_staff_id: staffId, p_online: online });
 export const resetDeliveryCode = (staffId: string) =>
