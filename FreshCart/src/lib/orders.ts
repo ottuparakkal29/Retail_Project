@@ -82,7 +82,7 @@ export interface Order {
   delivery_otp?: string | null;
   created_at: string;
   updated_at: string;
-  /** When it reached each step. Loaded for the shop only; steps from before this was saved are missing. */
+  /** When it reached each step. Steps from before this was saved are missing. */
   status_times?: Partial<Record<OrderStatus, string>>;
   business_profiles: { business_name: string; contact_phone: string | null } | null;
   order_items: OrderItem[];
@@ -204,7 +204,7 @@ export async function placeOrder(order: OrderRequest, requestId: string): Promis
 export async function loadCustomerOrders(customerId: string): Promise<Order[]> {
   const { data, error } = await supabase
     .from('orders')
-    .select(`${ORDER_COLUMNS}, delivery_otp`)
+    .select(`${ORDER_COLUMNS}, status_times, delivery_otp`)
     .eq('customer_id', customerId)
     .order('created_at', { ascending: false })
     .limit(CUSTOMER_LIMIT);

@@ -1,24 +1,12 @@
 import React, { useState } from 'react';
-import {
-  ArrowRight,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  ClipboardList,
-  House,
-  MapPin,
-  Package,
-  Phone,
-  ShoppingBag,
-  Store,
-  Truck,
-} from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, MapPin, Phone } from 'lucide-react';
 
 import { isOpenOrder, Order, orderCharges, OrderStatus, slotText } from '@/lib/orders';
 
 import { formatRupees, formatTimestamp } from '../utils/format';
-import { nextStep, orderHistory, OrderStep, orderSteps, stepTime } from '../utils/orderSteps';
+import { nextStep, orderHistory, orderSteps } from '../utils/orderSteps';
 import { GstSummary } from './GstSummary';
+import { OrderProgress } from './OrderProgress';
 import { ProductThumbnail } from './ProductThumbnail';
 
 export interface OrderActions {
@@ -40,15 +28,6 @@ interface OrderCardProps extends OrderActions {
 }
 
 const REJECT_REASONS = ['Item not available', 'Shop is closed', 'Too far to deliver'];
-
-const STEP_ICONS: Partial<Record<OrderStatus, typeof Check>> = {
-  pending: ClipboardList,
-  accepted: Store,
-  preparing: Package,
-  ready_for_pickup: ShoppingBag,
-  out_for_delivery: Truck,
-  delivered: House,
-};
 
 const INPUT =
   'rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15';
@@ -177,68 +156,13 @@ export const OrderCard: React.FC<OrderCardProps> = ({
           </p>
         )
       ) : (
-        <Progress order={order} steps={steps} current={current} />
+        <OrderProgress order={order} steps={steps} current={current} noTimeText="Time not saved" />
       )}
 
       {showDetails && <Details order={order} stock={stock} />}
     </li>
   );
 };
-
-const Progress: React.FC<{
-  order: Order;
-  steps: OrderStep[];
-  current: number;
-}> = ({ order, steps, current }) => (
-  <ol
-    aria-label="Order progress"
-    className="grid grid-cols-5 border-t border-slate-200 px-1 py-5 sm:px-5"
-  >
-    {steps.map((step, index) => {
-      // The last step has nothing after it, so reaching it finishes it.
-      const done = index < current || current === steps.length - 1;
-      const reached = index <= current;
-      const Icon = done ? Check : STEP_ICONS[step.status]!;
-      const time = stepTime(order, step.status);
-      return (
-        <li
-          key={step.status}
-          aria-current={index === current ? 'step' : undefined}
-          className="relative flex flex-col items-center px-0.5 text-center"
-        >
-          {index > 0 && (
-            <span
-              aria-hidden
-              className={`absolute right-1/2 top-4 h-0.5 w-full -translate-y-1/2 ${
-                reached ? 'bg-emerald-600' : 'bg-slate-200'
-              }`}
-            />
-          )}
-          <span
-            className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-full ${
-              reached
-                ? 'bg-emerald-600 text-white'
-                : 'border border-slate-300 bg-white text-slate-400'
-            } ${reached && !done ? 'ring-4 ring-emerald-100' : ''}`}
-          >
-            <Icon className="h-4 w-4" />
-          </span>
-          <span
-            className={`mt-2.5 text-xs font-semibold ${reached ? 'text-slate-900' : 'text-slate-500'}`}
-          >
-            {step.label}
-          </span>
-          {reached && (
-            <span className="mt-0.5 font-mono text-[11px] text-slate-600">
-              {time ? formatTimestamp(time) : 'Time not saved'}
-            </span>
-          )}
-          <span className="mt-0.5 hidden text-[11px] text-slate-500 sm:block">{step.place}</span>
-        </li>
-      );
-    })}
-  </ol>
-);
 
 const Details: React.FC<Pick<OrderCardProps, 'order' | 'stock'>> = ({ order, stock }) => {
   const isPickup = order.fulfillment_type === 'pickup';

@@ -31,6 +31,7 @@ import { Navbar } from './components/Navbar';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { CartDrawerModal } from './components/CartDrawerModal';
+import { MyOrdersPage } from './components/MyOrdersPage';
 import { ProfileActionModal } from './components/ProfileActionModal';
 import { ToastBanner, ToastMessage } from './components/ToastBanner';
 
@@ -115,6 +116,7 @@ export default function App({ onNavigate }: AppProps = {}) {
   const [signInReason, setSignInReason] = useState<string | null>(null);
   const [readUpdates, setReadUpdates] = useState<string[]>(loadReadUpdates);
   const [activeProfilePanel, setActiveProfilePanel] = useState<ProfilePanel | null>(null);
+  const [ordersOpen, setOrdersOpen] = useState(false);
 
   // Floating toast banner
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -357,8 +359,11 @@ export default function App({ onNavigate }: AppProps = {}) {
       setSignInReason('Sign in to see your account and orders.');
       return;
     }
-    setActiveProfilePanel(action);
+    if (action === 'orders') setOrdersOpen(true);
+    else setActiveProfilePanel(action);
   }
+
+  const closeOrders = useCallback(() => setOrdersOpen(false), []);
 
   function handleMarkAllNotificationsRead() {
     const read = notifications.map((n) => n.id);
@@ -893,11 +898,20 @@ export default function App({ onNavigate }: AppProps = {}) {
           // The message would cover the button at the bottom on a phone.
           setToast(null);
         }}
-        onViewOrders={() => setActiveProfilePanel('orders')}
+        onViewOrders={() => setOrdersOpen(true)}
         onCartOutdated={() => void refreshCatalog()}
       />
 
-      {/* Orders, notifications and profile panels */}
+      {ordersOpen && account && (
+        <MyOrdersPage
+          orders={orders}
+          catalog={catalog}
+          onChanged={refreshOrders}
+          onClose={closeOrders}
+        />
+      )}
+
+      {/* Notifications and profile panels */}
       <ProfileActionModal
         activePanel={account ? activeProfilePanel : null}
         onClose={() => setActiveProfilePanel(null)}
@@ -905,7 +919,6 @@ export default function App({ onNavigate }: AppProps = {}) {
         onMarkAllRead={handleMarkAllNotificationsRead}
         account={account}
         orders={orders}
-        onOrdersChanged={refreshOrders}
       />
 
       {signInReason && !account && (

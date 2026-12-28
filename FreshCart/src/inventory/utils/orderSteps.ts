@@ -9,48 +9,65 @@ export interface OrderStep {
   detail: string;
 }
 
+/** Who reads the text. */
+type Viewer = 'shop' | 'customer';
+
+const shopName = (order: Order) => order.business_profiles?.business_name ?? 'The shop';
+
 /** The five steps an order goes through, in order. */
-export function orderSteps(order: Order): OrderStep[] {
+export function orderSteps(order: Order, viewer: Viewer = 'shop'): OrderStep[] {
   const isPickup = order.fulfillment_type === 'pickup';
+  const isShop = viewer === 'shop';
+  const shop = isShop ? 'Your shop' : shopName(order);
+  const text = (forShop: string, forCustomer: string) => (isShop ? forShop : forCustomer);
   return [
     {
       status: 'pending',
       label: 'Ordered',
       place: 'FreshCart app',
-      detail: 'The customer placed the order.',
+      detail: text('The customer placed the order.', 'You placed the order.'),
     },
     {
       status: 'accepted',
       label: 'Accepted',
-      place: 'Your shop',
-      detail: 'You accepted the order.',
+      place: shop,
+      detail: text('You accepted the order.', `${shop} accepted your order.`),
     },
     {
       status: 'preparing',
       label: 'Packing',
-      place: 'Your shop',
-      detail: 'You started packing the items.',
+      place: shop,
+      detail: text('You started packing the items.', `${shop} started packing your items.`),
     },
     isPickup
       ? {
           status: 'ready_for_pickup',
           label: 'Ready for pickup',
-          place: 'Your shop',
-          detail: 'Packed and waiting for the customer.',
+          place: shop,
+          detail: text(
+            'Packed and waiting for the customer.',
+            `Packed and waiting for you at ${shop}.`
+          ),
         }
       : {
           status: 'out_for_delivery',
           label: 'On the way',
           place: 'Out for delivery',
-          detail: 'Packed and sent to the customer.',
+          detail: text('Packed and sent to the customer.', 'Packed and on the way to you.'),
         },
     {
       status: 'delivered',
       label: isPickup ? 'Collected' : 'Delivered',
-      place: isPickup ? 'Your shop' : 'Customer’s address',
+      place: isPickup ? shop : text('Customer’s address', 'Your address'),
       detail: isPickup
-        ? 'The customer collected it and paid in cash.'
-        : 'Handed to the customer and paid in cash.',
+        ? text(
+            'The customer collected it and paid in cash.',
+            'You collected your order and paid in cash.'
+          )
+        : text(
+            'Handed to the customer and paid in cash.',
+            'You received your order and paid in cash.'
+          ),
     },
   ];
 }
@@ -67,8 +84,9 @@ export interface OrderEvent {
 }
 
 /** Everything that has happened to the order, newest first. */
-export function orderHistory(order: Order): OrderEvent[] {
-  const steps = orderSteps(order);
+export function orderHistory(order: Order, viewer: Viewer = 'shop'): OrderEvent[] {
+  const isShop = viewer === 'shop';
+  const steps = orderSteps(order, viewer);
   const current = steps.findIndex((step) => step.status === order.status);
   // An order that ended early shows only the steps it is known to have reached.
   const events: OrderEvent[] = steps
@@ -78,14 +96,16 @@ export function orderHistory(order: Order): OrderEvent[] {
     .map((step) => ({ ...step, time: stepTime(order, step.status) }));
   if (order.status === 'rejected')
     events.push({
-      label: 'Rejected',
-      detail: `You rejected the order: ${order.rejection_reason ?? 'no reason given'}`,
+      label: isShop ? 'Rejected' : 'Not accepted',
+      detail: `${isShop ? 'You rejected the order' : `${shopName(order)} could not take this order`}: ${
+        order.rejection_reason ?? 'no reason given'
+      }`,
       time: stepTime(order, 'rejected'),
     });
   if (order.status === 'cancelled')
     events.push({
       label: 'Cancelled',
-      detail: 'The customer cancelled the order.',
+      detail: isShop ? 'The customer cancelled the order.' : 'You cancelled the order.',
       time: stepTime(order, 'cancelled'),
     });
   return events.reverse();
