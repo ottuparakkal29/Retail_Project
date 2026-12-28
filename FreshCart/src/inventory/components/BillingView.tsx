@@ -12,6 +12,7 @@ import {
 
 import { FinishedBill, loadSavedBillTotals, loadShopReceiptDetails, StockChange } from '../api';
 import {
+  BillPayment,
   OpenBill,
   PaymentMode,
   Product,
@@ -26,12 +27,14 @@ import { readBillCode } from '../utils/billCode';
 import { BillLine, billLines, formatAmount, formatBillTime, openBillTotals } from '../utils/bill';
 import { isHandheld, openedForBilling } from '../utils/device';
 import { normalisePhone } from '../utils/format';
+import { round } from '../utils/gst';
 import { playScanBeep } from '../utils/sound';
 import { BillItems } from './BillItems';
 import { BillReceipt } from './BillReceipt';
 import { BillSummary } from './BillSummary';
 import { CameraScanner } from './CameraScanner';
 import { ConnectPhone } from './ConnectPhone';
+import { PayLaterBox } from './credit/PayLaterBox';
 import { RefundDialog } from './RefundDialog';
 import { SavedBills } from './SavedBills';
 
@@ -86,8 +89,11 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const [name, setName] = useState<Draft>(null);
   const [phone, setPhone] = useState<Draft>(null);
   const [barcode, setBarcode] = useState('');
-  const [payment, setPayment] = useState<PaymentMode>('cash');
+  const [payment, setPayment] = useState<BillPayment>('cash');
   const [cash, setCash] = useState('');
+  // For a bill that is paid later: what is paid already now.
+  const [paidNow, setPaidNow] = useState('');
+  const [paidBy, setPaidBy] = useState<PaymentMode>('cash');
   const [saving, setSaving] = useState(false);
   // State updates too late to stop a second click in the same moment; a ref does not.
   const savingRef = useRef(false);
@@ -263,6 +269,8 @@ export const BillingView: React.FC<BillingViewProps> = ({
     setName(null);
     setPhone(null);
     setCash('');
+    setPaidNow('');
+    setPaidBy('cash');
     setPayment('cash');
     setProblem('');
   };
@@ -272,6 +280,15 @@ export const BillingView: React.FC<BillingViewProps> = ({
     const cashReceived = payment === 'cash' && cash !== '' ? Number(cash) : null;
     if (cashReceived !== null && cashReceived < totals.total)
       return fail('The cash received is less than the total.');
+    const credit = payment === 'credit' ? round(totals.total - Number(paidNow)) : 0;
+    if (payment === 'credit') {
+      if (credit <= 0) return fail('Everything is paid now. Choose Cash or UPI instead.');
+      if (
+        !shownText(name, bill?.customerName ?? '').trim() ||
+        !shownText(phone, bill?.customerPhone ?? '').trim()
+      )
+        return fail('Type the customer’s name and phone number at the top to sell on credit.');
+    }
     savingRef.current = true;
     setSaving(true);
     setProblem('');
@@ -285,7 +302,8 @@ export const BillingView: React.FC<BillingViewProps> = ({
       : await onFinishBill({
           items: lines.map((line) => line.item),
           total: totals.total,
-          payment,
+          payment: payment === 'credit' && Number(paidNow) > 0 ? paidBy : payment,
+          credit,
           cashReceived,
         });
     if ('sale' in result && !shop) await refreshShop();
@@ -461,8 +479,26 @@ export const BillingView: React.FC<BillingViewProps> = ({
           saving={saving}
           canSave={lines.length > 0 && !hasShortage}
           problem={problem}
+          payLater={
+            <PayLaterBox
+              total={totals.total}
+              paidNow={paidNow}
+              paidBy={paidBy}
+              phone={normalisePhone(shownText(phone, bill.customerPhone).trim()) ?? ''}
+              hasName={!!shownText(name, bill.customerName).trim()}
+              disabled={saving}
+              onPaidNowChange={(typed) => {
+                setPaidNow(typed);
+                setProblem('');
+              }}
+              onPaidByChange={setPaidBy}
+            />
+          }
           onSetDiscount={setDiscount}
-          onPaymentChange={setPayment}
+          onPaymentChange={(mode) => {
+            setPayment(mode);
+            setProblem('');
+          }}
           onCashChange={setCash}
           onSave={() => void handleSave()}
           onClear={() => void handleClear()}

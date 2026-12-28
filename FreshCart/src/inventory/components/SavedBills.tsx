@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Banknote, Search, Smartphone } from 'lucide-react';
+import { Banknote, HandCoins, Search, Smartphone } from 'lucide-react';
 
 import { errorMessage, loadSavedBills, SAVED_BILLS_LIMIT } from '../api';
 import { Sale, SavedBillTotals } from '../types/inventory';
@@ -40,7 +40,9 @@ export const SavedBills: React.FC<SavedBillsProps> = ({ shopId, totals, onOpen }
     };
   }, [shopId, search]);
 
-  const notRecorded = totals ? totals.count - totals.upi_count - totals.cash_count : 0;
+  const notRecorded = totals
+    ? totals.count - totals.upi_count - totals.cash_count - (totals.unpaid_count ?? 0)
+    : 0;
   const cards = [
     {
       label: 'Total Sales',
@@ -61,12 +63,22 @@ export const SavedBills: React.FC<SavedBillsProps> = ({ shopId, totals, onOpen }
       detail: totals && bills(totals.cash_count),
       icon: <Banknote className="h-3.5 w-3.5 text-[#15803D]" aria-hidden="true" />,
     },
+    {
+      label: 'Sold on Credit',
+      amount: totals && (totals.credit ?? 0),
+      detail: totals && bills(totals.credit_count ?? 0),
+      icon: <HandCoins className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />,
+    },
   ];
   const sales = result?.sales ?? [];
 
   return (
     <div className="space-y-3.5">
-      <div role="group" aria-label="Saved bill totals" className="grid gap-3.5 sm:grid-cols-3">
+      <div
+        role="group"
+        aria-label="Saved bill totals"
+        className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4"
+      >
         {cards.map(({ label, amount, detail, icon }) => (
           <div key={label} className="rounded-lg border border-slate-200 bg-white px-4 py-3.5">
             <p className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
@@ -74,7 +86,7 @@ export const SavedBills: React.FC<SavedBillsProps> = ({ shopId, totals, onOpen }
               {label}
             </p>
             <p className="mt-1 font-display text-xl font-bold tabular-nums text-slate-900">
-              {amount === undefined ? '–' : `₹${formatAmount(amount)}`}
+              {typeof amount !== 'number' ? '–' : `₹${formatAmount(amount)}`}
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">{detail}</p>
           </div>
@@ -119,7 +131,14 @@ export const SavedBills: React.FC<SavedBillsProps> = ({ shopId, totals, onOpen }
                       <span className="font-mono text-[13px] font-semibold text-[#15803D]">
                         {billNumber(sale)}
                       </span>
-                      {sale.payment_method && (
+                      {!!sale.credit_rupees && (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-amber-900">
+                          {sale.payment_method === 'credit'
+                            ? 'Pay later'
+                            : `₹${formatAmount(sale.credit_rupees)} later`}
+                        </span>
+                      )}
+                      {sale.payment_method && sale.payment_method !== 'credit' && (
                         <span
                           className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
                             sale.payment_method === 'cash'

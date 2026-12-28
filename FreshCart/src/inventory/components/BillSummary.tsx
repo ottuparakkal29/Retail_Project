@@ -1,7 +1,7 @@
 import React from 'react';
-import { Banknote, Printer, RotateCcw, Smartphone } from 'lucide-react';
+import { Banknote, HandCoins, Printer, RotateCcw, Smartphone } from 'lucide-react';
 
-import { PaymentMode } from '../types/inventory';
+import { BillPayment } from '../types/inventory';
 import { BillTotals, discountLabel, formatAmount, formatRoundOff } from '../utils/bill';
 import { NumberBox } from './NumberBox';
 
@@ -12,15 +12,17 @@ interface BillSummaryProps {
   /** On the whole bill, in rupees or percent. */
   discount: number;
   discountIsPercent: boolean;
-  payment: PaymentMode;
+  payment: BillPayment;
   /** As typed. */
   cash: string;
   saving: boolean;
   canSave: boolean;
   problem: string;
+  /** What is shown when the customer pays later. */
+  payLater: React.ReactNode;
   /** Resolves to true when saved. */
   onSetDiscount: (discount: number, isPercent: boolean) => Promise<boolean>;
-  onPaymentChange: (payment: PaymentMode) => void;
+  onPaymentChange: (payment: BillPayment) => void;
   onCashChange: (cash: string) => void;
   onSave: () => void;
   onClear: () => void;
@@ -41,6 +43,13 @@ const MODES = [
     Icon: Banknote,
     icon: 'bg-emerald-100 text-[#15803D]',
   },
+  {
+    id: 'credit',
+    label: 'Pay Later',
+    hint: 'All or part on credit',
+    Icon: HandCoins,
+    icon: 'bg-amber-100 text-amber-800',
+  },
 ] as const;
 const DISCOUNT_UNITS = [
   { sign: '%', label: 'Discount in percent', isPercent: true },
@@ -59,6 +68,7 @@ export const BillSummary: React.FC<BillSummaryProps> = ({
   saving,
   canSave,
   problem,
+  payLater,
   onSetDiscount,
   onPaymentChange,
   onCashChange,
@@ -159,7 +169,7 @@ export const BillSummary: React.FC<BillSummaryProps> = ({
               aria-pressed={payment === id}
               disabled={saving}
               onClick={() => onPaymentChange(id)}
-              className={`flex items-center gap-2.5 rounded-md border px-2.5 py-2.5 text-left transition-colors ${
+              className={`flex items-center gap-2.5 rounded-md border px-2.5 py-2.5 text-left transition-colors last:col-span-2 ${
                 payment === id
                   ? 'border-[#15803D] bg-[#F0FDF4]'
                   : 'border-slate-200 bg-white hover:bg-slate-50'
@@ -179,7 +189,9 @@ export const BillSummary: React.FC<BillSummaryProps> = ({
         </div>
       </div>
 
-      {payment === 'cash' ? (
+      {payment === 'credit' ? (
+        payLater
+      ) : payment === 'cash' ? (
         <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
           <label className="block text-xs font-medium text-slate-700">
             Cash Received (₹)

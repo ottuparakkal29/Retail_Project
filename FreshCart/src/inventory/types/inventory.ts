@@ -90,7 +90,7 @@ export interface InventoryTransaction {
   created_at: string;
 }
 
-export type ActiveTab = 'inventory' | 'create' | 'purchases' | 'expenses' | 'billing' | 'orders' | 'delivery' | 'analytics' | 'audit';
+export type ActiveTab = 'inventory' | 'create' | 'purchases' | 'expenses' | 'billing' | 'credit' | 'orders' | 'delivery' | 'analytics' | 'audit';
 
 export interface BillItem {
   variantId: string;
@@ -101,6 +101,8 @@ export interface BillItem {
 }
 
 export type PaymentMode = 'cash' | 'upi';
+/** 'credit' when nothing was paid at once, or nothing had to be given back. */
+export type BillPayment = PaymentMode | 'credit';
 
 /** The shop's open bill, shared by all its devices. */
 export interface OpenBill {
@@ -140,7 +142,9 @@ export interface Sale {
   total_rupees: number;
   // Empty on bills from before these were saved.
   bill_number?: string | null;
-  payment_method?: PaymentMode | null;
+  payment_method?: BillPayment | null;
+  /** The part that was not paid at once. */
+  credit_rupees?: number | null;
   /** What the customer handed over, when it was typed in. */
   cash_received?: number | null;
   /** Already part of total_rupees. */
@@ -175,7 +179,9 @@ export interface Refund {
   amount_rupees: number;
   /** Already part of amount_rupees. */
   round_off: number;
-  payment_method: PaymentMode;
+  payment_method: BillPayment;
+  /** The part that came off what the customer owed, instead of being given back. */
+  credit_rupees?: number | null;
   /** False when the items were damaged. */
   is_restocked: boolean;
   reason: string | null;
@@ -191,6 +197,11 @@ export interface SavedBillTotals {
   cash_count: number;
   cash: number;
   refunded?: number;
+  /** Sold on credit, less what refunds took off it. */
+  credit?: number;
+  credit_count?: number;
+  /** Bills with nothing paid at once. */
+  unpaid_count?: number;
 }
 
 /** For the top of a receipt. */

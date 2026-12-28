@@ -170,7 +170,7 @@ export function buildAnalytics(
 
   const onlineSettlements = transactions
     .filter((t) => t.paymentMethod === 'UPI / Online' && t.isPaid && t.status !== 'Cancelled')
-    .reduce((sum, t) => sum + signOf(t) * t.totalAmount, 0);
+    .reduce((sum, t) => sum + signOf(t) * (t.totalAmount - (t.credit ?? 0)), 0);
   const sales = transactions.filter((t) => signOf(t) > 0);
 
   return {
@@ -193,6 +193,10 @@ export function buildAnalytics(
   };
 }
 
+/** For example "Cash + Pay Later" when only a part was paid at once. */
+export const paymentLabel = ({ paymentMethod, credit }: Transaction) =>
+  credit && paymentMethod !== 'Pay Later' ? `${paymentMethod} + Pay Later` : paymentMethod;
+
 export function itemsSummary({ items }: Transaction): string {
   const [item] = items;
   if (!item) return 'No items';
@@ -211,7 +215,7 @@ function matches(transaction: Transaction, filter: TransactionFilter, query: str
     transaction.customerPhone ?? '',
     transaction.reference,
     transaction.channel,
-    transaction.paymentMethod,
+    paymentLabel(transaction),
     ...transaction.items.map((item) => `${item.name} ${item.packSize}`),
   ]
     .join(' ')

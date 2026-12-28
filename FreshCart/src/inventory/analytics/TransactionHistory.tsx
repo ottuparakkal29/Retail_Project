@@ -1,7 +1,7 @@
 import { ChevronRight, Search, X } from 'lucide-react';
 
 import { formatRupees } from '../utils/format';
-import { formatDate, formatTime, itemsSummary, signOf } from './analytics';
+import { formatDate, formatTime, itemsSummary, paymentLabel, signOf } from './analytics';
 import { avatarFor, formatINR } from './formatters';
 import type { PeriodInterval, Transaction, TransactionFilter, TransactionGroup } from './types';
 
@@ -217,7 +217,7 @@ export function TransactionHistory({
                               </span>
                               <span aria-hidden="true">·</span>
                               <span className="font-medium text-[#57534E]">
-                                {txn.paymentMethod}
+                                {paymentLabel(txn)}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span

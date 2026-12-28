@@ -2,7 +2,7 @@ import { Order, ORDER_STATUS_LABELS, orderCharges, OrderStatus } from '@/lib/ord
 import { supabase } from '@/lib/supabase';
 
 import { fetchAll } from '../api';
-import type { PaymentMode, Refund, Sale } from '../types/inventory';
+import type { BillPayment, Refund, Sale } from '../types/inventory';
 import { billNumber, saleItemTotal } from '../utils/bill';
 import { round } from '../utils/gst';
 import type { PaymentMethod, Transaction, TransactionItem, TransactionStatus } from './types';
@@ -58,7 +58,11 @@ function toItem(
   return { productKey, name, packSize, quantity, unitPrice, lineTotal };
 }
 
-const BILL_PAYMENTS: Record<PaymentMode, PaymentMethod> = { cash: 'Cash', upi: 'UPI / Online' };
+const BILL_PAYMENTS: Record<BillPayment, PaymentMethod> = {
+  cash: 'Cash',
+  upi: 'UPI / Online',
+  credit: 'Pay Later',
+};
 
 function fromSale(sale: Sale): Transaction {
   const items = sale.items.map((item) => ({
@@ -84,6 +88,7 @@ function fromSale(sale: Sale): Transaction {
     date: new Date(sale.created_at),
     paymentMethod: sale.payment_method ? BILL_PAYMENTS[sale.payment_method] : 'Shop bill',
     isPaid: true,
+    credit: sale.credit_rupees ?? 0,
     status: 'Completed',
     stage: 'Sold in the shop',
     items,
@@ -105,6 +110,7 @@ function fromRefund(sale: Sale, refund: Refund): Transaction {
     date: new Date(refund.created_at),
     paymentMethod: BILL_PAYMENTS[refund.payment_method],
     isPaid: true,
+    credit: refund.credit_rupees ?? 0,
     status: 'Completed',
     stage: `For bill ${billNumber(sale)}`,
     items: refund.items.map((item) => ({

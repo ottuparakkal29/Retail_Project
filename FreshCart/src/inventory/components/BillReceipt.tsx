@@ -15,6 +15,8 @@ import { billGst } from '../utils/gst';
 import { canRefund, refundedAmount } from '../utils/refund';
 import { BillQr, LINE, ReceiptFrame, ReceiptShop, Row } from './ReceiptFrame';
 
+const BILL_PAYMENT_LABELS = { cash: 'Cash', upi: 'GPay / UPI', credit: 'Pay Later' };
+
 interface BillReceiptProps {
   sale: Sale;
   shopName: string;
@@ -139,11 +141,13 @@ export const BillReceipt: React.FC<BillReceiptProps> = ({
 
       {sale.payment_method && (
         <dl className={`${LINE} space-y-1 pt-2.5`}>
-          <Row
-            label="Payment Mode"
-            value={sale.payment_method === 'cash' ? 'Cash' : 'GPay / UPI'}
-            strong
-          />
+          <Row label="Payment Mode" value={BILL_PAYMENT_LABELS[sale.payment_method]} strong />
+          {!!sale.credit_rupees && (
+            <>
+              <Row label="Paid Now" value={`₹${formatAmount(totals.total - sale.credit_rupees)}`} />
+              <Row label="To Pay Later" value={`₹${formatAmount(sale.credit_rupees)}`} strong />
+            </>
+          )}
           {typeof sale.cash_received === 'number' && (
             <>
               <Row label="Cash Received" value={`₹${formatAmount(sale.cash_received)}`} />
@@ -174,18 +178,27 @@ export const BillReceipt: React.FC<BillReceiptProps> = ({
             ))}
             {gst.total > 0 && <Row label="GST inside" value={`-₹${formatAmount(gst.total)}`} />}
             {refund.reason && <Row label="Reason:" value={refund.reason} />}
-            <Row
-              label={`Paid back (${refund.payment_method === 'cash' ? 'Cash' : 'UPI'})`}
-              value={`-₹${formatAmount(refund.amount_rupees)}`}
-              strong
-            />
+            {!!refund.credit_rupees && (
+              <Row
+                label="Taken off credit"
+                value={`-₹${formatAmount(refund.credit_rupees)}`}
+                strong
+              />
+            )}
+            {refund.payment_method !== 'credit' && (
+              <Row
+                label={`Paid back (${refund.payment_method === 'cash' ? 'Cash' : 'UPI'})`}
+                value={`-₹${formatAmount(refund.amount_rupees - (refund.credit_rupees ?? 0))}`}
+                strong
+              />
+            )}
           </dl>
         );
       })}
       {!!sale.refunds?.length && (
         <dl className={`${LINE} pt-2.5`}>
           <Row
-            label="Paid after refund"
+            label={sale.credit_rupees ? 'Bill after refund' : 'Paid after refund'}
             value={`₹${formatAmount(totals.total - refundedAmount(sale))}`}
             strong
           />
