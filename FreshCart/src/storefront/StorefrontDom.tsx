@@ -2,7 +2,7 @@
 
 import type { DOMProps } from 'expo/dom';
 
-import App from './App';
+import StoreGate from './StoreGate';
 import './index.css';
 
 // A link, because the development server drops web-font imports from CSS files.
@@ -21,7 +21,7 @@ export default function StorefrontDom({ navigate }: StorefrontDomProps) {
   return (
     <>
       <link rel="stylesheet" href={FONTS_URL} />
-      <App onNavigate={navigate} />
+      <StoreGate onNavigate={navigate} />
     </>
   );
 }

@@ -28,10 +28,9 @@ interface CartDrawerModalProps {
   onAddItem: (productId: string, variantId: string) => void;
   onClearCart: () => void;
   /** null when nobody is signed in. */
-  account: Account | null;
+  account: Account;
   addressBook: AddressBook;
   orders: Order[] | null;
-  onSignIn: () => void;
   onOrdered: () => void;
   onViewOrders: () => void;
   onCartOutdated: () => void;
@@ -89,7 +88,6 @@ export function CartDrawerModal({
   account,
   addressBook,
   orders,
-  onSignIn,
   onOrdered,
   onViewOrders,
   onCartOutdated,
@@ -142,7 +140,7 @@ export function CartDrawerModal({
     setPlacedIds([]);
     setPreferences([]);
     setNote('');
-    setContact({ name: account?.name ?? '', phone: account?.phone ?? '' });
+    setContact({ name: account.name, phone: account.phone });
   }, [account]);
 
   if (!open) return null;
@@ -187,7 +185,7 @@ export function CartDrawerModal({
   const tip = pickup ? 0 : chosenTip;
 
   const checkingOut = chosenStep === 'delivery' || chosenStep === 'payment';
-  const step = checkingOut && (!account || items.length === 0) ? 'cart' : chosenStep;
+  const step = checkingOut && items.length === 0 ? 'cart' : chosenStep;
   const isBag = step === 'cart';
 
   const address = addressBook.selected;
@@ -414,19 +412,15 @@ export function CartDrawerModal({
             coupons={coupons}
             coupon={coupon}
             couponProblem={couponProblem}
-            signedIn={!!account}
             onUpdateQuantity={onUpdateQuantity}
             onRemoveItem={onRemoveItem}
             onAddItem={onAddItem}
             onCouponChange={setCoupon}
-            onContinue={() => {
-              setStep('delivery');
-              if (!account) onSignIn();
-            }}
+            onContinue={() => setStep('delivery')}
           />
         )}
 
-        {step === 'delivery' && account && (
+        {step === 'delivery' && (
           <AddressStep
             summary={summary}
             addresses={addressBook.addresses}

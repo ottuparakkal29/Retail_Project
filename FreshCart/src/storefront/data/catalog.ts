@@ -67,13 +67,15 @@ function toProduct(row: ProductRow): Product {
   };
 }
 
-/** Every product customers can buy, with the shops selling them. */
-export async function loadCatalog(): Promise<Catalog> {
+/** Every product customers can buy, of one shop or of all, with the shops selling them. */
+export async function loadCatalog(shopId?: string): Promise<Catalog> {
   const rows: ProductRow[] = [];
   for (;;) {
-    const { data, error } = await supabase
-      .rpc('get_storefront_products')
-      .range(rows.length, rows.length + PAGE_SIZE - 1);
+    const query = supabase.rpc('get_storefront_products');
+    const { data, error } = await (shopId ? query.eq('shop_id', shopId) : query).range(
+      rows.length,
+      rows.length + PAGE_SIZE - 1
+    );
     if (error) throw error;
     rows.push(...(data as ProductRow[]));
     if (data.length < PAGE_SIZE) break;

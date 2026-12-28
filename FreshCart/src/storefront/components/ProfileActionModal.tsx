@@ -11,7 +11,7 @@ interface ProfileActionModalProps {
   onClose: () => void;
   notifications: NotificationItem[];
   onMarkAllRead: () => void;
-  account: Account | null;
+  account: Account;
   /** null until they have loaded. */
   orders: Order[] | null;
 }
@@ -134,7 +134,7 @@ export function ProfileActionModal({
             </div>
           )}
 
-          {activePanel === 'profile' && account && (
+          {activePanel === 'profile' && (
             <div className="space-y-4">
               <div className="divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB] bg-[#FAFAF9] px-4 text-sm">
                 <div className="py-3">
