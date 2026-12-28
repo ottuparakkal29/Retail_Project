@@ -4,6 +4,7 @@ import { ChevronDown, KeyRound, MapPin, Navigation, Phone, Store } from 'lucide-
 import { errorMessage } from '@/inventory/api';
 import { GstSummary } from '@/inventory/components/GstSummary';
 import { OrderProgress } from '@/inventory/components/OrderProgress';
+import { OrderBillButton } from '@/inventory/components/OrderReceipt';
 import { ProductThumbnail } from '@/inventory/components/ProductThumbnail';
 import { formatTimestamp } from '@/inventory/utils/format';
 import { orderHistory, orderSteps } from '@/inventory/utils/orderSteps';
@@ -219,7 +220,10 @@ function Details({ order, photos }: Pick<MyOrderCardProps, 'order' | 'photos'>) 
   return (
     <div className="grid gap-x-8 gap-y-6 border-t border-slate-200 px-4 py-5 sm:px-5 lg:grid-cols-2">
       <section className="min-w-0">
-        <h2 className="text-sm font-semibold text-slate-900">Order Items</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-slate-900">Order Items</h2>
+          <OrderBillButton order={order} />
+        </div>
         <ul
           aria-label="Order items"
           className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200"

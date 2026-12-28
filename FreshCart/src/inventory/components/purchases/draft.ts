@@ -1,8 +1,38 @@
+import { BarcodeFormat, BaseUnit } from '../../types/inventory';
+
 export interface DraftLine {
   variantId: string;
   // As typed.
   quantity: string;
   price: string;
+  /** The items of a scanned bill that are in this line. */
+  scanned?: ScannedItem[];
+}
+
+/** An item of a scanned bill. */
+export interface ScannedItem {
+  sellerVariantId: string | null;
+  name: string;
+  label: string;
+  gstRate: number | null;
+  hsnCode: string | null;
+}
+
+/** An item of a scanned bill that the shop does not have yet. */
+export interface NewItem extends ScannedItem {
+  sellerProductId: string | null;
+  /** Always there, so that saving again after a problem finds what was already created. */
+  barcode: string;
+  barcodeFormat: BarcodeFormat;
+  weightValue: number;
+  weightUnit: BaseUnit;
+  packQuantity: number;
+  category: string;
+  quantity: number;
+  /** What the shop paid for one, GST included. */
+  price: number;
+  /** As typed. */
+  sellingPrice: string;
 }
 
 export interface PurchaseDraft {
@@ -16,6 +46,9 @@ export interface PurchaseDraft {
   pricesWithGst: boolean;
   isPaid: boolean;
   lines: DraftLine[];
+  newItems: NewItem[];
+  /** Shown above the items when they came from a scanned bill. */
+  scannedBill: { seller: string; number: string; itemCount: number; total: number } | null;
 }
 
 /** The day on this device, e.g. 2026-12-28. */
@@ -31,6 +64,8 @@ export const emptyDraft = (pricesWithGst = true): PurchaseDraft => ({
   pricesWithGst,
   isPaid: true,
   lines: [],
+  newItems: [],
+  scannedBill: null,
 });
 
 const storageKey = (shopId: string) => `fc-purchase-draft-${shopId}`;

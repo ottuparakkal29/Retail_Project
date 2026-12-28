@@ -1,20 +1,8 @@
 import React, { useMemo } from 'react';
-import { QRCodeWriter, BarcodeFormat } from '@zxing/library';
 import { Smartphone } from 'lucide-react';
 
 import { BILLING_LINK_QUERY } from '../utils/device';
-
-function qrPath(text: string): { path: string; size: number } {
-  // Size 0 gives the smallest code, one unit per square.
-  const matrix = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, new Map());
-  let path = '';
-  for (let y = 0; y < matrix.getHeight(); y++) {
-    for (let x = 0; x < matrix.getWidth(); x++) {
-      if (matrix.get(x, y)) path += `M${x} ${y}h1v1h-1z`;
-    }
-  }
-  return { path, size: matrix.getWidth() };
-}
+import { qrPath } from '../utils/qr';
 
 interface ConnectPhoneProps {
   connected: boolean;

@@ -30,36 +30,6 @@
     display: block !important;
   }
 
-  /* An open receipt prints alone, on as many pages as it needs. */
-  body:has(> .receipt-drawer) {
-    overflow: visible !important;
-  }
-
-  body:has(> .receipt-drawer) > :not(.receipt-drawer) {
-    display: none !important;
-  }
-
-  .receipt-drawer,
-  .receipt-drawer > aside {
-    position: static !important;
-    display: block !important;
-    height: auto !important;
-    max-width: none !important;
-    border: 0 !important;
-    animation: none !important;
-  }
-
-  .receipt-drawer > aside > div {
-    overflow: visible !important;
-  }
-
-  /* Thermal printers have no grey or colours. */
-  .thermal-receipt,
-  .thermal-receipt * {
-    color: #000000 !important;
-    border-color: #000000 !important;
-  }
-
   .print-sticker-grid {
     display: flex !important;
     flex-wrap: wrap !important;

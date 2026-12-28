@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ClipboardPlus, History } from 'lucide-react';
 
-import { errorMessage, StockChange } from '../../api';
+import { errorMessage, InventoryData, StockChange } from '../../api';
 import {
   loadPurchaseTotals,
   loadSuppliers,
@@ -9,7 +9,7 @@ import {
   PurchaseTotals,
   Supplier,
 } from '../../purchasesApi';
-import { Product, ProductVariant, ToastMessage } from '../../types/inventory';
+import { HsnCode, Product, ProductVariant, ToastMessage } from '../../types/inventory';
 import { formatRupees } from '../../utils/format';
 import { NewPurchase } from './NewPurchase';
 import { PurchaseList } from './PurchaseList';
@@ -18,6 +18,8 @@ interface PurchasesViewProps {
   shopId: string;
   products: Product[];
   variants: ProductVariant[];
+  hsnCodes: HsnCode[];
+  onRefresh: () => Promise<InventoryData>;
   onStockChanged: (changes: StockChange[]) => void;
   onToast: (toast: Omit<ToastMessage, 'id'>) => void;
   onCreateProduct: () => void;
@@ -33,6 +35,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   shopId,
   products,
   variants,
+  hsnCodes,
+  onRefresh,
   onStockChanged,
   onToast,
   onCreateProduct,
@@ -112,6 +116,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
           products={products}
           variants={variants}
           suppliers={suppliers}
+          hsnCodes={hsnCodes}
+          onRefresh={onRefresh}
           onSaved={handleSaved}
           onCreateProduct={onCreateProduct}
         />
