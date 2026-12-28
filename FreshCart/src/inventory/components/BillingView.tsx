@@ -44,7 +44,7 @@ interface BillingViewProps {
   // Each resolves to an error message, or null when saved.
   onSetCustomer: (name: string, phone: string) => Promise<string | null>;
   onChangeItem: (variantId: string, delta: number) => Promise<string | null>;
-  onSetDiscount: (variantId: string, value: number, isPercent: boolean) => Promise<string | null>;
+  onSetDiscount: (value: number, isPercent: boolean) => Promise<string | null>;
   onClearBill: () => Promise<string | null>;
   onFinishBill: (bill: FinishedBill) => Promise<{ sale: Sale } | { error: string }>;
 }
@@ -85,6 +85,13 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const [saving, setSaving] = useState(false);
   // State updates too late to stop a second click in the same moment; a ref does not.
   const savingRef = useRef(false);
+  // Shown at once, until the saved bill has it.
+  const [newDiscount, setNewDiscount] = useState<{
+    discount: number;
+    isPercent: boolean;
+    over: string;
+  } | null>(null);
+  const discountSave = useRef<Promise<string | null>>(Promise.resolve(null));
   const customerSave = useRef<Promise<string | null>>(Promise.resolve(null));
   const pickerRef = useRef<HTMLInputElement>(null);
   const [receipt, setReceipt] = useState<{ sale: Sale; printNow: boolean } | null>(null);
@@ -126,7 +133,15 @@ export const BillingView: React.FC<BillingViewProps> = ({
   };
 
   const lines = billLines(bill?.items ?? [], products, variants);
-  const totals = openBillTotals(lines);
+  const savedDiscount = {
+    discount: bill?.discount ?? 0,
+    isPercent: bill?.discountIsPercent ?? true,
+  };
+  const savedKey = `${savedDiscount.discount} ${savedDiscount.isPercent}`;
+  // Forgotten once used, or it would come back on the next bill.
+  if (newDiscount && (newDiscount.over !== savedKey || lines.length === 0)) setNewDiscount(null);
+  const billDiscount = newDiscount ?? savedDiscount;
+  const totals = openBillTotals(lines, billDiscount);
   const hasShortage = lines.some((line) => line.item.quantity > line.variant.stock_quantity);
 
   const fail = (message: string) => {
@@ -167,22 +182,29 @@ export const BillingView: React.FC<BillingViewProps> = ({
     return !error;
   };
 
-  const setDiscount = async (line: BillLine, value: number, isPercent: boolean) => {
+  const setDiscount = async (value: number, isPercent: boolean) => {
     if (savingRef.current) return false;
-    const isPossible = isPercent ? value <= 100 : value <= line.amount;
+    const isPossible = isPercent ? value <= 100 : value <= totals.subtotal;
     // Changing 150 rupees to percent starts again from 0.
-    const isSwitch = isPercent !== line.item.discountIsPercent;
+    const isSwitch = isPercent !== billDiscount.isPercent;
     if (!isPossible && !isSwitch) {
       fail(
         isPercent
           ? 'A discount cannot be more than 100%.'
-          : `The discount cannot be more than ₹${formatAmount(line.amount)}.`
+          : `The discount cannot be more than ₹${formatAmount(totals.subtotal)}.`
       );
       return false;
     }
-    const error = await onSetDiscount(line.variant.id, isPossible ? value : 0, isPercent);
-    setProblem(error ?? '');
-    return !error;
+    const discount = isPossible ? value : 0;
+    setNewDiscount({ discount, isPercent, over: savedKey });
+    // One after the other, so an older one cannot arrive last.
+    discountSave.current = discountSave.current.then(async () => {
+      const error = await onSetDiscount(discount, isPercent);
+      if (error) setNewDiscount(null);
+      setProblem(error ?? '');
+      return error;
+    });
+    return !(await discountSave.current);
   };
 
   /** Saves the customer if it was changed. Resolves to an error message, or null. */
@@ -203,6 +225,8 @@ export const BillingView: React.FC<BillingViewProps> = ({
 
   const resetEntry = () => {
     customerSave.current = Promise.resolve(null);
+    discountSave.current = Promise.resolve(null);
+    setNewDiscount(null);
     setName(null);
     setPhone(null);
     setCash('');
@@ -218,9 +242,13 @@ export const BillingView: React.FC<BillingViewProps> = ({
     savingRef.current = true;
     setSaving(true);
     setProblem('');
-    const customerError = await saveCustomer();
-    const result = customerError
-      ? { error: customerError }
+    // One typed just before the click may still be on its way.
+    const discountError = await discountSave.current;
+    // The total has gone back to the old one, so the next click saves what is shown.
+    discountSave.current = Promise.resolve(null);
+    const entryError = discountError ?? (await saveCustomer());
+    const result = entryError
+      ? { error: entryError }
       : await onFinishBill({
           items: lines.map((line) => line.item),
           total: totals.total,
@@ -239,7 +267,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
 
   const handleClear = async () => {
     // A customer still being saved would otherwise come back.
-    await customerSave.current;
+    await Promise.all([customerSave.current, discountSave.current]);
     const error = await onClearBill();
     if (error) return setProblem(error);
     resetEntry();
@@ -377,7 +405,6 @@ export const BillingView: React.FC<BillingViewProps> = ({
             onPick={(variant) => void addItem(variant)}
             onEnterCode={handleScan}
             onSetQuantity={setQuantity}
-            onSetDiscount={setDiscount}
           />
           {/* Stays at the bottom of the screen until the summary below comes into view. */}
           <a
@@ -394,11 +421,14 @@ export const BillingView: React.FC<BillingViewProps> = ({
           billNumber={bill.nextBillNumber}
           itemCount={lines.length}
           totals={totals}
+          discount={billDiscount.discount}
+          discountIsPercent={billDiscount.isPercent}
           payment={payment}
           cash={cash}
           saving={saving}
           canSave={lines.length > 0 && !hasShortage}
           problem={problem}
+          onSetDiscount={setDiscount}
           onPaymentChange={setPayment}
           onCashChange={setCash}
           onSave={() => void handleSave()}

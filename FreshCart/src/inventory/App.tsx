@@ -20,7 +20,7 @@ import {
   finishBill,
   FinishedBill,
   setBillCustomer,
-  setBillItemDiscount,
+  setBillDiscount,
   createProduct,
   deleteProducts,
   errorCode,
@@ -79,6 +79,8 @@ const EMPTY_BILL: OpenBill = {
   customerPhone: '',
   phoneConnected: false,
   nextBillNumber: '',
+  discount: 0,
+  discountIsPercent: true,
   items: [],
 };
 
@@ -695,8 +697,8 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               onChangeItem={(variantId, delta) =>
                 updateBill(() => changeBillItem(variantId, delta))
               }
-              onSetDiscount={(variantId, value, isPercent) =>
-                updateBill(() => setBillItemDiscount(variantId, value, isPercent))
+              onSetDiscount={(value, isPercent) =>
+                updateBill(() => setBillDiscount(value, isPercent))
               }
               onClearBill={() => updateBill(clearBill)}
               onFinishBill={handleFinishBill}

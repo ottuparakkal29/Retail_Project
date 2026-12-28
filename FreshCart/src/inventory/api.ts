@@ -219,6 +219,8 @@ export async function loadBill(isScanner: boolean): Promise<OpenBill> {
     customerPhone: data.customer_phone ?? '',
     phoneConnected: data.phone_connected,
     nextBillNumber: data.next_bill_number ?? '',
+    discount: data.discount ?? 0,
+    discountIsPercent: data.discount_is_percent ?? true,
     items: data.items.map(
       (item: {
         variant_id: string;
@@ -278,9 +280,9 @@ export async function changeBillItem(variantId: string, delta: number) {
   if (error) throw error;
 }
 
-export async function setBillItemDiscount(variantId: string, discount: number, isPercent: boolean) {
-  const { error } = await supabase.rpc('set_bill_item_discount', {
-    p_variant_id: variantId,
+/** One discount on the whole bill, in rupees or percent. */
+export async function setBillDiscount(discount: number, isPercent: boolean) {
+  const { error } = await supabase.rpc('set_bill_discount', {
     p_discount: discount,
     p_is_percent: isPercent,
   });

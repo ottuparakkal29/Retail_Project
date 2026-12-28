@@ -5,6 +5,7 @@ import { Printer, X } from 'lucide-react';
 import { Sale, ShopReceiptDetails } from '../types/inventory';
 import {
   billNumber,
+  discountLabel,
   formatAmount,
   formatBillTime,
   formatRoundOff,
@@ -44,6 +45,8 @@ export const BillReceipt: React.FC<BillReceiptProps> = ({
 }) => {
   const receiptRef = useRef<HTMLDivElement>(null);
   const totals = saleTotals(sale);
+  // Shown once below the items, not on each of them.
+  const billDiscount = sale.bill_discount ?? 0;
   const hasGst = totals.missing < sale.items.length;
 
   useEffect(() => {
@@ -146,7 +149,7 @@ export const BillReceipt: React.FC<BillReceiptProps> = ({
                           .filter(Boolean)
                           .join(' - ')}
                       </span>
-                      {!!item.discount && (
+                      {!!item.discount && !billDiscount && (
                         <span className="block text-[9px] text-slate-600">
                           Discount -{formatAmount(item.discount)}
                         </span>
@@ -155,7 +158,9 @@ export const BillReceipt: React.FC<BillReceiptProps> = ({
                     <td className="px-1 pt-1.5 text-right">{item.quantity}</td>
                     <td className="px-1 pt-1.5 text-right">{formatAmount(item.price)}</td>
                     <td className="pt-1.5 text-right font-semibold">
-                      {formatAmount(saleItemTotal(item))}
+                      {formatAmount(
+                        billDiscount ? item.price * item.quantity : saleItemTotal(item)
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -164,8 +169,14 @@ export const BillReceipt: React.FC<BillReceiptProps> = ({
 
             <dl className={`${LINE} space-y-1 pt-2.5`}>
               <Row label="Items / Units" value={`${sale.items.length} / ${totals.units}`} />
+              {billDiscount > 0 && (
+                <Row label="Items Total" value={`₹${formatAmount(totals.subtotal)}`} />
+              )}
               {totals.discount > 0 && (
-                <Row label="Discount given" value={`-₹${formatAmount(totals.discount)}`} />
+                <Row
+                  label={discountLabel(sale.bill_discount_percent)}
+                  value={`-₹${formatAmount(totals.discount)}`}
+                />
               )}
               {hasGst && (
                 <>

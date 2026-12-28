@@ -5,10 +5,9 @@ export interface BillLine {
   variant: ProductVariant;
   product: Product | undefined;
   item: BillItem;
-  /** Before the discount. */
-  amount: number;
+  /** In rupees, on this item alone. */
   discount: number;
-  /** What the customer pays for the line. */
+  /** Before the bill's discount. */
   total: number;
 }
 
@@ -17,6 +16,22 @@ export function discountOn(amount: number, discount: number, isPercent: boolean)
   const paise = Math.round(amount * 100);
   const value = Math.round(discount * 100);
   return (isPercent ? Math.round((paise * value) / 10000) : Math.min(value, paise)) / 100;
+}
+
+/** Each amount's share of a discount, worked out as finish_bill in the database does. */
+export function discountShares(discount: number, amounts: number[]): number[] {
+  const all = Math.round(discount * 100);
+  const paise = amounts.map((amount) => Math.round(amount * 100));
+  const sum = paise.reduce((total, amount) => total + amount, 0);
+  let running = 0;
+  let shared = 0;
+  return paise.map((amount) => {
+    running += amount;
+    const upToHere = sum > 0 ? Math.round((all * running) / sum) : 0;
+    const share = upToHere - shared;
+    shared = upToHere;
+    return share / 100;
+  });
 }
 
 /** The bill's items with their products. Items deleted from the shop are left out. */
@@ -35,7 +50,6 @@ export function billLines(
         variant,
         product: products.find((p) => p.id === variant.product_id),
         item,
-        amount,
         discount,
         total: round(amount - discount),
       },
@@ -45,6 +59,9 @@ export function billLines(
 
 export interface BillTotals {
   units: number;
+  /** The items added up, before the bill's discount. */
+  subtotal: number;
+  /** Everything taken off, in rupees. */
   discount: number;
   /** Without GST. */
   taxable: number;
@@ -82,17 +99,25 @@ function addUp(items: TotalsItem[]) {
 }
 
 /** The open bill, to the nearest rupee as finish_bill in the database does. */
-export function openBillTotals(lines: BillLine[]): BillTotals {
+export function openBillTotals(
+  lines: BillLine[],
+  bill: { discount: number; isPercent: boolean }
+): BillTotals {
+  const subtotal = round(lines.reduce((sum, line) => sum + line.total, 0));
+  const shares = discountShares(
+    discountOn(subtotal, bill.discount, bill.isPercent),
+    lines.map((line) => line.total)
+  );
   const { exact, ...totals } = addUp(
-    lines.map(({ item, product, discount, total }) => ({
+    lines.map(({ item, product, discount, total }, index) => ({
       quantity: item.quantity,
-      discount,
-      total,
+      discount: round(discount + shares[index]),
+      total: round(total - shares[index]),
       rate: product?.gst_rate,
     }))
   );
   const total = Math.round(exact);
-  return { ...totals, roundOff: round(total - exact), total };
+  return { ...totals, subtotal, roundOff: round(total - exact), total };
 }
 
 /** What the customer paid for one item of a saved bill. */
@@ -100,7 +125,7 @@ export const saleItemTotal = (item: Sale['items'][number]) =>
   round(item.price * item.quantity - (item.discount ?? 0));
 
 export function saleTotals(sale: Sale): BillTotals {
-  const { exact: _, ...totals } = addUp(
+  const { exact, ...totals } = addUp(
     sale.items.map((item) => ({
       quantity: item.quantity,
       discount: item.discount ?? 0,
@@ -108,8 +133,17 @@ export function saleTotals(sale: Sale): BillTotals {
       rate: item.gst_rate,
     }))
   );
-  return { ...totals, roundOff: sale.round_off ?? 0, total: sale.total_rupees };
+  return {
+    ...totals,
+    subtotal: round(exact + (sale.bill_discount ?? 0)),
+    roundOff: sale.round_off ?? 0,
+    total: sale.total_rupees,
+  };
 }
+
+/** For example "Discount (10%)". The percent is empty for a discount in rupees. */
+export const discountLabel = (percent: number | null | undefined) =>
+  percent ? `Discount (${percent}%)` : 'Discount';
 
 /** The number people see. Bills from before numbers were given show part of their id. */
 export const billNumber = (sale: Sale) =>
