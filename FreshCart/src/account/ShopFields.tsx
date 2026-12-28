@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { FileCheck2, Upload } from 'lucide-react';
 
-import { errorMessage } from '@/inventory/api';
 import { INPUT, LABEL } from '@/inventory/components/team/styles';
 
-import { BUSINESS_TYPES, DISTRICTS, loadTaluks, ShopDetails } from './accountApi';
+import { BUSINESS_TYPES, DISTRICTS, ShopDetails } from './accountApi';
+import { useTaluks } from './useTaluks';
 
 interface ShopFieldsProps {
   shop: ShopDetails;
@@ -31,32 +31,7 @@ export const ShopFields: React.FC<ShopFieldsProps> = ({
   onChange,
   onLicence,
 }) => {
-  // null until the places of the chosen district have loaded.
-  const [places, setPlaces] = useState<{
-    district: string;
-    taluks: Map<string, string[]>;
-  } | null>(null);
-  const [problem, setProblem] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!shop.district) return;
-    let cancelled = false;
-    loadTaluks(shop.district).then(
-      (taluks) => {
-        if (cancelled) return;
-        setPlaces({ district: shop.district, taluks });
-        setProblem('');
-      },
-      (error) => {
-        if (!cancelled) setProblem(errorMessage(error));
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [shop.district, attempt]);
-
-  const taluks = places?.district === shop.district ? places.taluks : null;
+  const { taluks, problem, retry } = useTaluks(shop.district);
   const text = (key: keyof ShopDetails, props: React.InputHTMLAttributes<HTMLInputElement>) => (
     <input
       type="text"
@@ -97,7 +72,11 @@ export const ShopFields: React.FC<ShopFieldsProps> = ({
     <div className="grid gap-x-3 gap-y-4 sm:grid-cols-2">
       <div className="sm:col-span-2">
         <p className={LABEL}>I am a</p>
-        <div role="group" aria-label="I am a" className="mt-1.5 grid grid-cols-[auto_auto_auto] gap-2 sm:grid-cols-3">
+        <div
+          role="group"
+          aria-label="I am a"
+          className="mt-1.5 grid grid-cols-[auto_auto_auto] gap-2 sm:grid-cols-3"
+        >
           {BUSINESS_TYPES.map((type) => (
             <button
               key={type}
@@ -159,11 +138,7 @@ export const ShopFields: React.FC<ShopFieldsProps> = ({
       {problem && (
         <p role="alert" className="text-[13px] text-red-700 sm:col-span-2">
           {problem}{' '}
-          <button
-            type="button"
-            onClick={() => setAttempt(attempt + 1)}
-            className="font-semibold underline"
-          >
+          <button type="button" onClick={retry} className="font-semibold underline">
             Try again
           </button>
         </p>

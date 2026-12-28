@@ -26,7 +26,6 @@ interface BagStepProps {
   coupon: Coupon | null;
   /** Set when the chosen coupon does not work for this cart. */
   couponProblem: string;
-  signedIn: boolean;
   onUpdateQuantity: (productId: string, variantId: string, delta: number) => void;
   onRemoveItem: (productId: string, variantId: string) => void;
   onAddItem: (productId: string, variantId: string) => void;
@@ -42,7 +41,6 @@ export function BagStep({
   coupons,
   coupon,
   couponProblem,
-  signedIn,
   onUpdateQuantity,
   onRemoveItem,
   onAddItem,
@@ -278,7 +276,7 @@ export function BagStep({
           )}
         </div>
         <button type="button" onClick={onContinue} className={`mt-2.5 ${PRIMARY}`}>
-          {signedIn ? 'Continue to Checkout' : 'Sign in to order'} • {formatRupees(bill.total)}
+          Continue to Checkout • {formatRupees(bill.total)}
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>

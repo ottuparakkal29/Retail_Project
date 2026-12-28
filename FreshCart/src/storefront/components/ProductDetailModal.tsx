@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   BadgeCheck,
-  ChevronRight,
   MapPin,
   Minus,
   Plus,
@@ -25,12 +24,9 @@ interface ProductDetailModalProps {
   initialVariantId: string | null;
   /** What the cart already holds from this shop. */
   shopTotalInCart: number;
-  signedIn: boolean;
   addressBook: AddressBook;
-  onSignIn: () => void;
   onClose: () => void;
   onAddToCart: (productId: string, variantId: string, quantity: number) => void;
-  onFilterByShop: (shopId: string) => void;
 }
 
 /** At or below this many units the stock pill switches to an amber warning. */
@@ -43,12 +39,9 @@ export function ProductDetailModal({
   shop,
   initialVariantId,
   shopTotalInCart,
-  signedIn,
   addressBook,
-  onSignIn,
   onClose,
   onAddToCart,
-  onFilterByShop,
 }: ProductDetailModalProps) {
   const [selectedVariantId, setSelectedVariantId] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -169,17 +162,6 @@ export function ProductDetailModal({
                       aria-label="Approved shop"
                     />
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onFilterByShop(shop.id);
-                      onClose();
-                    }}
-                    className="mt-0.5 inline-flex items-center gap-0.5 text-xs font-semibold text-[#15803D] transition-colors hover:text-[#166534]"
-                  >
-                    View all items from this shop
-                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
                 </div>
               </div>
             </div>
@@ -322,20 +304,18 @@ export function ProductDetailModal({
                       </b>
                       <span className="text-[#4B5563]"> · {EXPRESS_ETA}</span>
                     </p>
-                    {(!signedIn || selected) && (
+                    {selected && (
                       <button
                         type="button"
-                        aria-expanded={signedIn ? choosingAddress : undefined}
-                        onClick={() =>
-                          signedIn ? setChoosingAddress(!choosingAddress) : onSignIn()
-                        }
+                        aria-expanded={choosingAddress}
+                        onClick={() => setChoosingAddress(!choosingAddress)}
                         className="-my-1 shrink-0 py-1 font-semibold text-[#15803D] hover:underline"
                       >
-                        {!signedIn ? 'Sign in' : choosingAddress ? 'Close' : 'Change'}
+                        {choosingAddress ? 'Close' : 'Change'}
                       </button>
                     )}
                   </div>
-                  {signedIn && choosingAddress && (
+                  {choosingAddress && (
                     <div className="mt-2 border-t border-[#E5E7EB] pt-1.5">
                       <div role="radiogroup" aria-label="Delivery address">
                         {addresses?.map((address) => (

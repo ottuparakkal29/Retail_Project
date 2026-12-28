@@ -5,7 +5,6 @@ import {
   ChevronDown,
   LayoutDashboard,
   Leaf,
-  LogIn,
   LogOut,
   Package,
   Search,
@@ -27,8 +26,7 @@ interface NavbarProps {
   onOpenCart: () => void;
   unreadNotifications: number;
   onSelectProfileMenu: (action: ProfileMenuKey) => void;
-  /** null when nobody is signed in. */
-  account: Account | null;
+  account: Account;
 }
 
 const NAV_ITEMS: { id: NavTab; label: string }[] = [
@@ -117,8 +115,8 @@ export function Navbar({
                 type="search"
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Search vegetables, rice, spices, or shops..."
-                aria-label="Search vegetables, rice, spices, or shops"
+                placeholder="Search vegetables, rice, spices..."
+                aria-label="Search vegetables, rice or spices"
                 className="h-10 w-full rounded-full border border-[#E5E7EB] bg-[#FAFAF9] pl-10 pr-9 text-sm text-[#111827] placeholder:text-[#6B7280] transition-colors focus:border-[#16A34A] focus:bg-white focus:outline-none"
               />
               {searchQuery && (
@@ -189,7 +187,7 @@ export function Navbar({
                 className="flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E5E7EB] bg-white pl-1.5 pr-2.5 text-sm font-medium text-[#111827] transition-colors hover:border-[#BBF7D0] hover:bg-[#F0FDF4]"
               >
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#ECFDF5] text-xs font-bold text-[#15803D]">
-                  {account?.name ? (
+                  {account.name.trim() ? (
                     [...account.name.trim()][0].toUpperCase()
                   ) : (
                     <User className="h-4 w-4" aria-hidden="true" />
@@ -211,10 +209,10 @@ export function Navbar({
                 >
                   <div className="border-b border-[#E5E7EB] px-4 py-2.5">
                     <p className="truncate text-sm font-semibold text-[#111827]">
-                      {account ? account.name || 'Your account' : 'Welcome to FreshCart'}
+                      {account.name || 'Your account'}
                     </p>
                     <p className="truncate text-xs text-[#4B5563]">
-                      {account ? account.email : 'Sign in to order'}
+                      {account.email}
                     </p>
                   </div>
 
@@ -290,19 +288,11 @@ export function Navbar({
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => handleMenuClick(account ? 'logout' : 'login')}
-                    className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold transition-colors ${
-                      account
-                        ? 'text-[#DC2626] hover:bg-[#FEF2F2]'
-                        : 'text-[#15803D] hover:bg-[#F0FDF4]'
-                    }`}
+                    onClick={() => handleMenuClick('logout')}
+                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold text-[#DC2626] transition-colors hover:bg-[#FEF2F2]"
                   >
-                    {account ? (
-                      <LogOut className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <LogIn className="h-4 w-4" aria-hidden="true" />
-                    )}
-                    <span>{account ? 'Logout' : 'Sign in'}</span>
+                    <LogOut className="h-4 w-4" aria-hidden="true" />
+                    <span>Logout</span>
                   </button>
                 </div>
               )}
@@ -321,8 +311,8 @@ export function Navbar({
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search vegetables, rice, spices, or shops..."
-              aria-label="Search groceries or shops"
+              placeholder="Search vegetables, rice, spices..."
+              aria-label="Search groceries"
               className="h-10 w-full rounded-full border border-[#E5E7EB] bg-[#FAFAF9] pl-10 pr-9 text-sm text-[#111827] placeholder:text-[#6B7280] focus:border-[#16A34A] focus:bg-white focus:outline-none"
             />
             {searchQuery && (

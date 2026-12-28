@@ -6,7 +6,6 @@ export type ProfileMenuKey =
   | 'deliveryman'
   | 'dashboard'
   | 'profile'
-  | 'login'
   | 'logout';
 
 /** The menu items that open a panel. */

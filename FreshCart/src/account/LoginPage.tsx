@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
+  Bike,
   ChevronRight,
   Eye,
   EyeOff,
@@ -437,11 +437,10 @@ export function LoginPage() {
               Fresh<span className="text-emerald-600">Cart</span>
             </span>
             <a
-              href="/"
+              href="/delivery"
               className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 transition-colors hover:text-[#14532D]"
             >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Back to store
+              <Bike className="h-4 w-4" aria-hidden="true" />I deliver for a shop
             </a>
           </div>
           {content}

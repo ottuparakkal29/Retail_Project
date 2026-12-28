@@ -3,6 +3,7 @@ import { ArrowLeft, PackageOpen, Search } from 'lucide-react';
 
 import { isOpenOrder, Order } from '@/lib/orders';
 
+import { loadCatalog } from '../data/catalog';
 import { formatRupees } from '../data/mockStoreData';
 import { Catalog } from '../types/store';
 import { MyOrderCard } from './MyOrderCard';
@@ -11,8 +12,9 @@ import { TrackingPage } from './TrackingPage';
 interface MyOrdersPageProps {
   /** null until they have loaded. They update by themselves. */
   orders: Order[] | null;
-  /** For the products' photos. */
+  /** For the products' photos. It has only the open shop's. */
   catalog: Catalog;
+  shopName: string;
   onChanged: () => Promise<void>;
   /** Called when the page has finished sliding away. */
   onClose: () => void;
@@ -32,7 +34,7 @@ function matches(order: Order, search: string): boolean {
   ].some((text) => text?.toLowerCase().includes(search));
 }
 
-export function MyOrdersPage({ orders, catalog, onChanged, onClose }: MyOrdersPageProps) {
+export function MyOrdersPage({ orders, catalog, shopName, onChanged, onClose }: MyOrdersPageProps) {
   const [chosenTab, setTab] = useState<Tab | null>(null);
   const [searchText, setSearchText] = useState('');
   const [leaving, setLeaving] = useState(false);
@@ -103,14 +105,32 @@ export function MyOrdersPage({ orders, catalog, onChanged, onClose }: MyOrdersPa
     };
   }, []);
 
+  // Orders from the customer's other shops need those shops' photos too.
+  const [everyShop, setEveryShop] = useState<Catalog | null>(null);
+  const hasOthers = !!orders?.some((order) => order.business_profiles?.business_name !== shopName);
+  useEffect(() => {
+    if (!hasOthers) return;
+    let cancelled = false;
+    loadCatalog().then(
+      (loaded) => {
+        if (!cancelled) setEveryShop(loaded);
+      },
+      // The orders are readable without them.
+      () => {}
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [hasOthers]);
+
   const photos = useMemo(
     () =>
       new Map(
-        catalog.products.flatMap((product) =>
+        (everyShop ?? catalog).products.flatMap((product) =>
           product.variants.map((variant) => [variant.id, product.imageUrl] as const)
         )
       ),
-    [catalog]
+    [catalog, everyShop]
   );
 
   const all = orders ?? [];
