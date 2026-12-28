@@ -70,6 +70,8 @@ const BILL_POLL_MS = 3000;
 
 // So that the shop sees when someone joins or becomes free.
 const TEAM_POLL_MS = 15000;
+/** On the page with the live map. */
+const TEAM_LIVE_POLL_MS = 5000;
 
 const EMPTY_BILL: OpenBill = {
   isStarted: false,
@@ -332,33 +334,34 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
     }
   }, []);
 
-  const needsTeam = activeTab === 'orders' || activeTab === 'delivery';
+  const teamPollMs =
+    activeTab === 'delivery' ? TEAM_LIVE_POLL_MS : activeTab === 'orders' ? TEAM_POLL_MS : 0;
   useEffect(() => {
-    if (!needsTeam) return;
+    if (!teamPollMs) return;
     const sync = () => {
       if (document.visibilityState === 'visible') void refreshTeam();
     };
     const first = window.setTimeout(sync, 0);
-    const timer = window.setInterval(sync, TEAM_POLL_MS);
+    const timer = window.setInterval(sync, teamPollMs);
     document.addEventListener('visibilitychange', sync);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', sync);
     };
-  }, [needsTeam, refreshTeam]);
+  }, [teamPollMs, refreshTeam]);
 
-  const handleAssign = async (order: Order, staffId: string | null): Promise<boolean> => {
+  const handleAssign = async (orderId: string, staffId: string | null): Promise<boolean> => {
     let saved = true;
     try {
-      await assignDelivery(order.id, staffId);
-      showOrderStatus(order.id, 'out_for_delivery');
+      await assignDelivery(orderId, staffId);
+      showOrderStatus(orderId, 'out_for_delivery');
     } catch (error) {
       saved = false;
       addToast({ type: 'error', title: 'Order not changed', description: errorMessage(error) });
       await refreshOrders();
     }
-    void refreshTeam();
+    await refreshTeam();
     return saved;
   };
 
@@ -707,14 +710,20 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               variants={store.variants}
               problem={ordersProblem}
               people={team?.people ?? []}
-              onAssign={handleAssign}
+              onAssign={(order, staffId) => handleAssign(order.id, staffId)}
               onSetStatus={handleSetOrderStatus}
               onConfirmDelivery={handleConfirmDelivery}
             />
           )}
 
           {activeTab === 'delivery' && (
-            <DeliveryTeamView team={team} problem={teamProblem} onChanged={refreshTeam} />
+            <DeliveryTeamView
+              team={team}
+              problem={teamProblem}
+              shopName={shop.name}
+              onChanged={refreshTeam}
+              onAssign={handleAssign}
+            />
           )}
 
           {activeTab === 'audit' && (
