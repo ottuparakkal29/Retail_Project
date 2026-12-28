@@ -1,32 +1,43 @@
-import React, { useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Sparkles, Trash2 } from 'lucide-react';
 
-import { HsnCode, Product, ProductVariant } from '../../types/inventory';
+import { loadCategories } from '../../api';
+import { BASE_UNITS, BaseUnit, HsnCode, Product, ProductVariant } from '../../types/inventory';
 import { findByBarcode } from '../../utils/barcode';
 import { formatRupees } from '../../utils/format';
+import { purchaseAmounts } from '../../utils/purchase';
 import { HsnPicker } from '../HsnPicker';
 import { ItemPicker } from '../ItemPicker';
 import { NewItem } from './draft';
+import { MAX_NAME, sizeLabel } from './scannedBill';
 
 interface NewItemsProps {
   items: NewItem[];
   products: Product[];
   variants: ProductVariant[];
   hsnCodes: HsnCode[];
+  shopId: string;
+  pricesWithGst: boolean;
   saving: boolean;
   onChange: (item: NewItem, values: Partial<NewItem>) => void;
+  onRemove: (item: NewItem) => void;
   /** The shop has this item already, under its own name or barcode. */
   onUseOwn: (item: NewItem, variant: ProductVariant) => void;
 }
 
-/** Items of a scanned bill that the shop does not have. Saving the purchase creates them. */
+const FIELD = 'block min-w-0 text-xs font-medium text-slate-700';
+const BOX =
+  'mt-1 h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm font-normal text-slate-900 placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none focus:ring-2 focus:ring-[#15803D]/15';
+
+/** Bought items that the shop does not have. Saving the purchase creates them. */
 export const NewItems: React.FC<NewItemsProps> = ({ items, ...props }) => (
   <section aria-label="New items" className="border-t border-slate-200 bg-amber-50/50">
     <p className="flex items-start gap-2 px-3.5 pt-3 text-[13px] text-slate-700">
       <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
       <span>
-        <span className="font-semibold text-slate-900">{items.length} new for your shop.</span> Type
-        your selling price. Save creates {items.length === 1 ? 'it' : 'them'} for you.
+        <span className="font-semibold text-slate-900">{items.length} new for your shop.</span>{' '}
+        {items.some((item) => item.typed) ? 'Fill in the details.' : 'Type your selling price.'}{' '}
+        Save creates {items.length === 1 ? 'it' : 'them'} for you.
       </span>
     </p>
     <ul className="divide-y divide-amber-200/70">
@@ -42,37 +53,48 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
   products,
   variants,
   hsnCodes,
+  shopId,
+  pricesWithGst,
   saving,
   onChange,
+  onRemove,
   onUseOwn,
 }) => {
   const [choosing, setChoosing] = useState(false);
   const [problem, setProblem] = useState('');
-  // The list had no code for it, so one is chosen here.
+  // The bill had no code for it, so one is chosen here.
   const [needsHsn] = useState(() => !hsnCodes.some((code) => code.hsn_code === item.hsnCode));
   const pickerRef = useRef<HTMLInputElement>(null);
   const selling = Number(item.sellingPrice);
-  const name = `${item.name} ${item.label}`;
+  const { typed } = item;
+  const name = `${item.name || 'the new item'} ${item.label}`;
+  const cost =
+    item.price > 0
+      ? purchaseAmounts(item.price, item.quantity || 1, item.gstRate, pricesWithGst).cost
+      : 0;
   return (
     <li className="space-y-2 px-3.5 py-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-44">
           <p className="break-words text-[13px] font-semibold text-slate-900">
-            {item.name} <span className="font-normal text-slate-500">{item.label}</span>
+            {item.name || 'New item'}{' '}
+            <span className="font-normal text-slate-500">{item.label}</span>
           </p>
-          <p className="text-[11px] tabular-nums text-slate-600">
-            {item.quantity} × {formatRupees(item.price)}
-            {item.gstRate !== null && ` · ${item.gstRate}% GST`}
-            {item.hsnCode && ` · HSN ${item.hsnCode}`}
+          <p className="break-all text-[11px] tabular-nums text-slate-600">
+            {typed
+              ? `Barcode ${item.barcode}`
+              : `${item.quantity} × ${formatRupees(item.price)}${
+                  item.gstRate === null ? '' : ` · ${item.gstRate}% GST`
+                }${item.hsnCode ? ` · HSN ${item.hsnCode}` : ''}`}
           </p>
           <p
-            className={`text-[11px] tabular-nums ${selling > 0 && selling <= item.price ? 'font-medium text-red-700' : 'text-slate-500'}`}
+            className={`text-[11px] tabular-nums ${selling > 0 && selling <= cost ? 'font-medium text-red-700' : 'text-slate-500'}`}
           >
-            {selling > 0
-              ? selling <= item.price
-                ? `No profit: you pay ${formatRupees(item.price)}`
-                : `You pay ${formatRupees(item.price)}, you sell at ${formatRupees(selling)}`
-              : 'With GST, what your customer pays'}
+            {selling > 0 && cost > 0
+              ? selling <= cost
+                ? `No profit: you pay ${formatRupees(cost)}`
+                : `You pay ${formatRupees(cost)}, you sell at ${formatRupees(selling)}`
+              : 'Selling price: with GST, what your customer pays'}
           </p>
         </div>
         <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
@@ -92,14 +114,35 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
             className="h-9 w-24 rounded-md border border-slate-300 bg-white px-2 text-right text-sm tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none focus:ring-2 focus:ring-[#15803D]/15"
           />
         </label>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => onRemove(item)}
+          aria-label={`Remove ${name}`}
+          className="flex h-8 w-7 items-center justify-center rounded text-slate-500 hover:bg-red-50 hover:text-red-700"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
       </div>
+      {typed && (
+        <TypedFields
+          item={item}
+          typed={typed}
+          name={name}
+          products={products}
+          shopId={shopId}
+          pricesWithGst={pricesWithGst}
+          saving={saving}
+          onChange={onChange}
+        />
+      )}
       {needsHsn && (
         <div>
           <label
             htmlFor={`new-hsn-${item.barcode}`}
             className="mb-1 block text-xs font-medium text-slate-700"
           >
-            The bill has no GST for it. Choose its HSN code and GST.
+            {!typed && 'The bill has no GST for it. '}Choose its HSN code and GST.
           </label>
           <HsnPicker
             id={`new-hsn-${item.barcode}`}
@@ -146,5 +189,148 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
         </>
       )}
     </li>
+  );
+};
+
+/** The boxes of an item that was added by hand. */
+const TypedFields: React.FC<
+  Pick<NewItemsProps, 'products' | 'shopId' | 'pricesWithGst' | 'saving' | 'onChange'> & {
+    item: NewItem;
+    typed: NonNullable<NewItem['typed']>;
+    /** For screen readers, as every new item has the same boxes. */
+    name: string;
+  }
+> = ({ item, typed, name, products, shopId, pricesWithGst, saving, onChange }) => {
+  const [saved, setSaved] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    loadCategories(shopId).then(
+      (names) => {
+        if (!cancelled) setSaved(names);
+      },
+      () => {
+        // The categories of the shop's products are still there.
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [shopId]);
+  const categories = useMemo(
+    () => [...new Set(['General', ...products.map((p) => p.category), ...saved])].sort(),
+    [products, saved]
+  );
+  const setSize = (size: string, weightUnit: BaseUnit) =>
+    onChange(item, {
+      typed: { ...typed, size },
+      weightValue: Number(size),
+      weightUnit,
+      label: sizeLabel(size, weightUnit),
+    });
+
+  return (
+    <div className="grid grid-cols-2 gap-x-3 gap-y-2 md:grid-cols-4">
+      <label className={`${FIELD} col-span-2`}>
+        Item name
+        <input
+          type="text"
+          autoComplete="off"
+          maxLength={MAX_NAME}
+          aria-label={`Name of the item with barcode ${item.barcode}`}
+          disabled={saving}
+          value={item.name}
+          placeholder="e.g. Toor Dal"
+          onChange={(e) => onChange(item, { name: e.target.value })}
+          className={BOX}
+        />
+      </label>
+      <div className={FIELD}>
+        Size
+        <div className="grid grid-cols-[minmax(0,1fr)_4.25rem] gap-1.5">
+          <input
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            aria-label={`Size of ${name}`}
+            disabled={saving}
+            value={typed.size}
+            onChange={(e) =>
+              /^\d{0,5}(\.\d{0,3})?$/.test(e.target.value) &&
+              setSize(e.target.value, item.weightUnit)
+            }
+            className={`${BOX} text-right tabular-nums`}
+          />
+          <select
+            aria-label={`Unit of ${name}`}
+            disabled={saving}
+            value={item.weightUnit}
+            onChange={(e) => setSize(typed.size, e.target.value as BaseUnit)}
+            className={BOX}
+          >
+            {BASE_UNITS.map(({ value }) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <label className={FIELD}>
+        Category
+        <select
+          aria-label={`Category of ${name}`}
+          disabled={saving}
+          value={item.category}
+          onChange={(e) => onChange(item, { category: e.target.value })}
+          className={BOX}
+        >
+          {categories.map((category) => (
+            <option key={category} value={category}>
+              {category}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={FIELD}>
+        Quantity
+        <input
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          aria-label={`Quantity of ${name}`}
+          disabled={saving}
+          value={typed.quantity}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) =>
+            /^\d{0,5}$/.test(e.target.value) &&
+            onChange(item, {
+              typed: { ...typed, quantity: e.target.value },
+              quantity: Number(e.target.value),
+            })
+          }
+          className={`${BOX} text-right tabular-nums`}
+        />
+      </label>
+      <label className={FIELD}>
+        You pay for one
+        <input
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          aria-label={`Price you pay for one ${name}`}
+          disabled={saving}
+          value={typed.price}
+          placeholder={pricesWithGst ? '₹ with GST' : '₹ before GST'}
+          onChange={(e) =>
+            /^\d{0,6}(\.\d{0,2})?$/.test(e.target.value) &&
+            onChange(item, {
+              typed: { ...typed, price: e.target.value },
+              price: Number(e.target.value),
+            })
+          }
+          className={`${BOX} text-right tabular-nums`}
+        />
+      </label>
+    </div>
   );
 };

@@ -18,7 +18,7 @@ import {
   Supplier,
 } from '../../purchasesApi';
 import { HsnCode, Product, ProductVariant } from '../../types/inventory';
-import { findByBarcode } from '../../utils/barcode';
+import { findByBarcode, validateBarcode } from '../../utils/barcode';
 import { readBillCode } from '../../utils/billCode';
 import { formatAmount } from '../../utils/bill';
 import { formatRupees, normalisePhone } from '../../utils/format';
@@ -37,7 +37,13 @@ import {
   today,
 } from './draft';
 import { NewItems } from './NewItems';
-import { asOwnItem, createNewItems, draftFromBill, withCreatedItems } from './scannedBill';
+import {
+  addNewItem,
+  asOwnItem,
+  createNewItems,
+  draftFromBill,
+  withCreatedItems,
+} from './scannedBill';
 
 interface NewPurchaseProps {
   shopId: string;
@@ -115,7 +121,11 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
   const itemCount = lines.length + draft.newItems.length;
   const allAmounts = [
     ...lines.map(({ amounts }) => amounts),
-    ...draft.newItems.map((item) => purchaseAmounts(item.price, item.quantity, item.gstRate, true)),
+    ...draft.newItems.map(({ price, quantity, gstRate }) =>
+      quantity > 0 && price > 0
+        ? purchaseAmounts(price, quantity, gstRate, draft.pricesWithGst)
+        : null
+    ),
   ];
   const total = round(allAmounts.reduce((sum, amounts) => sum + (amounts?.total ?? 0), 0));
   const gst = round(allAmounts.reduce((sum, amounts) => sum + (amounts?.gst ?? 0), 0));
@@ -167,8 +177,13 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
     if (bill) return void openBill(bill);
     const variant = findByBarcode(variants, code);
     if (variant) return addItem(variant);
-    playScanBeep('error');
-    setProblem(`${code} is not in your shop. Create the product first, then add it here.`);
+    if (!validateBarcode(code, 'CODE128').valid && !/\p{L}/u.test(code)) {
+      playScanBeep('error');
+      return setProblem(`${code} is not a barcode or a name.`);
+    }
+    if (savingRef.current) return;
+    playScanBeep('success');
+    change((prev) => ({ newItems: addNewItem(prev.newItems, code, variants) }));
   };
 
   const handleSupplier = (supplierName: string) => {
@@ -194,6 +209,12 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
     const empty = lines.find(({ amounts }) => !amounts);
     if (empty)
       return `Enter the quantity and price of ${empty.product?.name ?? 'every item'} (${empty.variant.label}).`;
+    for (const item of draft.newItems) {
+      if (item.name.trim().length < 2) return `Type the name of the new item ${item.barcode}.`;
+      if (!(item.weightValue > 0)) return `Enter the size of ${item.name}.`;
+      if (!(item.quantity > 0 && item.price > 0))
+        return `Enter the quantity and price of ${item.name} (${item.label}).`;
+    }
     const unpriced = draft.newItems.find((item) => !(Number(item.sellingPrice) > 0));
     if (unpriced) return `Enter your selling price of ${unpriced.name} (${unpriced.label}).`;
     const noGst = draft.newItems.find((item) => !item.hsnCode);
@@ -529,12 +550,19 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
               products={products}
               variants={variants}
               hsnCodes={hsnCodes}
+              shopId={shopId}
+              pricesWithGst={draft.pricesWithGst}
               saving={saving}
               onChange={(item, values) =>
                 change((prev) => ({
                   newItems: prev.newItems.map((other) =>
                     other.barcode === item.barcode ? { ...other, ...values } : other
                   ),
+                }))
+              }
+              onRemove={(item) =>
+                change((prev) => ({
+                  newItems: prev.newItems.filter((other) => other.barcode !== item.barcode),
                 }))
               }
               onUseOwn={(item, variant) => {
@@ -552,17 +580,19 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
               inputRef={pickerRef}
               onPick={addItem}
               onEnterCode={handleCode}
+              canAddNew
             />
             <p className="text-[11px] text-slate-600">
-              Not in your shop yet?{' '}
+              Not in your shop yet? Scan its barcode or type its name, and add it right here. For a
+              photo or many sizes,{' '}
               <button
                 type="button"
                 onClick={onCreateProduct}
                 className="font-semibold text-[#15803D] underline underline-offset-2"
               >
-                Create the product
+                create the product
               </button>{' '}
-              with stock 0. This bill waits here for you.
+              first. This bill waits here for you.
             </p>
           </div>
         </section>
