@@ -10,12 +10,13 @@ import {
   User,
 } from 'lucide-react';
 
-import { FinishedBill, loadSavedBillTotals, loadShopReceiptDetails } from '../api';
+import { FinishedBill, loadSavedBillTotals, loadShopReceiptDetails, StockChange } from '../api';
 import {
   OpenBill,
   PaymentMode,
   Product,
   ProductVariant,
+  Refund,
   Sale,
   SavedBillTotals,
   ShopReceiptDetails,
@@ -30,6 +31,7 @@ import { BillReceipt } from './BillReceipt';
 import { BillSummary } from './BillSummary';
 import { CameraScanner } from './CameraScanner';
 import { ConnectPhone } from './ConnectPhone';
+import { RefundDialog } from './RefundDialog';
 import { SavedBills } from './SavedBills';
 
 interface BillingViewProps {
@@ -47,6 +49,8 @@ interface BillingViewProps {
   onSetDiscount: (value: number, isPercent: boolean) => Promise<string | null>;
   onClearBill: () => Promise<string | null>;
   onFinishBill: (bill: FinishedBill) => Promise<{ sale: Sale } | { error: string }>;
+  /** Shows stock that a refund has put back. */
+  onStockChanged: (changes: StockChange[]) => void;
 }
 
 const FIELD_LABEL = 'flex items-center gap-1.5 text-xs font-medium text-slate-700';
@@ -74,6 +78,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
   onSetDiscount,
   onClearBill,
   onFinishBill,
+  onStockChanged,
 }) => {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('counter');
   const [problem, setProblem] = useState('');
@@ -95,6 +100,10 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const customerSave = useRef<Promise<string | null>>(Promise.resolve(null));
   const pickerRef = useRef<HTMLInputElement>(null);
   const [receipt, setReceipt] = useState<{ sale: Sale; printNow: boolean } | null>(null);
+
+  const [refunding, setRefunding] = useState<Sale | null>(null);
+  // Makes the saved bills load again.
+  const [refundCount, setRefundCount] = useState(0);
 
   // Kept between bills, so the scanner stays on for the next customer.
   const [cameraOpen, setCameraOpen] = useState(() => openedForBilling() && isHandheld());
@@ -130,6 +139,27 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const openSaved = (sale: Sale) => {
     if (!shop) void refreshShop();
     setReceipt({ sale, printNow: false });
+  };
+
+  const startRefund = (sale: Sale) => {
+    setReceipt(null);
+    setRefunding(sale);
+  };
+  const leaveRefund = useCallback(() => {
+    setReceipt(refunding && { sale: refunding, printNow: false });
+    setRefunding(null);
+  }, [refunding]);
+  const handleRefunded = (refund: Refund, changes: StockChange[]) => {
+    if (!refunding) return;
+    onStockChanged(changes);
+    playScanBeep('success');
+    setReceipt({
+      sale: { ...refunding, refunds: [...(refunding.refunds ?? []), refund] },
+      printNow: false,
+    });
+    setRefunding(null);
+    setRefundCount((count) => count + 1);
+    void refreshTotals();
   };
 
   const lines = billLines(bill?.items ?? [], products, variants);
@@ -366,7 +396,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
         </div>
 
         {/* On a phone the camera stays on top, near the barcode being scanned. */}
-        {cameraOpen && !receipt && (
+        {cameraOpen && !receipt && !refunding && (
           <div className="max-xl:order-first max-xl:mb-4 max-xl:[&>*]:mt-0">
             {ownCamera ? (
               <CameraScanner onScan={handleScan} />
@@ -484,7 +514,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
       {tab === 'counter' ? (
         counter
       ) : (
-        <SavedBills shopId={shopId} totals={savedTotals} onOpen={openSaved} />
+        <SavedBills key={refundCount} shopId={shopId} totals={savedTotals} onOpen={openSaved} />
       )}
 
       {receipt && (
@@ -494,7 +524,11 @@ export const BillingView: React.FC<BillingViewProps> = ({
           shop={shop}
           printNow={receipt.printNow && !!shop}
           onClose={closeReceipt}
+          onRefund={startRefund}
         />
+      )}
+      {refunding && (
+        <RefundDialog sale={refunding} onClose={leaveRefund} onRefunded={handleRefunded} />
       )}
     </div>
   );

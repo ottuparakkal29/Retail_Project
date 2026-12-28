@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, X } from 'lucide-react';
+import { Printer, Undo2, X } from 'lucide-react';
 
 import { Sale, ShopReceiptDetails } from '../types/inventory';
 import {
@@ -12,6 +12,8 @@ import {
   saleItemTotal,
   saleTotals,
 } from '../utils/bill';
+import { billGst } from '../utils/gst';
+import { canRefund, refundedAmount } from '../utils/refund';
 
 interface BillReceiptProps {
   sale: Sale;
@@ -21,6 +23,7 @@ interface BillReceiptProps {
   /** Opens the print window straight away. */
   printNow: boolean;
   onClose: () => void;
+  onRefund: (sale: Sale) => void;
 }
 
 const LINE = 'border-t border-dashed border-slate-400';
@@ -42,6 +45,7 @@ export const BillReceipt: React.FC<BillReceiptProps> = ({
   shop,
   printNow,
   onClose,
+  onRefund,
 }) => {
   const receiptRef = useRef<HTMLDivElement>(null);
   const totals = saleTotals(sale);
@@ -215,6 +219,43 @@ export const BillReceipt: React.FC<BillReceiptProps> = ({
               </dl>
             )}
 
+            {sale.refunds?.map((refund) => {
+              const gst = billGst(
+                refund.items.map((item) => ({ amount: item.amount, rate: item.gst_rate }))
+              );
+              return (
+                <dl key={refund.id} className={`${LINE} space-y-1 pt-2.5`}>
+                  <Row label="REFUND" value={refund.refund_number} strong />
+                  <Row label="Date:" value={formatBillTime(refund.created_at)} />
+                  {refund.items.map((item) => (
+                    <Row
+                      key={item.variant_id}
+                      label={`${item.name} ${item.label} x ${item.quantity}`}
+                      value={`-${formatAmount(item.amount)}`}
+                    />
+                  ))}
+                  {gst.total > 0 && (
+                    <Row label="GST inside" value={`-₹${formatAmount(gst.total)}`} />
+                  )}
+                  {refund.reason && <Row label="Reason:" value={refund.reason} />}
+                  <Row
+                    label={`Paid back (${refund.payment_method === 'cash' ? 'Cash' : 'UPI'})`}
+                    value={`-₹${formatAmount(refund.amount_rupees)}`}
+                    strong
+                  />
+                </dl>
+              );
+            })}
+            {!!sale.refunds?.length && (
+              <dl className={`${LINE} pt-2.5`}>
+                <Row
+                  label="Paid after refund"
+                  value={`₹${formatAmount(totals.total - refundedAmount(sale))}`}
+                  strong
+                />
+              </dl>
+            )}
+
             <div className={`${LINE} pt-2.5 text-center text-[9px]`}>
               {hasGst && <p>Prices include GST.</p>}
               <p>Thank you for shopping at {shopName}!</p>
@@ -239,6 +280,16 @@ export const BillReceipt: React.FC<BillReceiptProps> = ({
               <Printer className="h-4 w-4" aria-hidden="true" />
               Print Receipt
             </button>
+            {canRefund(sale) && (
+              <button
+                type="button"
+                onClick={() => onRefund(sale)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:border-red-300 hover:text-red-700"
+              >
+                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Refund
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -260,9 +311,9 @@ const Row: React.FC<{ label: string; value: string; strong?: boolean }> = ({
   strong = false,
 }) => (
   <div className="flex justify-between gap-3">
-    <dt className="shrink-0">{label}</dt>
+    <dt className="min-w-0 break-words">{label}</dt>
     <dd
-      className={`min-w-0 break-words text-right text-slate-900 ${strong ? 'font-semibold' : ''}`}
+      className={`min-w-0 max-w-[65%] shrink-0 break-words text-right text-slate-900 ${strong ? 'font-semibold' : ''}`}
     >
       {value}
     </dd>

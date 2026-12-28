@@ -1,6 +1,7 @@
 import type { Product, ProductVariant } from '../types/inventory';
 import { spreadDiscount } from '../utils/gst';
 import { ProfitAmounts, profitOn } from '../utils/profit';
+import { signOf } from './analytics';
 import type { Transaction } from './types';
 
 export interface ProductProfit extends ProfitAmounts {
@@ -31,6 +32,7 @@ export function buildProfitReport(
 
   for (const transaction of transactions) {
     if (transaction.status === 'Cancelled') continue;
+    const sign = signOf(transaction);
     const items = spreadDiscount(
       transaction.items.map((item) => ({ ...item, amount: item.lineTotal, rate: item.gstRate })),
       transaction.discount
@@ -39,12 +41,16 @@ export function buildProfitReport(
       const pack = packs.get(item.productKey);
       const cost = item.cost ?? pack?.cost_rupees;
       if (!cost) {
-        report.unknownAmount += item.amount;
+        report.unknownAmount += sign * item.amount;
         continue;
       }
       if (!item.cost) report.isEstimated = true;
       const rate = item.rate ?? (pack && rates.get(pack.product_id));
-      const earned = profitOn(item.amount, cost * item.quantity, rate);
+      const earned = profitOn(
+        sign * item.amount,
+        item.isLost ? 0 : sign * cost * item.quantity,
+        rate
+      );
       // Newest first, so a renamed product keeps its latest name.
       const row = byProduct.get(item.productKey) ?? {
         key: item.productKey,
@@ -54,7 +60,7 @@ export function buildProfitReport(
         cost: 0,
         profit: 0,
       };
-      row.units += item.quantity;
+      row.units += sign * item.quantity;
       for (const total of [row, report]) {
         total.sales += earned.sales;
         total.cost += earned.cost;

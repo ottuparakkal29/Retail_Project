@@ -2,7 +2,7 @@ import { Order, ORDER_STATUS_LABELS, orderCharges, OrderStatus } from '@/lib/ord
 import { supabase } from '@/lib/supabase';
 
 import { fetchAll } from '../api';
-import type { PaymentMode, Sale } from '../types/inventory';
+import type { PaymentMode, Refund, Sale } from '../types/inventory';
 import { billNumber, saleItemTotal } from '../utils/bill';
 import { round } from '../utils/gst';
 import type { PaymentMethod, Transaction, TransactionItem, TransactionStatus } from './types';
@@ -95,6 +95,32 @@ function fromSale(sale: Sale): Transaction {
   };
 }
 
+function fromRefund(sale: Sale, refund: Refund): Transaction {
+  return {
+    id: refund.id,
+    reference: refund.refund_number,
+    customerName: sale.customer_name ?? 'Walk-in customer',
+    customerPhone: sale.customer_phone,
+    channel: 'Refund',
+    date: new Date(refund.created_at),
+    paymentMethod: BILL_PAYMENTS[refund.payment_method],
+    isPaid: true,
+    status: 'Completed',
+    stage: `For bill ${billNumber(sale)}`,
+    items: refund.items.map((item) => ({
+      ...toItem(item.variant_id, item.name, item.label, item.quantity, item.price, item.amount),
+      gstRate: item.gst_rate,
+      hsnCode: item.hsn_code,
+      cost: item.cost,
+      isLost: !refund.is_restocked,
+    })),
+    subtotal: round(refund.amount_rupees - refund.round_off),
+    discount: 0,
+    charges: refund.round_off === 0 ? [] : [{ label: 'Round off', amount: refund.round_off }],
+    totalAmount: refund.amount_rupees,
+  };
+}
+
 function orderStatus(status: OrderStatus): TransactionStatus {
   if (status === 'delivered') return 'Completed';
   return status === 'rejected' || status === 'cancelled' ? 'Cancelled' : 'Pending';
@@ -132,14 +158,13 @@ function fromOrder(order: OrderRow): Transaction {
   };
 }
 
-/** Every shop bill and online order the shop has had, newest first. */
+/** Every shop bill, refund and online order the shop has had, newest first. */
 export async function loadTransactions(businessId: string): Promise<Transaction[]> {
   const [sales, orders] = await Promise.all([
     fetchAll<Sale>((from, to) =>
       supabase
         .from('sales')
-        // Everything, so the page still loads before the newest columns are added.
-        .select('*')
+        .select('*, refunds(*)')
         .eq('business_id', businessId)
         .order('created_at', { ascending: false })
         .order('id')
@@ -155,7 +180,9 @@ export async function loadTransactions(businessId: string): Promise<Transaction[
         .range(from, to)
     ),
   ]);
-  return [...sales.map(fromSale), ...orders.map(fromOrder)].sort(
-    (a, b) => b.date.getTime() - a.date.getTime()
-  );
+  const bills = sales.flatMap((sale) => [
+    fromSale(sale),
+    ...(sale.refunds ?? []).map((refund) => fromRefund(sale, refund)),
+  ]);
+  return [...bills, ...orders.map(fromOrder)].sort((a, b) => b.date.getTime() - a.date.getTime());
 }
