@@ -6,9 +6,11 @@ import { errorMessage, loadGstin } from '../api';
 import type { HsnCode, Product, ProductVariant, ToastMessage } from '../types/inventory';
 import { buildAnalytics, groupTransactions } from './analytics';
 import { loadTransactions } from './api';
+import { buildProfitReport } from './buildProfitReport';
 import { exportToExcel } from './exportExcel';
 import { GstReport } from './GstReport';
 import { KpiSummaryGrid } from './KpiSummaryGrid';
+import { ProfitReport } from './ProfitReport';
 import { ReceiptDrawer } from './ReceiptDrawer';
 import { TopNav } from './TopNav';
 import { TopSellingLineChart } from './TopSellingLineChart';
@@ -30,6 +32,7 @@ interface AnalyticsViewProps {
   products: Product[];
   variants: ProductVariant[];
   hsnCodes: HsnCode[];
+  onOpenInventory: () => void;
   onToast: (toast: Omit<ToastMessage, 'id'>) => void;
 }
 
@@ -39,6 +42,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   products,
   variants,
   hsnCodes,
+  onOpenInventory,
   onToast,
 }) => {
   // null until they have loaded.
@@ -89,6 +93,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     () => loaded && buildAnalytics(loaded.transactions, interval, products, variants, loaded.at),
     [loaded, interval, products, variants]
   );
+  const profit = useMemo(
+    () => analytics && buildProfitReport(analytics.transactions, products, variants),
+    [analytics, products, variants]
+  );
   const groups = useMemo(
     () =>
       loaded && analytics
@@ -98,9 +106,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   );
 
   const handleExport = () => {
-    if (!analytics) return;
+    if (!analytics || !profit) return;
     try {
-      const filename = exportToExcel(analytics, groups);
+      const filename = exportToExcel(analytics, groups, profit);
       onToast({ type: 'success', title: 'Excel file downloaded', description: filename });
     } catch (error) {
       onToast({ type: 'error', title: 'Export failed', description: errorMessage(error) });
@@ -174,10 +182,18 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </p>
         )}
 
-        {loaded && analytics && (
+        {loaded && analytics && profit && (
           <>
             <div className="mt-7">
               <KpiSummaryGrid metrics={analytics.metrics} topSeller={analytics.topSelling[0]} />
+            </div>
+
+            <div className="mt-6">
+              <ProfitReport
+                report={profit}
+                periodLabel={analytics.periodLabel}
+                onOpenInventory={onOpenInventory}
+              />
             </div>
 
             <div className="mt-6">

@@ -66,6 +66,8 @@ export interface ProductVariant {
   price_rupees: number;
   /** The shop's price before GST; null when its price includes GST. */
   base_price_rupees: number | null;
+  /** What the shop pays for one, GST included; null when not known. */
+  cost_rupees: number | null;
   /** Units inside, e.g. 50 for a box of 50. 1 for a single pack. */
   pack_quantity: number;
   stock_quantity: number;
@@ -129,6 +131,8 @@ export interface Sale {
     // Missing on bills from before GST was recorded.
     gst_rate?: number | null;
     hsn_code?: string | null;
+    /** The buying price of one on that day. Empty when it was not known. */
+    cost?: number | null;
     /** In rupees, for the whole line. Missing on older bills. */
     discount?: number;
   }[];
