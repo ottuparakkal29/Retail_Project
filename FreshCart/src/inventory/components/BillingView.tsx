@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 
 import { FinishedBill, loadSavedBillTotals, loadShopReceiptDetails, StockChange } from '../api';
+import { KnownCustomer } from '../customersApi';
 import {
   BillPayment,
   OpenBill,
@@ -34,6 +35,7 @@ import { BillReceipt } from './BillReceipt';
 import { BillSummary } from './BillSummary';
 import { CameraScanner } from './CameraScanner';
 import { ConnectPhone } from './ConnectPhone';
+import { CustomerField } from './CustomerField';
 import { PayLaterBox } from './credit/PayLaterBox';
 import { RefundDialog } from './RefundDialog';
 import { SavedBills } from './SavedBills';
@@ -247,10 +249,10 @@ export const BillingView: React.FC<BillingViewProps> = ({
   };
 
   /** Saves the customer if it was changed. Resolves to an error message, or null. */
-  const saveCustomer = (): Promise<string | null> => {
+  const saveCustomer = (picked?: KnownCustomer): Promise<string | null> => {
     if (!bill) return Promise.resolve(null);
-    const newName = shownText(name, bill.customerName).trim();
-    const typedPhone = shownText(phone, bill.customerPhone).trim();
+    const newName = (picked?.name ?? shownText(name, bill.customerName)).trim();
+    const typedPhone = (picked?.phone ?? shownText(phone, bill.customerPhone)).trim();
     const newPhone = typedPhone ? normalisePhone(typedPhone) : '';
     if (newPhone === null)
       return Promise.resolve('Enter a 10-digit phone number, or leave it empty.');
@@ -260,6 +262,18 @@ export const BillingView: React.FC<BillingViewProps> = ({
     // One after the other, so an older one cannot arrive last.
     customerSave.current = customerSave.current.then(() => onSetCustomer(newName, newPhone));
     return customerSave.current;
+  };
+
+  /** Fills in a customer who came before, and goes on to the items. */
+  const pickCustomer = async (picked: KnownCustomer) => {
+    if (!bill || savingRef.current) return;
+    // A number that was saved without a name keeps the name typed now.
+    const customer = { ...picked, name: picked.name || shownText(name, bill.customerName) };
+    setName({ text: customer.name, over: bill.customerName });
+    setPhone({ text: customer.phone, over: bill.customerPhone });
+    // After the page shows them, or leaving the box would save what was typed before.
+    if (!isHandheld()) setTimeout(() => pickerRef.current?.focus());
+    setProblem((await saveCustomer(customer)) ?? '');
   };
 
   const resetEntry = () => {
@@ -335,36 +349,34 @@ export const BillingView: React.FC<BillingViewProps> = ({
         className="flex flex-col rounded-lg border border-slate-200 bg-white p-3.5"
       >
         <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_14rem]">
-          <label className={`${FIELD_LABEL} flex-wrap`}>
-            <User className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-            Customer Name
-            <input
-              type="text"
-              autoComplete="off"
-              maxLength={100}
-              disabled={saving}
-              value={shownText(name, bill.customerName)}
-              placeholder="Walk-in Customer"
-              onChange={(e) => setName({ text: e.target.value, over: bill.customerName })}
-              onBlur={async () => setProblem((await saveCustomer()) ?? '')}
-              className={FIELD}
-            />
-          </label>
-          <label className={`${FIELD_LABEL} flex-wrap`}>
-            <Phone className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-            Phone Number
-            <input
-              type="tel"
-              inputMode="tel"
-              autoComplete="off"
-              disabled={saving}
-              value={shownText(phone, bill.customerPhone)}
-              placeholder="10-digit mobile number"
-              onChange={(e) => setPhone({ text: e.target.value, over: bill.customerPhone })}
-              onBlur={async () => setProblem((await saveCustomer()) ?? '')}
-              className={FIELD}
-            />
-          </label>
+          <CustomerField
+            field="name"
+            label="Customer Name"
+            Icon={User}
+            placeholder="Walk-in Customer"
+            shopId={shopId}
+            value={shownText(name, bill.customerName)}
+            disabled={saving}
+            labelClassName={`${FIELD_LABEL} flex-wrap`}
+            inputClassName={FIELD}
+            onChange={(text) => setName({ text, over: bill.customerName })}
+            onBlur={async () => setProblem((await saveCustomer()) ?? '')}
+            onPick={(customer) => void pickCustomer(customer)}
+          />
+          <CustomerField
+            field="phone"
+            label="Phone Number"
+            Icon={Phone}
+            placeholder="10-digit mobile number"
+            shopId={shopId}
+            value={shownText(phone, bill.customerPhone)}
+            disabled={saving}
+            labelClassName={`${FIELD_LABEL} flex-wrap`}
+            inputClassName={FIELD}
+            onChange={(text) => setPhone({ text, over: bill.customerPhone })}
+            onBlur={async () => setProblem((await saveCustomer()) ?? '')}
+            onPick={(customer) => void pickCustomer(customer)}
+          />
           <form
             className="flex items-end gap-1.5"
             onSubmit={(e) => {
