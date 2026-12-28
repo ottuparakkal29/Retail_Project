@@ -20,6 +20,7 @@ import { supabase } from '@/lib/supabase';
 import { DeliveryCard } from './components/DeliveryCard';
 import { DirectionsPage } from './components/DirectionsPage';
 import { JoinForm } from './components/JoinForm';
+import { JoinPage } from './components/JoinPage';
 import { ProgressBar } from './components/ProgressBar';
 import { formatMinutes } from './route';
 import { usePlace } from './usePlace';
@@ -161,45 +162,29 @@ function Deliveries() {
     return message;
   };
 
-  if (!data || !shop) {
+  if (!data) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-4">
-        {!data ? (
-          <div className="space-y-4 text-center">
-            <p role={problem ? 'alert' : 'status'} className="text-sm text-stone-600">
-              {problem || 'Loading your deliveries…'}
-            </p>
-            {problem && (
-              <button type="button" onClick={() => void refresh()} className={PLAIN}>
-                Try again
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className={`w-full max-w-sm space-y-5 ${CARD}`}>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight">Join a shop</h1>
-              <p className="mt-1 text-sm text-stone-600">
-                Ask the shop owner for your code. It works once.
-              </p>
-            </div>
-            <JoinForm
-              onJoined={async (staffId) => {
-                setChosenShop(staffId);
-                await refresh();
-              }}
-            />
-            <div className="flex justify-between text-sm font-medium text-stone-600">
-              <a href="/" className="hover:underline">
-                Back to store
-              </a>
-              <button type="button" onClick={signOut} className="hover:underline">
-                Sign out
-              </button>
-            </div>
-          </div>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-4">
+        <p role={problem ? 'alert' : 'status'} className="text-center text-sm text-stone-600">
+          {problem || 'Loading your deliveries…'}
+        </p>
+        {problem && (
+          <button type="button" onClick={() => void refresh()} className={PLAIN}>
+            Try again
+          </button>
         )}
       </div>
+    );
+  }
+  if (!shop) {
+    return (
+      <JoinPage
+        onJoined={async (staffId) => {
+          setChosenShop(staffId);
+          await refresh();
+        }}
+        onSignOut={signOut}
+      />
     );
   }
 

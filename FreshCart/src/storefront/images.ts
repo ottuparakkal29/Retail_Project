@@ -12,4 +12,5 @@ function toUri(mod: AssetModule): string {
 export const IMAGES = {
   heroBanner: toUri(require('../../assets/images/storefront/hero-banner.png')),
   heroBasket: toUri(require('../../assets/images/storefront/hero_freshcart_basket_1798267091970.jpg')),
+  deliveryRider: toUri(require('../../assets/images/delivery/delivery-rider.webp')),
 };
