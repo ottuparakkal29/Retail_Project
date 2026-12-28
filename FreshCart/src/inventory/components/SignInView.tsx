@@ -10,11 +10,14 @@ const INPUT_CLASS =
 interface SignInViewProps {
   title?: string;
   detail?: string;
+  /** Shows a link to the page where a new shop signs up. */
+  newAccountUrl?: string;
 }
 
 export const SignInView: React.FC<SignInViewProps> = ({
   title = 'Shop sign in',
   detail = 'Use your business account to manage your inventory.',
+  newAccountUrl,
 }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -81,6 +84,14 @@ export const SignInView: React.FC<SignInViewProps> = ({
       >
         {submitting ? 'Signing in…' : 'Sign in'}
       </button>
+      {newAccountUrl && (
+        <p className="text-center text-sm text-slate-600">
+          New shop?{' '}
+          <a href={newAccountUrl} className="font-semibold text-[#15803D] hover:underline">
+            Register your shop
+          </a>
+        </p>
+      )}
     </form>
   );
 };
