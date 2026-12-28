@@ -203,6 +203,7 @@ export function DeliveryCard({
               Customer’s 4-digit code
               <span className="mt-1.5 flex flex-wrap gap-2.5">
                 <input
+                  id={`code-${order.id}`}
                   type="text"
                   inputMode="numeric"
                   autoComplete="off"

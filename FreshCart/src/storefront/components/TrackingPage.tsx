@@ -2,7 +2,9 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Check, Copy, KeyRound, MapPin, Phone } from 'lucide-react';
 
 import { ProgressBar } from '@/delivery/components/ProgressBar';
+import { formatMinutes } from '@/delivery/route';
 import { usePlace } from '@/delivery/usePlace';
+import { useRoute } from '@/delivery/useRoute';
 import { formatTimestamp } from '@/inventory/utils/format';
 import { orderSteps, stepTime } from '@/inventory/utils/orderSteps';
 import {
@@ -76,7 +78,17 @@ export function TrackingPage({ order, leaving, onBack }: TrackingPageProps) {
   const person = tracking?.person_name ?? 'Your delivery partner';
   const age = tracking?.seen_at ? Date.parse(tracking.now) - Date.parse(tracking.seen_at) : 0;
   const stale = age > STALE_MS;
-  const away = personPlace && homePlace ? formatDistance(distanceKm(personPlace, homePlace)) : null;
+  const { position } = useRoute(
+    tracking ? (personPlace ?? shopPlace) : null,
+    delivered ? null : homePlace,
+    'your home'
+  );
+  const away =
+    personPlace && position
+      ? formatDistance(position.metresLeft / 1000)
+      : personPlace && homePlace
+        ? formatDistance(distanceKm(personPlace, homePlace))
+        : null;
 
   let title = 'Getting ready to leave';
   let detail = `${person} is about to pick up your order from ${shopName}.`;
@@ -85,11 +97,14 @@ export function TrackingPage({ order, leaving, onBack }: TrackingPageProps) {
     title = time ? `Delivered ${formatTimestamp(time)}` : 'Delivered';
     detail = 'Handed over with your 4-digit code.';
   } else if (tracking?.picked_up_at) {
-    title = away ? `${away} away` : 'On the way to you';
+    const minutes = position && personPlace && !stale ? formatMinutes(position.secondsLeft) : null;
+    title = away ? (minutes ? `About ${minutes} away` : `${away} away`) : 'On the way to you';
     detail = stale
       ? `Last seen ${Math.round(age / 60000)} min ago. The map continues when ${person} has signal.`
       : personPlace
-        ? `${person} is on the way. Distance is in a straight line.`
+        ? position
+          ? `${person} is ${away} from you by road. Traffic can make it longer.`
+          : `${person} is on the way. Distance is in a straight line.`
         : `${person} has your order. The place on the map appears when their GPS is on.`;
   }
 
@@ -146,6 +161,7 @@ export function TrackingPage({ order, leaving, onBack }: TrackingPageProps) {
                   home={homePlace}
                   person={personPlace}
                   homeLabel="Your Home"
+                  line={position?.line}
                 >
                   <span className="ml-auto pr-1 text-xs font-medium text-stone-700">
                     {offline
