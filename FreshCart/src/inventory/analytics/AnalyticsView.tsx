@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { watchOrders } from '@/lib/orders';
 
 import { errorMessage, loadGstin } from '../api';
+import { Expense, loadExpenses } from '../expensesApi';
 import type { HsnCode, Product, ProductVariant, ToastMessage } from '../types/inventory';
 import { buildAnalytics, groupTransactions } from './analytics';
 import { loadTransactions } from './api';
@@ -11,6 +12,7 @@ import { exportToExcel } from './exportExcel';
 import { GstReport } from './GstReport';
 import { KpiSummaryGrid } from './KpiSummaryGrid';
 import { ProfitReport } from './ProfitReport';
+import { RealProfit } from './RealProfit';
 import { ReceiptDrawer } from './ReceiptDrawer';
 import { TopNav } from './TopNav';
 import { TopSellingLineChart } from './TopSellingLineChart';
@@ -33,6 +35,7 @@ interface AnalyticsViewProps {
   variants: ProductVariant[];
   hsnCodes: HsnCode[];
   onOpenInventory: () => void;
+  onOpenExpenses: () => void;
   onToast: (toast: Omit<ToastMessage, 'id'>) => void;
 }
 
@@ -43,10 +46,15 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   variants,
   hsnCodes,
   onOpenInventory,
+  onOpenExpenses,
   onToast,
 }) => {
   // null until they have loaded.
-  const [loaded, setLoaded] = useState<{ transactions: Transaction[]; at: Date } | null>(null);
+  const [loaded, setLoaded] = useState<{
+    transactions: Transaction[];
+    expenses: Expense[];
+    at: Date;
+  } | null>(null);
   const [problem, setProblem] = useState('');
   const [interval, setInterval] = useState<PeriodInterval>('daily');
   const [filter, setFilter] = useState<TransactionFilter>('All');
@@ -74,9 +82,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const load = useCallback(async () => {
     const id = ++loadId.current;
     try {
-      const transactions = await loadTransactions(shopId);
+      const [transactions, expenses] = await Promise.all([
+        loadTransactions(shopId),
+        loadExpenses(shopId),
+      ]);
       if (id !== loadId.current) return;
-      setLoaded({ transactions, at: new Date() });
+      setLoaded({ transactions, expenses, at: new Date() });
       setProblem('');
     } catch (error) {
       // Figures that already loaded stay on screen; the next check tries again.
@@ -193,6 +204,19 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 report={profit}
                 periodLabel={analytics.periodLabel}
                 onOpenInventory={onOpenInventory}
+              />
+            </div>
+
+            <div className="mt-6">
+              <RealProfit
+                transactions={loaded.transactions}
+                expenses={loaded.expenses}
+                products={products}
+                variants={variants}
+                shopName={shopName}
+                onOpenExpenses={onOpenExpenses}
+                onOpenInventory={onOpenInventory}
+                onToast={onToast}
               />
             </div>
 

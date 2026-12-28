@@ -61,6 +61,7 @@ import { CreateProductView } from './components/CreateProductView';
 import { BillingView } from './components/BillingView';
 import { OrdersView } from './components/OrdersView';
 import { PurchasesView } from './components/purchases/PurchasesView';
+import { ExpensesView } from './components/expenses/ExpensesView';
 import { DeliveryTeamView } from './components/DeliveryTeamView';
 import { AnalyticsView } from './analytics/AnalyticsView';
 import { AuditAndLabelsView } from './components/AuditAndLabelsView';
@@ -677,6 +678,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
             variants={store.variants}
             hsnCodes={store.hsnCodes}
             onOpenInventory={() => handleSelectTab('inventory')}
+            onOpenExpenses={() => handleSelectTab('expenses')}
             onToast={addToast}
           />
         )}
@@ -728,6 +730,14 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               onStockChanged={showStockChanges}
               onToast={addToast}
               onCreateProduct={() => handleSelectTab('create')}
+            />
+          )}
+
+          {activeTab === 'expenses' && (
+            <ExpensesView
+              shopId={shop.id}
+              onToast={addToast}
+              onOpenAnalytics={() => handleSelectTab('analytics')}
             />
           )}
 
