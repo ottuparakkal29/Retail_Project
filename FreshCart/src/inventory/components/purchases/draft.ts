@@ -18,7 +18,7 @@ export interface ScannedItem {
   hsnCode: string | null;
 }
 
-/** An item of a scanned bill that the shop does not have yet. */
+/** A bought item that the shop does not have yet: from a scanned bill, or added by hand. */
 export interface NewItem extends ScannedItem {
   sellerProductId: string | null;
   /** Always there, so that saving again after a problem finds what was already created. */
@@ -29,10 +29,12 @@ export interface NewItem extends ScannedItem {
   packQuantity: number;
   category: string;
   quantity: number;
-  /** What the shop paid for one, GST included. */
+  /** What the shop paid for one. GST is included as in the rest of the purchase. */
   price: number;
   /** As typed. */
   sellingPrice: string;
+  /** Only for an item added by hand: its boxes as typed. */
+  typed?: { size: string; quantity: string; price: string };
 }
 
 export interface PurchaseDraft {

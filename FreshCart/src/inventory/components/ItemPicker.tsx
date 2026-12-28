@@ -12,6 +12,8 @@ interface ItemPickerProps {
   onPick: (variant: ProductVariant) => void;
   /** Enter was pressed on something that matches no item, for example a full barcode. */
   onEnterCode: (code: string) => void;
+  /** Also offers to add what was typed as a new item, through onEnterCode. */
+  canAddNew?: boolean;
 }
 
 const LIST_LIMIT = 50;
@@ -31,6 +33,7 @@ export const ItemPicker: React.FC<ItemPickerProps> = ({
   inputRef,
   onPick,
   onEnterCode,
+  canAddNew = false,
 }) => {
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
@@ -74,9 +77,20 @@ export const ItemPicker: React.FC<ItemPickerProps> = ({
     onPick(variant);
   };
 
+  const enter = () => {
+    setText('');
+    setActive(0);
+    setOpen(false);
+    onEnterCode(text.trim());
+  };
+
+  // "Add as a new item" comes after the shop's own items.
+  const offersNew = canAddNew && query !== '';
+  const choices = options.length + (offersNew ? 1 : 0);
+
   const move = (to: number) => {
-    if (options.length === 0) return;
-    const index = (to + options.length) % options.length;
+    if (choices === 0) return;
+    const index = (to + choices) % choices;
     setActive(index);
     listRef.current?.children[index]?.scrollIntoView({ block: 'nearest' });
   };
@@ -91,10 +105,7 @@ export const ItemPicker: React.FC<ItemPickerProps> = ({
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (open && options[active]) pick(options[active].variant);
-      else if (query) {
-        setText('');
-        onEnterCode(text.trim());
-      }
+      else if (query) enter();
     }
   };
 
@@ -108,7 +119,7 @@ export const ItemPicker: React.FC<ItemPickerProps> = ({
         aria-expanded={open}
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={open && options[active] ? `${listId}-${active}` : undefined}
+        aria-activedescendant={open && active < choices ? `${listId}-${active}` : undefined}
         autoComplete="off"
         value={text}
         placeholder="Type item name or code…"
@@ -171,6 +182,20 @@ export const ItemPicker: React.FC<ItemPickerProps> = ({
           {options.length === 0 && (
             <li className="px-3 py-3 text-[13px] text-slate-600">
               {all.length === 0 ? 'Your shop has no items yet.' : 'No item starts with this.'}
+            </li>
+          )}
+          {offersNew && (
+            <li
+              id={`${listId}-${options.length}`}
+              role="option"
+              aria-selected={active === options.length}
+              onMouseMove={() => setActive(options.length)}
+              onClick={enter}
+              className={`sticky bottom-0 cursor-pointer break-words border-t border-slate-200 px-3 py-2.5 text-[13px] font-semibold text-[#15803D] ${
+                active === options.length ? 'bg-[#F0FDF4]' : 'bg-white'
+              }`}
+            >
+              + Add “{text.trim()}” as a new item
             </li>
           )}
         </ul>

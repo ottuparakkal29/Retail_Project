@@ -1,12 +1,13 @@
 import { createProduct } from '../../api';
 import { SharedBill } from '../../purchasesApi';
-import { Product, ProductVariant } from '../../types/inventory';
-import { findByBarcode, generateEan13, generateSku } from '../../utils/barcode';
+import { BaseUnit, Product, ProductVariant } from '../../types/inventory';
+import { findByBarcode, generateEan13, generateSku, validateBarcode } from '../../utils/barcode';
 import { createId } from '../../utils/format';
 import { round } from '../../utils/gst';
 import { DraftLine, emptyDraft, NewItem, PurchaseDraft, ScannedItem } from './draft';
 
 const LOW_STOCK = 5;
+export const MAX_NAME = 100;
 
 /** Two items of a bill can be the same item in this shop; then their prices are averaged. */
 function putLine(
@@ -14,23 +15,27 @@ function putLine(
   variantId: string,
   quantity: number,
   price: number,
-  item: ScannedItem
+  scanned: ScannedItem[]
 ): DraftLine[] {
   const before = lines.find((line) => line.variantId === variantId);
   if (!before)
     return [
       ...lines,
-      { variantId, quantity: String(quantity), price: String(price), scanned: [item] },
+      { variantId, quantity: String(quantity || ''), price: String(price || ''), scanned },
     ];
   const all = Number(before.quantity) + quantity;
-  const average = round((Number(before.quantity) * Number(before.price) + quantity * price) / all);
+  // An item added by hand may have no price yet.
+  const average =
+    Number(before.price) > 0 && price > 0 && all > 0
+      ? round((Number(before.quantity) * Number(before.price) + quantity * price) / all)
+      : Number(before.price) || price;
   return lines.map((line) =>
     line === before
       ? {
           variantId,
-          quantity: String(all),
-          price: String(average),
-          scanned: [...(line.scanned ?? []), item],
+          quantity: String(all || ''),
+          price: String(average || ''),
+          scanned: [...(line.scanned ?? []), ...scanned],
         }
       : line
   );
@@ -65,7 +70,7 @@ export function draftFromBill(bill: SharedBill, variants: ProductVariant[]): Pur
       variants.find((variant) => variant.id === item.variant_id) ??
       (item.barcode ? findByBarcode(variants, item.barcode) : undefined);
     if (own) {
-      draft.lines = putLine(draft.lines, own.id, item.quantity, item.price, scanned);
+      draft.lines = putLine(draft.lines, own.id, item.quantity, item.price, [scanned]);
       continue;
     }
     const barcode = item.barcode ?? generateEan13(barcodes);
@@ -87,6 +92,60 @@ export function draftFromBill(bill: SharedBill, variants: ProductVariant[]): Pur
   return draft;
 }
 
+/** For example "500g". */
+export const sizeLabel = (size: string, unit: BaseUnit) =>
+  unit === 'unit' ? `${size} unit` : `${size}${unit}`;
+
+/** Barcodes have no spaces and at least four digits; anything else typed is a name. */
+const isBarcode = (text: string) => !/\s/.test(text) && text.replace(/\D/g, '').length >= 4;
+
+/** Puts an item the shop does not have on the purchase, from its barcode or its name. */
+export function addNewItem(
+  newItems: NewItem[],
+  text: string,
+  variants: ProductVariant[]
+): NewItem[] {
+  if (newItems.some((item) => item.barcode === text)) {
+    return newItems.map((item) => {
+      if (item.barcode !== text) return item;
+      const quantity = Math.min(item.quantity + 1, 99999);
+      const typed = item.typed && { ...item.typed, quantity: String(quantity) };
+      return { ...item, quantity, typed };
+    });
+  }
+  const scanned = isBarcode(text);
+  const barcode = scanned
+    ? text
+    : generateEan13(
+        new Set([...variants.map((v) => v.barcode_value), ...newItems.map((i) => i.barcode)])
+      );
+  // "Toor Dal 500g" is a name and a size.
+  const [, name = text, size = '1', unit = 'unit'] =
+    /^(.+?)\s+(\d+(?:\.\d+)?)\s*(kg|g|ml|l|lb|oz)$/i.exec(text) ?? [];
+  const weightUnit = unit.toLowerCase() as BaseUnit;
+  return [
+    ...newItems,
+    {
+      sellerVariantId: null,
+      sellerProductId: null,
+      name: scanned ? '' : name.slice(0, MAX_NAME),
+      label: sizeLabel(size, weightUnit),
+      gstRate: null,
+      hsnCode: null,
+      barcode,
+      barcodeFormat: validateBarcode(barcode, 'EAN13').valid ? 'EAN13' : 'CODE128',
+      weightValue: Number(size),
+      weightUnit,
+      packQuantity: 1,
+      category: 'General',
+      quantity: 1,
+      price: 0,
+      sellingPrice: '',
+      typed: { size, quantity: '1', price: '' },
+    },
+  ];
+}
+
 /** The draft with a new item counted as one the shop has. */
 export const asOwnItem = (
   draft: PurchaseDraft,
@@ -95,13 +154,23 @@ export const asOwnItem = (
 ): PurchaseDraft => ({
   ...draft,
   requestId: crypto.randomUUID(),
-  lines: putLine(draft.lines, variantId, item.quantity, item.price, {
-    sellerVariantId: item.sellerVariantId,
-    name: item.name,
-    label: item.label,
-    gstRate: item.gstRate,
-    hsnCode: item.hsnCode,
-  }),
+  lines: putLine(
+    draft.lines,
+    variantId,
+    item.quantity,
+    item.price,
+    item.typed
+      ? []
+      : [
+          {
+            sellerVariantId: item.sellerVariantId,
+            name: item.name,
+            label: item.label,
+            gstRate: item.gstRate,
+            hsnCode: item.hsnCode,
+          },
+        ]
+  ),
   newItems: draft.newItems.filter((other) => other !== item),
 });
 
@@ -126,7 +195,7 @@ export async function createNewItems(items: NewItem[], shopId: string) {
     const product: Product = {
       id: createId('prod'),
       org_id: shopId,
-      name: first.name,
+      name: first.name.trim(),
       description: '',
       category: first.category,
       base_unit: first.weightUnit,
