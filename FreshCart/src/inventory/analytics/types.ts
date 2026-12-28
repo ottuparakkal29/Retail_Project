@@ -3,7 +3,7 @@ export type PeriodInterval = 'daily' | 'monthly' | 'yearly';
 export type ChartMetric = 'revenue' | 'units';
 
 /** 'Shop bill' is for older bills, which did not record how the customer paid. */
-export type PaymentMethod = 'UPI / Online' | 'COD' | 'Cash' | 'Shop bill';
+export type PaymentMethod = 'UPI / Online' | 'COD' | 'Cash' | 'Pay Later' | 'Shop bill';
 
 export type TransactionStatus = 'Completed' | 'Pending' | 'Cancelled';
 
@@ -37,6 +37,8 @@ export interface Transaction {
   date: Date;
   paymentMethod: PaymentMethod;
   isPaid: boolean;
+  /** The part of a shop bill that was not paid at once, or that a refund took off again. */
+  credit?: number;
   status: TransactionStatus;
   /** Where the order is, e.g. Preparing. */
   stage: string;

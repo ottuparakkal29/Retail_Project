@@ -39,3 +39,9 @@ export function refundAmount(sale: Sale, quantities: Record<string, number>): nu
   }, 0);
   return Math.min(Math.round(paise / 100) * 100, left) / 100;
 }
+
+/** The part of a refund that comes off what the customer owes, as refund_sale works it out. */
+export function creditOff(sale: Sale, amount: number, owed: number): number {
+  const taken = (sale.refunds ?? []).reduce((sum, refund) => sum + (refund.credit_rupees ?? 0), 0);
+  return Math.max(0, Math.min(amount, round((sale.credit_rupees ?? 0) - taken), owed));
+}

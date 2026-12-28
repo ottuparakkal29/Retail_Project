@@ -1,10 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Minus, Plus, Undo2 } from 'lucide-react';
 
 import { errorMessage, refundSale, StockChange } from '../api';
+import { loadCreditCustomer } from '../creditApi';
 import { PaymentMode, Refund, Sale } from '../types/inventory';
 import { billNumber, formatAmount } from '../utils/bill';
-import { refundAmount, refundLines } from '../utils/refund';
+import { creditOff, refundAmount, refundLines } from '../utils/refund';
+import { round } from '../utils/gst';
 import { Dialog } from './team/Dialog';
 import { GREEN, INPUT, LABEL, PLAIN } from './team/styles';
 import { useClosing } from './team/useClosing';
@@ -21,7 +23,9 @@ const STEP =
 export const RefundDialog: React.FC<RefundDialogProps> = ({ sale, onClose, onRefunded }) => {
   const { leaving, close } = useClosing(onClose);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [payment, setPayment] = useState<PaymentMode>(sale.payment_method ?? 'cash');
+  const [payment, setPayment] = useState<PaymentMode>(
+    sale.payment_method === 'upi' ? 'upi' : 'cash'
+  );
   const [isRestocked, setIsRestocked] = useState(true);
   const [reason, setReason] = useState('');
   const [requestId] = useState(() => crypto.randomUUID());
@@ -30,13 +34,35 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ sale, onClose, onRef
   const savingRef = useRef(false);
   const [problem, setProblem] = useState('');
 
+  // What the customer still owes; null until it has loaded.
+  const creditPhone = sale.credit_rupees ? sale.customer_phone : null;
+  const [owed, setOwed] = useState<number | null>(creditPhone ? null : 0);
+  useEffect(() => {
+    if (!creditPhone) return;
+    let cancelled = false;
+    loadCreditCustomer(creditPhone).then(
+      (customer) => {
+        if (!cancelled) setOwed(customer?.owed ?? 0);
+      },
+      (error) => {
+        if (!cancelled) setProblem(errorMessage(error));
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [creditPhone]);
+
   const lines = refundLines(sale);
   const units = Object.values(quantities).reduce((sum, quantity) => sum + quantity, 0);
   const unitsLeft = lines.reduce((sum, { left }) => sum + left, 0);
   const amount = units > 0 ? refundAmount(sale, quantities) : 0;
+  // Money that was never paid is not given back.
+  const credit = creditOff(sale, amount, owed ?? 0);
+  const giveBack = round(amount - credit);
 
   const handleRefund = async () => {
-    if (savingRef.current || units === 0) return;
+    if (savingRef.current || units === 0 || owed === null) return;
     savingRef.current = true;
     setSaving(true);
     setProblem('');
@@ -48,6 +74,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ sale, onClose, onRef
           .filter(([, quantity]) => quantity > 0)
           .map(([variantId, quantity]) => ({ variantId, quantity })),
         amount,
+        credit,
         payment,
         isRestocked,
         reason,
@@ -170,10 +197,18 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ sale, onClose, onRef
         />
       </label>
 
+      {creditPhone && (
+        <p className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
+          <span className="text-[13px] font-semibold">Comes off what they owe</span>
+          <span className="font-display text-lg font-bold tabular-nums">
+            {owed === null ? '…' : `₹${formatAmount(credit)}`}
+          </span>
+        </p>
+      )}
       <p className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-[#F0FDF4] px-4 py-3 text-[#15803D]">
         <span className="text-[13px] font-semibold">Give back</span>
         <span className="font-display text-2xl font-bold tabular-nums">
-          ₹{formatAmount(amount)}
+          ₹{formatAmount(giveBack)}
         </span>
       </p>
       {problem && (
@@ -188,7 +223,7 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({ sale, onClose, onRef
       <div className="mt-3 flex flex-wrap gap-2.5">
         <button
           type="button"
-          disabled={saving || units === 0}
+          disabled={saving || units === 0 || owed === null}
           onClick={() => void handleRefund()}
           className={`${GREEN} flex-1`}
         >

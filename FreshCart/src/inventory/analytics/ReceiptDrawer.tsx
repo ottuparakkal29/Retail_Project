@@ -5,7 +5,7 @@ import { Check, Copy, Printer, X } from 'lucide-react';
 import { GstSummary } from '../components/GstSummary';
 import { formatRupees } from '../utils/format';
 import { round } from '../utils/gst';
-import { formatDate, formatTime, signOf } from './analytics';
+import { formatDate, formatTime, paymentLabel, signOf } from './analytics';
 import type { Transaction } from './types';
 
 interface ReceiptDrawerProps {
@@ -165,7 +165,7 @@ export function ReceiptDrawer({ transaction, shopName, gstin, onClose }: Receipt
               <span className="font-medium text-[#1C1917]">
                 {transaction.paymentMethod === 'Shop bill'
                   ? 'Not recorded'
-                  : transaction.paymentMethod}
+                  : paymentLabel(transaction)}
               </span>
             </div>
           </div>

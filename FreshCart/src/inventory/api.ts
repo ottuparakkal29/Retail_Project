@@ -5,6 +5,7 @@ import {
   HsnCode,
   InventoryTransaction,
   OpenBill,
+  BillPayment,
   PaymentMode,
   Product,
   ProductVariant,
@@ -318,18 +319,21 @@ export interface FinishedBill {
   /** What the cashier saw; nothing is sold if the real bill is different. */
   items: BillItem[];
   total: number;
-  payment: PaymentMode;
+  payment: BillPayment;
+  /** The part that is paid later; 0 when everything is paid now. */
+  credit: number;
   /** null when it was not typed in. */
   cashReceived: number | null;
 }
 
 /** Sells the bill, saves it and empties it, or does nothing if an item is short. */
-export async function finishBill({ items, total, payment, cashReceived }: FinishedBill) {
+export async function finishBill({ items, total, payment, credit, cashReceived }: FinishedBill) {
   const { data, error } = await supabase.rpc('finish_bill', {
     p_items: items.map((item) => ({ variant_id: item.variantId, quantity: item.quantity })),
     p_total: total,
     p_payment_method: payment,
     p_cash_received: cashReceived,
+    p_credit: credit,
   });
   if (error) throw error;
   return data as { changes: StockChange[]; sale: Sale };
@@ -342,6 +346,8 @@ export interface NewRefund {
   items: { variantId: string; quantity: number }[];
   /** What the cashier saw; nothing is refunded if it is different. */
   amount: number;
+  /** The part of it that comes off what the customer owes. */
+  credit: number;
   payment: PaymentMode;
   isRestocked: boolean;
   reason: string;
@@ -356,6 +362,7 @@ export async function refundSale(refund: NewRefund) {
     p_payment_method: refund.payment,
     p_is_restocked: refund.isRestocked,
     p_reason: refund.reason,
+    p_credit: refund.credit,
   });
   if (error) throw error;
   return data as { changes: StockChange[]; refund: Refund };

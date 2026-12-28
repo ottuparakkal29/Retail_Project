@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 
-import { formatDate, formatTime, itemsSummary, signOf } from './analytics';
+import { formatDate, formatTime, itemsSummary, paymentLabel, signOf } from './analytics';
 import { marginOf } from '../utils/profit';
 import type { ProfitReportData } from './buildProfitReport';
 import type { SalesAnalytics, TransactionGroup } from './types';
@@ -132,7 +132,7 @@ export function exportToExcel(
         Customer: transaction.customerName,
         Type: transaction.channel,
         'Payment Method':
-          transaction.paymentMethod === 'Shop bill' ? '' : transaction.paymentMethod,
+          transaction.paymentMethod === 'Shop bill' ? '' : paymentLabel(transaction),
         Status: transaction.status,
         Date: `${formatDate(transaction.date)} ${formatTime(transaction.date)}`,
         Items: itemsSummary(transaction),
