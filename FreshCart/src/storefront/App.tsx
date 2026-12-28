@@ -344,7 +344,8 @@ export default function App({ onNavigate }: AppProps = {}) {
       return;
     }
     if (action === 'login') {
-      setSignInReason('Order from your local shops and follow your orders.');
+      // The bag is kept on this device, so it is still there after signing in.
+      onNavigate?.('/login');
       return;
     }
     if (action === 'deliveryman') {

@@ -55,6 +55,7 @@ import { openedForBilling } from './utils/device';
 import { createId, formatRupees } from './utils/format';
 import { playScanBeep } from './utils/sound';
 import { SignInView } from './components/SignInView';
+import { ShopGate } from '@/account/ShopGate';
 import { Sidebar } from './components/Sidebar';
 import { InventoryDashboard } from './components/InventoryDashboard';
 import { CreateProductView } from './components/CreateProductView';
@@ -101,6 +102,7 @@ export function App() {
     null
   );
   const [problem, setProblem] = useState('');
+  const [hasNoShop, setHasNoShop] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -113,13 +115,14 @@ export function App() {
   useEffect(() => {
     setLoaded(null);
     setProblem('');
+    setHasNoShop(false);
     if (!userId) return;
     let cancelled = false;
     (async () => {
       try {
         const shop = await loadShop(userId);
         if (!shop) {
-          if (!cancelled) setProblem('This account is not a business account.');
+          if (!cancelled) setHasNoShop(true);
           return;
         }
         const data = await loadInventory(shop.id);
@@ -140,7 +143,14 @@ export function App() {
   return (
     <div className="inventory-app min-h-screen bg-[#F8FAFC] text-slate-900 flex items-center justify-center p-4">
       {userId === null ? (
-        <SignInView />
+        <SignInView newAccountUrl="/login?new=shop" />
+      ) : userId && hasNoShop ? (
+        <ShopGate
+          key={userId}
+          userId={userId}
+          onRetry={() => setAttempt((n) => n + 1)}
+          onSignOut={signOut}
+        />
       ) : problem ? (
         <div className="max-w-sm text-center space-y-4" role="alert">
           <p className="text-sm text-slate-700">{problem}</p>
