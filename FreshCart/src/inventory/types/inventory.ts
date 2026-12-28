@@ -90,7 +90,7 @@ export interface InventoryTransaction {
   created_at: string;
 }
 
-export type ActiveTab = 'inventory' | 'create' | 'purchases' | 'expenses' | 'billing' | 'credit' | 'orders' | 'delivery' | 'analytics' | 'audit';
+export type ActiveTab = 'inventory' | 'create' | 'purchases' | 'expenses' | 'billing' | 'credit' | 'cash' | 'orders' | 'delivery' | 'analytics' | 'audit';
 
 export interface BillItem {
   variantId: string;
