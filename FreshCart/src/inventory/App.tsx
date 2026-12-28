@@ -6,6 +6,7 @@ import {
   Order,
   OrderStatus,
   setOrderStatus,
+  withOrderStatus,
   ShopOrders,
   watchOrders,
 } from '@/lib/orders';
@@ -242,13 +243,15 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
 
   // Orders already announced, so each new one is announced once.
   const knownOrderIds = useRef<Set<string> | null>(null);
-  const orderLoadId = useRef(0);
+  // Loads can finish out of order; one older than what is on screen is ignored.
+  const orderLoad = useRef({ started: 0, shown: 0 });
   const refreshOrders = useCallback(async () => {
-    const id = ++orderLoadId.current;
+    const id = ++orderLoad.current.started;
     try {
       const result = await loadShopOrders(shop.id);
       const loaded = result.orders;
-      if (id !== orderLoadId.current) return;
+      if (id < orderLoad.current.shown) return;
+      orderLoad.current.shown = id;
       const known = knownOrderIds.current;
       const arrived = known
         ? loaded.filter((order) => order.status === 'pending' && !known.has(order.id))
@@ -279,21 +282,32 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
     return watchOrders('business_id', shop.id, refreshOrders);
   }, [shop.id, refreshOrders]);
 
+  // Shows a saved change at once, without waiting for the orders to load again.
+  const showOrderStatus = useCallback(
+    (orderId: string, status: OrderStatus, reason?: string) => {
+      // Loads that started before the save may still bring the old status.
+      orderLoad.current.shown = orderLoad.current.started + 1;
+      setShopOrders((prev) => prev && withOrderStatus(prev, orderId, status, reason));
+      void refreshOrders();
+    },
+    [refreshOrders]
+  );
+
   const handleSetOrderStatus = useCallback(
     async (order: Order, status: OrderStatus, reason?: string): Promise<boolean> => {
-      let saved = true;
       try {
         await setOrderStatus(order.id, status, reason);
       } catch (error) {
-        saved = false;
         addToast({ type: 'error', title: 'Order not changed', description: errorMessage(error) });
+        await refreshOrders();
+        return false;
       }
-      await refreshOrders();
+      showOrderStatus(order.id, status, reason);
       // A rejected order puts its items back in stock.
-      if (saved && status === 'rejected') refresh().catch(() => {});
-      return saved;
+      if (status === 'rejected') refresh().catch(() => {});
+      return true;
     },
-    [addToast, refresh, refreshOrders]
+    [addToast, refresh, refreshOrders, showOrderStatus]
   );
 
   const handleConfirmDelivery = async (order: Order, code: string): Promise<string | null> => {
@@ -302,7 +316,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
     } catch (error) {
       return errorMessage(error);
     }
-    await refreshOrders();
+    showOrderStatus(order.id, 'delivered');
     return null;
   };
 

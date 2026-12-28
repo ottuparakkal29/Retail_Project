@@ -245,10 +245,40 @@ export async function loadShopOrders(businessId: string): Promise<ShopOrders> {
   const [open, closed, delivered] = results;
   const error = open.error ?? closed.error ?? delivered.error;
   if (error) throw error;
+  const orders = [...(open.data ?? []), ...(closed.data ?? [])] as unknown as Order[];
   return {
-    orders: [...(open.data ?? []), ...(closed.data ?? [])] as unknown as Order[],
+    // One steady order, so that a card keeps its place when its order is finished.
+    orders: orders.sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || (a.id < b.id ? -1 : 1)
+    ),
     finishedCount: closed.count ?? 0,
     deliveredCount: delivered.count ?? 0,
+  };
+}
+
+/** The list with one order moved to its new status, to show before the next load confirms it. */
+export function withOrderStatus(
+  shopOrders: ShopOrders,
+  orderId: string,
+  status: OrderStatus,
+  reason?: string
+): ShopOrders {
+  const before = shopOrders.orders.find((order) => order.id === orderId);
+  // A live update may already have brought the change.
+  if (!before || before.status === status) return shopOrders;
+  const now = new Date().toISOString();
+  const after: Order = {
+    ...before,
+    status,
+    updated_at: now,
+    status_times: { ...before.status_times, [status]: now },
+    rejection_reason: status === 'rejected' && reason ? reason : before.rejection_reason,
+  };
+  const finished = isOpenOrder(before) && !isOpenOrder(after);
+  return {
+    orders: shopOrders.orders.map((order) => (order === before ? after : order)),
+    finishedCount: shopOrders.finishedCount + (finished ? 1 : 0),
+    deliveredCount: shopOrders.deliveredCount + (finished && status === 'delivered' ? 1 : 0),
   };
 }
 
