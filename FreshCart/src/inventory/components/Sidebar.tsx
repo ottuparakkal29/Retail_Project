@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import {
+  Banknote,
   Bike,
   ChartLine,
   ClipboardList,
@@ -23,6 +24,7 @@ const NAV_ITEMS: { id: ActiveTab; label: string; Icon: typeof Package }[] = [
   { id: 'expenses', label: 'Expenses', Icon: Wallet },
   { id: 'billing', label: 'Billing', Icon: ReceiptText },
   { id: 'credit', label: 'Customer Credit', Icon: HandCoins },
+  { id: 'cash', label: 'Cash Book', Icon: Banknote },
   { id: 'orders', label: 'Orders', Icon: ShoppingBag },
   { id: 'delivery', label: 'Delivery Team', Icon: Bike },
   { id: 'analytics', label: 'Analytics', Icon: ChartLine },

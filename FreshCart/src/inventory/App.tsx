@@ -64,6 +64,7 @@ import { OrdersView } from './components/OrdersView';
 import { PurchasesView } from './components/purchases/PurchasesView';
 import { ExpensesView } from './components/expenses/ExpensesView';
 import { CreditView } from './components/credit/CreditView';
+import { CashView } from './components/cash/CashView';
 import { DeliveryTeamView } from './components/DeliveryTeamView';
 import { AnalyticsView } from './analytics/AnalyticsView';
 import { AuditAndLabelsView } from './components/AuditAndLabelsView';
@@ -774,6 +775,8 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
           )}
 
           {activeTab === 'credit' && <CreditView shopId={shop.id} onToast={addToast} />}
+
+          {activeTab === 'cash' && <CashView shopId={shop.id} onToast={addToast} />}
 
           {activeTab === 'orders' && (
             <OrdersView
