@@ -273,12 +273,22 @@ const AssignForm: React.FC<{
   onAssign: (staffId: string | null) => void;
 }> = ({ team, current, saving, onAssign }) => {
   const choices = [
-    ...team.map(({ id, name, open_orders }) => ({
+    ...team.map(({ id, name, open_orders, online }) => ({
       id: id as string | null,
       name,
-      detail: open_orders ? `${open_orders} on the way now` : 'Free now',
+      detail: !online
+        ? 'Offline today'
+        : open_orders
+          ? `${open_orders} on the way now`
+          : 'Free now',
+      offline: !online,
     })),
-    { id: null, name: 'My shop delivers it', detail: 'No live map for the customer' },
+    {
+      id: null,
+      name: 'My shop delivers it',
+      detail: 'No live map for the customer',
+      offline: false,
+    },
   ];
   return (
     <div
@@ -288,11 +298,11 @@ const AssignForm: React.FC<{
     >
       <p className="text-sm font-medium text-slate-700">Who delivers it?</p>
       <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-        {choices.map(({ id, name, detail }) => (
+        {choices.map(({ id, name, detail, offline }) => (
           <button
             key={id ?? 'shop'}
             type="button"
-            disabled={saving || id === current}
+            disabled={saving || offline || id === current}
             onClick={() => onAssign(id)}
             className="rounded-md border border-slate-300 bg-white px-3.5 py-3 text-left transition-colors hover:border-emerald-600 hover:bg-emerald-50 disabled:opacity-60"
           >

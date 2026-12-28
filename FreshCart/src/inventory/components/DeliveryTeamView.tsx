@@ -1,308 +1,297 @@
-import React, { lazy, Suspense, useState } from 'react';
-import { Bike, Check, Copy, UserPlus } from 'lucide-react';
-
+import React, { useRef, useState } from 'react';
 import {
-  addDeliveryPerson,
-  DeliveryPerson,
-  DeliveryTeam,
-  Place,
-  removeDeliveryPerson,
-  resetDeliveryCode,
-  saveShopPin,
-  toPlace,
-} from '@/lib/delivery';
+  CircleCheck,
+  MapPin,
+  Package,
+  Plus,
+  Search,
+  ShoppingBag,
+  Store,
+  Truck,
+} from 'lucide-react';
 
-import { errorMessage } from '../api';
-import { normalisePhone } from '../utils/format';
+import { DeliveryPerson, DeliveryTeam, toPlace } from '@/lib/delivery';
 
-const PinPicker = lazy(() => import('@/delivery/components/PinPicker'));
+import { Assignments } from './team/Assignments';
+import { LiveTracking } from './team/LiveTracking';
+import { PersonCard } from './team/PersonCard';
+import { PersonDialog } from './team/PersonDialog';
+import { ShopPinDialog } from './team/ShopPinDialog';
+import { CARD, count, GREEN, PLAIN } from './team/styles';
 
 interface DeliveryTeamViewProps {
   /** null until it has loaded. */
   team: DeliveryTeam | null;
   problem: string;
+  shopName: string;
   onChanged: () => Promise<void>;
+  /** Resolves to true when saved. */
+  onAssign: (orderId: string, staffId: string | null) => Promise<boolean>;
 }
 
-const CARD = 'rounded-lg border border-slate-200 bg-white p-4 sm:p-5';
-const INPUT =
-  'mt-1.5 w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15';
-const GREEN =
-  'inline-flex items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-60';
-const PLAIN =
-  'inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60';
+type Filter = 'all' | 'carrying' | 'available' | 'offline';
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'carrying', label: 'Carrying' },
+  { id: 'available', label: 'Available' },
+  { id: 'offline', label: 'Offline' },
+];
 
-/** The shop's delivery people and the shop's place on the map. */
-export const DeliveryTeamView: React.FC<DeliveryTeamViewProps> = ({ team, problem, onChanged }) => (
-  <div className="space-y-6">
-    <div className="animate-rise-in">
-      <h1 className="text-2xl font-bold tracking-tight text-slate-900">Delivery Team</h1>
-      <p className="mt-1 text-sm text-slate-600">
-        Add the people who deliver your orders. You choose one of them when you send an order.
-      </p>
-    </div>
-    {!team ? (
-      <p role={problem ? 'alert' : 'status'} className={`text-sm text-slate-600 ${CARD}`}>
-        {problem || 'Loading your team…'}
-      </p>
-    ) : (
-      <div className="animate-rise-in grid items-start gap-6 lg:grid-cols-2">
-        <section className={CARD}>
-          <h2 className="text-base font-semibold text-slate-900">Your people</h2>
-          {team.people.length === 0 ? (
-            <p className="mt-3 text-sm text-slate-600">
-              Nobody yet. Until you add someone, your shop delivers its own orders.
-            </p>
-          ) : (
-            <ul aria-label="Delivery people" className="mt-2 divide-y divide-slate-200">
-              {team.people.map((person) => (
-                <PersonRow key={person.id} person={person} onChanged={onChanged} />
-              ))}
-            </ul>
-          )}
-          <AddForm onChanged={onChanged} />
-        </section>
-        <ShopPin saved={toPlace(team.shop_lat, team.shop_lng)} onChanged={onChanged} />
-      </div>
-    )}
-  </div>
-);
+/** Someone who has not joined yet cannot take orders, so they count as offline. */
+const groupOf = (person: DeliveryPerson): Filter =>
+  person.open_orders > 0 ? 'carrying' : person.joined && person.online ? 'available' : 'offline';
 
-const PersonRow: React.FC<{ person: DeliveryPerson; onChanged: () => Promise<void> }> = ({
-  person,
+const total = (orders: { products: number }[]) =>
+  orders.reduce((sum, order) => sum + order.products, 0);
+
+/** The shop's delivery people, where they are, and who brings which order. */
+export const DeliveryTeamView: React.FC<DeliveryTeamViewProps> = ({
+  team,
+  problem,
+  shopName,
   onChanged,
+  onAssign,
 }) => {
-  const [asking, setAsking] = useState<'code' | 'remove' | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [dialog, setDialog] = useState<'add' | 'pin' | { personId: string } | null>(null);
+  const [trackedId, setTrackedId] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [searchText, setSearchText] = useState('');
+  const mapRef = useRef<HTMLDivElement>(null);
 
-  const run = async (work: () => Promise<void>) => {
-    setSaving(true);
-    setProblem('');
-    try {
-      await work();
-    } catch (error) {
-      setProblem(errorMessage(error));
-    }
-    await onChanged();
-    setAsking(null);
-    setSaving(false);
+  if (!team) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Delivery Team</h1>
+        <p role={problem ? 'alert' : 'status'} className={`p-5 text-sm text-slate-600 ${CARD}`}>
+          {problem || 'Loading your team…'}
+        </p>
+      </div>
+    );
+  }
+
+  const { people, today } = team;
+  // The ones on the road first, so that the map starts with something moving.
+  const out = team.orders
+    .filter((order) => order.status === 'out_for_delivery' && order.staff_id)
+    .sort((a, b) => Number(!a.picked_up_at) - Number(!b.picked_up_at));
+  const tracked = out.find((order) => order.id === trackedId) ?? out.at(0);
+  const onTheRoad = team.orders.filter(
+    (order) => order.status === 'out_for_delivery' && (order.picked_up_at || !order.staff_id)
+  );
+  const waiting = team.orders.filter(
+    (order) =>
+      order.status === 'preparing' ||
+      (order.status === 'out_for_delivery' && order.staff_id && !order.picked_up_at)
+  );
+  const shopPlace = toPlace(team.shop_lat, team.shop_lng);
+  const managed =
+    typeof dialog === 'object' ? people.find(({ id }) => id === dialog?.personId) : undefined;
+
+  const search = searchText.trim().toLowerCase();
+  const shown = people.filter(
+    (person) =>
+      (filter === 'all' || groupOf(person) === filter) &&
+      [person.name, person.phone, person.vehicle_number].some((text) =>
+        text?.toLowerCase().includes(search)
+      )
+  );
+
+  const track = (orderId: string) => {
+    setTrackedId(orderId);
+    mapRef.current?.scrollIntoView({ block: 'start' });
   };
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(
-        `Join my shop on FreshCart: open ${window.location.origin}/delivery, sign in and enter the code ${person.code}`
-      );
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setProblem('It could not be copied. Read the code to them.');
-    }
-  };
+  const kpis = [
+    {
+      label: 'Total Orders Today',
+      value: today.orders,
+      detail: `${count(today.products, 'product')}, home delivery`,
+      Icon: ShoppingBag,
+    },
+    {
+      label: 'Total Delivered',
+      value: today.delivered,
+      extra: today.orders ? `(${Math.round((today.delivered / today.orders) * 100)}%)` : '',
+      detail: `${count(today.delivered_products, 'product')} delivered`,
+      Icon: CircleCheck,
+    },
+    {
+      label: 'Carrying Right Now',
+      value: onTheRoad.length,
+      detail: `${count(total(onTheRoad), 'product')} on the road`,
+      Icon: Truck,
+    },
+    {
+      label: 'Pending Pickup',
+      value: waiting.length,
+      detail: `${count(total(waiting), 'product')} waiting at shop`,
+      Icon: Package,
+    },
+  ];
 
   return (
-    <li className="py-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="break-words text-sm font-semibold text-slate-900">{person.name}</p>
-          <p className="text-[13px] text-slate-600">
-            <span className="font-mono">{person.phone}</span> ·{' '}
-            {person.joined
-              ? person.open_orders > 0
-                ? `Delivering ${person.open_orders} ${person.open_orders === 1 ? 'order' : 'orders'}`
-                : 'Joined, free now'
-              : 'Has not joined yet'}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() =>
-              // Someone who has not joined loses nothing with a new code.
-              person.joined ? setAsking('code') : void run(() => resetDeliveryCode(person.id))
-            }
-            className={PLAIN}
-          >
-            New code
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => setAsking('remove')}
-            className={`${PLAIN} hover:border-red-300 hover:text-red-700`}
-          >
-            Remove
-          </button>
-        </div>
-      </div>
-      {person.code && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-emerald-200 bg-emerald-50 px-3.5 py-2.5">
-          <p className="text-[13px] text-emerald-900">
-            Join code{' '}
-            <b
-              className="ml-1 font-mono text-lg tracking-widest"
-              aria-label={`Code ${person.code}`}
-            >
-              {person.code}
-            </b>
-          </p>
-          <button type="button" onClick={() => void copy()} className={PLAIN}>
-            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            {copied ? 'Copied' : 'Copy message'}
-          </button>
-        </div>
-      )}
-      {asking && (
-        <div className="mt-3 flex flex-wrap items-center gap-2.5 rounded-md bg-slate-50 px-3.5 py-3 text-[13px] text-slate-700">
-          <span className="grow">
-            {asking === 'code'
-              ? 'They are signed out of your shop until they enter the new code.'
-              : 'They can no longer see your orders.'}
+    <div className="space-y-5">
+      <header
+        className={`animate-rise-in flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5 ${CARD}`}
+      >
+        <div className="flex min-w-0 items-center gap-4">
+          <span className="hidden h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#14532D] text-white sm:flex">
+            <Store className="h-7 w-7" />
           </span>
+          <div className="min-w-0">
+            <p className="break-words text-[13px] text-slate-600">
+              <span className="font-semibold text-[#15803D]">{shopName}</span> ·{' '}
+              {people.filter((person) => person.joined && person.online).length} / {people.length}{' '}
+              online
+            </p>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              Delivery Team &amp; Shop Overview
+            </h1>
+            <p className="text-[13px] text-slate-600">
+              Follow today’s orders, what each deliveryman carries, and where they are.
+            </p>
+          </div>
+        </div>
+        <div className="flex w-full flex-wrap gap-2.5 sm:w-auto">
+          <button type="button" onClick={() => setDialog('pin')} className={`grow ${PLAIN}`}>
+            <MapPin className="h-4 w-4 text-[#15803D]" />
+            Shop location
+          </button>
+          <button type="button" onClick={() => setDialog('add')} className={`grow ${GREEN}`}>
+            <Plus className="h-4 w-4" />
+            Add Deliveryman
+          </button>
+        </div>
+      </header>
+
+      {problem && (
+        <p role="alert" className="text-sm text-red-700">
+          Not up to date: {problem}
+        </p>
+      )}
+      {!shopPlace && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Your shop is not on the map yet. Directions and live tracking need it.
           <button
             type="button"
-            disabled={saving}
-            onClick={() =>
-              void run(() =>
-                asking === 'code' ? resetDeliveryCode(person.id) : removeDeliveryPerson(person.id)
-              )
-            }
-            className="rounded-md bg-red-700 px-3 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60"
+            onClick={() => setDialog('pin')}
+            className="font-semibold underline underline-offset-2"
           >
-            {asking === 'code' ? 'Yes, make a new code' : 'Yes, remove'}
-          </button>
-          <button type="button" onClick={() => setAsking(null)} className={PLAIN}>
-            Go back
+            Set it now
           </button>
         </div>
       )}
-      {problem && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
-          {problem}
-        </p>
-      )}
-    </li>
-  );
-};
 
-const AddForm: React.FC<{ onChanged: () => Promise<void> }> = ({ onChanged }) => {
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [problem, setProblem] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (saving) return;
-    const digits = normalisePhone(phone);
-    if (!name.trim()) return setProblem('Enter the name.');
-    if (!digits) return setProblem('Enter a 10-digit phone number.');
-    setSaving(true);
-    setProblem('');
-    try {
-      await addDeliveryPerson(name.trim(), digits);
-      setName('');
-      setPhone('');
-      await onChanged();
-    } catch (error) {
-      setProblem(errorMessage(error));
-    }
-    setSaving(false);
-  };
-
-  return (
-    <form noValidate onSubmit={handleSubmit} className="mt-4 border-t border-slate-200 pt-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-medium text-slate-700">
-          Name
-          <input
-            type="text"
-            maxLength={60}
-            autoComplete="off"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className={INPUT}
-          />
-        </label>
-        <label className="text-sm font-medium text-slate-700">
-          Phone number
-          <input
-            type="tel"
-            autoComplete="off"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className={INPUT}
-          />
-        </label>
+      <div
+        role="group"
+        aria-label="Today"
+        className="animate-rise-in grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"
+      >
+        {kpis.map(({ label, value, extra, detail, Icon }) => (
+          <div key={label} className={`p-4 ${CARD}`}>
+            <div className="flex items-start justify-between gap-2 text-[13px] text-slate-600">
+              {label}
+              <Icon className="h-4 w-4 shrink-0 text-[#15803D]" />
+            </div>
+            <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900">
+              {value} {extra && <span className="text-sm text-[#15803D]">{extra}</span>}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600">{detail}</p>
+          </div>
+        ))}
       </div>
-      {problem && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
-          {problem}
-        </p>
-      )}
-      <button type="submit" disabled={saving} className={`mt-3 w-full sm:w-auto ${GREEN}`}>
-        <UserPlus className="h-4 w-4" />
-        {saving ? 'Adding…' : 'Add delivery person'}
-      </button>
-      <p className="mt-3 flex gap-2 text-[13px] text-slate-600">
-        <Bike className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-        The customer sees this name and phone number while the order is on the way.
-      </p>
-    </form>
-  );
-};
 
-const ShopPin: React.FC<{ saved: Place | null; onChanged: () => Promise<void> }> = ({
-  saved,
-  onChanged,
-}) => {
-  const [moved, setMoved] = useState<Place | null>(null);
-  const [problem, setProblem] = useState('');
-  const [saving, setSaving] = useState(false);
+      <div ref={mapRef} className="animate-rise-in scroll-mt-20">
+        <LiveTracking
+          team={team}
+          shopName={shopName}
+          orders={out}
+          order={tracked}
+          onSelect={setTrackedId}
+        />
+      </div>
 
-  const save = async () => {
-    if (!moved) return;
-    setSaving(true);
-    setProblem('');
-    try {
-      await saveShopPin(moved);
-      await onChanged();
-      setMoved(null);
-    } catch (error) {
-      setProblem(errorMessage(error));
-    }
-    setSaving(false);
-  };
-
-  return (
-    <section className={CARD}>
-      <h2 className="text-base font-semibold text-slate-900">Your shop on the map</h2>
-      <p className="mb-4 mt-1 text-sm text-slate-600">
-        {saved
-          ? 'Customers see your shop here when they follow an order.'
-          : 'Set this once, while you are at the shop, so that customers can follow an order.'}
-      </p>
-      <Suspense fallback={<div className="h-72 rounded-xl bg-slate-100" />}>
-        <PinPicker kind="shop" value={moved ?? saved} onChange={setMoved} />
-      </Suspense>
-      {problem && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
-          {problem}
-        </p>
-      )}
-      {moved && (
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => void save()}
-          className={`mt-3 w-full sm:w-auto ${GREEN}`}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="relative w-full sm:w-72">
+          <span className="sr-only">Search your team</span>
+          <Search className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+          <input
+            type="search"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="Search name, phone, vehicle…"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm focus:border-[#15803D] focus:outline-none focus:ring-4 focus:ring-[#16A34A]/15"
+          />
+        </label>
+        <div
+          role="group"
+          aria-label="Show people"
+          className="flex max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1"
         >
-          {saving ? 'Saving…' : 'Save shop location'}
-        </button>
+          {FILTERS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={filter === id}
+              onClick={() => setFilter(id)}
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-medium transition-colors sm:px-3.5 ${
+                filter === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              {label} (
+              {id === 'all' ? people.length : people.filter((p) => groupOf(p) === id).length})
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {shown.length > 0 ? (
+        <ul aria-label="Delivery people" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {shown.map((person) => (
+            <li key={person.id} className="min-w-0">
+              <PersonCard
+                person={person}
+                index={people.indexOf(person)}
+                orders={out.filter((order) => order.staff_id === person.id)}
+                shop={shopPlace}
+                trackedId={tracked?.id}
+                onTrack={track}
+                onManage={() => setDialog({ personId: person.id })}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className={`px-5 py-10 text-center text-sm text-slate-600 ${CARD}`}>
+          {people.length === 0
+            ? 'Nobody yet. Until you add someone, your shop delivers its own orders.'
+            : 'Nobody matches.'}
+        </p>
       )}
-    </section>
+
+      <Assignments
+        orders={team.orders}
+        people={people}
+        trackedId={tracked?.id}
+        onTrack={track}
+        onAssign={onAssign}
+      />
+
+      {dialog === 'add' && (
+        <PersonDialog shopName={shopName} onChanged={onChanged} onClose={() => setDialog(null)} />
+      )}
+      {managed && (
+        <PersonDialog
+          key={managed.id}
+          person={managed}
+          shopName={shopName}
+          onChanged={onChanged}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'pin' && (
+        <ShopPinDialog saved={shopPlace} onChanged={onChanged} onClose={() => setDialog(null)} />
+      )}
+    </div>
   );
 };

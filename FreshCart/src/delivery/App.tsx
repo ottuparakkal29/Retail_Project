@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { LogOut, Navigation, Phone, Radio, Store } from 'lucide-react';
+import { LogOut, Navigation, Phone, Power, Radio, Store } from 'lucide-react';
 
 import { errorMessage } from '@/inventory/api';
 import { SignInView } from '@/inventory/components/SignInView';
@@ -13,6 +13,7 @@ import {
   leaveDeliveryTeam,
   loadDeliveryDashboard,
   progress,
+  setDeliveryOnline,
   startDelivery,
 } from '@/lib/delivery';
 import { supabase } from '@/lib/supabase';
@@ -90,6 +91,8 @@ function Deliveries() {
   const [tab, setTab] = useState<Tab>('all');
   const [sharing, setSharing] = useState(true);
   const [showShops, setShowShops] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [switchProblem, setSwitchProblem] = useState('');
   const [guiding, setGuiding] = useState(false);
   const stopGuiding = useCallback(() => setGuiding(false), []);
   const mapRef = useRef<HTMLElement>(null);
@@ -253,6 +256,26 @@ function Deliveries() {
             </button>
             <button
               type="button"
+              role="switch"
+              aria-checked={shop.online}
+              disabled={switching}
+              title={shop.online ? 'You get new orders' : 'You get no new orders'}
+              onClick={async () => {
+                setSwitching(true);
+                setSwitchProblem(
+                  (await change(() => setDeliveryOnline(shop.staff_id, !shop.online))) ?? ''
+                );
+                setSwitching(false);
+              }}
+              className={`${PLAIN} grow disabled:opacity-60 ${
+                shop.online ? '!border-[#86EFAC] !bg-[#F0FDF4] !text-[#14532D]' : ''
+              }`}
+            >
+              <Power className="h-4 w-4" aria-hidden="true" />
+              {shop.online ? 'Online' : 'Offline'}
+            </button>
+            <button
+              type="button"
               aria-expanded={showShops}
               onClick={() => setShowShops(!showShops)}
               className={`${PLAIN} grow`}
@@ -264,6 +287,15 @@ function Deliveries() {
             </button>
           </div>
         </div>
+
+        {(switchProblem || !shop.online) && (
+          <p
+            role={switchProblem ? 'alert' : undefined}
+            className="mt-4 rounded-lg bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900"
+          >
+            {switchProblem || 'You are offline, so the shop gives you no new orders.'}
+          </p>
+        )}
 
         {showShops && (
           <div className="animate-rise-in mt-4 grid gap-5 border-t border-stone-100 pt-4 md:grid-cols-2">
@@ -308,7 +340,7 @@ function Deliveries() {
             }`}
           >
             {gps.problem ||
-              'Customers can see where you are. Keep this page open: sharing stops when the screen is off or you open another app.'}
+              'Your shop and your customers can see where you are. Keep this page open: sharing stops when the screen is off or you open another app.'}
           </p>
         )}
 

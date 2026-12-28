@@ -48,21 +48,84 @@ export interface DeliveryPerson {
   id: string;
   name: string;
   phone: string;
+  vehicle_type: string | null;
+  vehicle_number: string | null;
+  /** Someone offline gets no new orders. */
+  online: boolean;
   /** They have used their code. */
   joined: boolean;
   code: string | null;
   open_orders: number;
+  done_today: number;
+  done_products: number;
+  earned_today: number;
+  /** Only while they carry an order. */
+  lat: number | null;
+  lng: number | null;
+  seen_at: string | null;
+}
+
+/** A home delivery that is packed, on the road, or was delivered today. */
+export interface TeamOrder {
+  id: string;
+  order_number: string;
+  status: 'preparing' | 'out_for_delivery' | 'delivered';
+  staff_id: string | null;
+  picked_up_at: string | null;
+  customer_name: string | null;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  products: number;
+  total: number;
+  payment_method: string;
+}
+
+export const VEHICLES = [
+  'Electric Scooter',
+  'Scooter',
+  'Motorcycle',
+  'Bicycle',
+  'Auto Rickshaw',
+  'Car',
+  'On Foot',
+];
+
+interface PersonDetails {
+  name: string;
+  phone: string;
+  vehicleType: string | null;
+  vehicleNumber: string | null;
 }
 
 export interface DeliveryTeam {
+  /** The server's clock. */
+  now: string;
+  /** Home deliveries ordered today. */
+  today: { orders: number; products: number; delivered: number; delivered_products: number };
+  orders: TeamOrder[];
   shop_lat: number | null;
   shop_lng: number | null;
   people: DeliveryPerson[];
 }
 
 export const loadDeliveryTeam = () => call<DeliveryTeam>('get_delivery_team');
-export const addDeliveryPerson = (name: string, phone: string) =>
-  call<void>('add_delivery_person', { p_name: name, p_phone: phone });
+const personArgs = (details: PersonDetails) => ({
+  p_name: details.name,
+  p_phone: details.phone,
+  p_vehicle_type: details.vehicleType,
+  p_vehicle_number: details.vehicleNumber,
+});
+export const addDeliveryPerson = (details: PersonDetails, online: boolean) =>
+  call<{ id: string; code: string }>('add_delivery_person', {
+    ...personArgs(details),
+    p_online: online,
+  });
+export const updateDeliveryPerson = (staffId: string, details: PersonDetails) =>
+  call<void>('update_delivery_person', { p_staff_id: staffId, ...personArgs(details) });
+/** The shop and the person can both change it. */
+export const setDeliveryOnline = (staffId: string, online: boolean) =>
+  call<void>('set_delivery_online', { p_staff_id: staffId, p_online: online });
 export const resetDeliveryCode = (staffId: string) =>
   call<void>('reset_delivery_code', { p_staff_id: staffId });
 export const removeDeliveryPerson = (staffId: string) =>
@@ -78,6 +141,8 @@ export const assignDelivery = (orderId: string, staffId: string | null) =>
 export interface DeliveryShop {
   staff_id: string;
   name: string;
+  /** Offline, the shop gives them no new orders. */
+  online: boolean;
   shop_name: string;
   shop_address: string | null;
   shop_phone: string | null;
