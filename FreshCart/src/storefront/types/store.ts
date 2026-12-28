@@ -10,7 +10,7 @@ export type ProfileMenuKey =
   | 'logout';
 
 /** The menu items that open a panel. */
-export type ProfilePanel = 'orders' | 'notification' | 'profile';
+export type ProfilePanel = 'notification' | 'profile';
 
 export interface Shop {
   id: string;

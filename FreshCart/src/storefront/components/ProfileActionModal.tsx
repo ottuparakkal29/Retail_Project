@@ -1,11 +1,10 @@
 import { useEffect } from 'react';
-import { Bell, CheckCheck, Package, User, X } from 'lucide-react';
+import { Bell, CheckCheck, User, X } from 'lucide-react';
 
 import { Order } from '@/lib/orders';
 
 import { Account } from '../data/account';
 import { NotificationItem, ProfilePanel } from '../types/store';
-import { OrdersPanel } from './OrdersPanel';
 
 interface ProfileActionModalProps {
   activePanel: ProfilePanel | null;
@@ -15,7 +14,6 @@ interface ProfileActionModalProps {
   account: Account | null;
   /** null until they have loaded. */
   orders: Order[] | null;
-  onOrdersChanged: () => Promise<void>;
 }
 
 export function ProfileActionModal({
@@ -25,7 +23,6 @@ export function ProfileActionModal({
   onMarkAllRead,
   account,
   orders,
-  onOrdersChanged,
 }: ProfileActionModalProps) {
   useEffect(() => {
     if (!activePanel) return;
@@ -43,7 +40,6 @@ export function ProfileActionModal({
   if (!activePanel) return null;
 
   const panelTitle: Record<ProfilePanel, string> = {
-    orders: 'My Orders',
     notification: 'Notifications',
     profile: 'Your Profile',
   };
@@ -66,9 +62,6 @@ export function ProfileActionModal({
           <div className="flex items-center gap-2.5">
             {activePanel === 'notification' && (
               <Bell className="h-5 w-5 text-[#15803D]" aria-hidden="true" />
-            )}
-            {activePanel === 'orders' && (
-              <Package className="h-5 w-5 text-[#15803D]" aria-hidden="true" />
             )}
             {activePanel === 'profile' && (
               <User className="h-5 w-5 text-[#15803D]" aria-hidden="true" />
@@ -140,8 +133,6 @@ export function ProfileActionModal({
               </ul>
             </div>
           )}
-
-          {activePanel === 'orders' && <OrdersPanel orders={orders} onChanged={onOrdersChanged} />}
 
           {activePanel === 'profile' && account && (
             <div className="space-y-4">
