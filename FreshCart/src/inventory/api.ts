@@ -214,7 +214,7 @@ export async function loadGstin(): Promise<string | null> {
   return data;
 }
 
-interface StockChange {
+export interface StockChange {
   variant: ProductVariant;
   transaction: InventoryTransaction;
 }

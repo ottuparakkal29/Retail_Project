@@ -9,6 +9,7 @@ import {
   PlusSquare,
   ReceiptText,
   ShoppingBag,
+  Truck,
   X,
 } from 'lucide-react';
 import { ActiveTab } from '../types/inventory';
@@ -16,6 +17,7 @@ import { ActiveTab } from '../types/inventory';
 const NAV_ITEMS: { id: ActiveTab; label: string; Icon: typeof Package }[] = [
   { id: 'inventory', label: 'Inventory', Icon: Package },
   { id: 'create', label: 'Create Product', Icon: PlusSquare },
+  { id: 'purchases', label: 'Purchases', Icon: Truck },
   { id: 'billing', label: 'Billing', Icon: ReceiptText },
   { id: 'orders', label: 'Orders', Icon: ShoppingBag },
   { id: 'delivery', label: 'Delivery Team', Icon: Bike },
