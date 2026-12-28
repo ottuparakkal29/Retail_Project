@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Minus, Plus, Trash2 } from 'lucide-react';
 
 import { Product, ProductVariant } from '../types/inventory';
 import { BillLine, formatAmount } from '../utils/bill';
 import { ItemPicker } from './ItemPicker';
+import { NumberBox } from './NumberBox';
 
 interface BillItemsProps {
   products: Product[];
@@ -13,14 +14,13 @@ interface BillItemsProps {
   pickerRef: React.RefObject<HTMLInputElement | null>;
   onPick: (variant: ProductVariant) => void;
   onEnterCode: (code: string) => void;
-  // Each resolves to true when saved.
+  /** Resolves to true when saved. */
   onSetQuantity: (line: BillLine, quantity: number) => Promise<boolean>;
-  onSetDiscount: (line: BillLine, discount: number, isPercent: boolean) => Promise<boolean>;
 }
 
 /** Columns on a computer. A phone shows each item on three short rows. */
 const ROW =
-  'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-3.5 md:grid-cols-[1.25rem_minmax(0,1fr)_4.5rem_4.25rem_6rem_6rem_5rem_1.75rem]';
+  'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-3.5 md:grid-cols-[1.25rem_minmax(0,1fr)_4.5rem_4.25rem_6rem_5.5rem_1.75rem]';
 const HEAD = 'text-[11px] font-semibold uppercase tracking-wide text-slate-500';
 const STEP =
   'flex h-8 w-7 shrink-0 items-center justify-center text-slate-600 hover:bg-slate-100 disabled:text-slate-300';
@@ -36,7 +36,6 @@ export const BillItems: React.FC<BillItemsProps> = ({
   onPick,
   onEnterCode,
   onSetQuantity,
-  onSetDiscount,
 }) => {
   const units = lines.reduce((sum, line) => sum + line.item.quantity, 0);
   return (
@@ -63,7 +62,6 @@ export const BillItems: React.FC<BillItemsProps> = ({
         <span className={HEAD}>HSN &amp; GST</span>
         <span className={`${HEAD} text-right`}>Rate (₹)</span>
         <span className={`${HEAD} text-center`}>Qty</span>
-        <span className={`${HEAD} text-center`}>Disc (₹/%)</span>
         <span className={`${HEAD} text-right`}>Total (₹)</span>
         <span />
       </div>
@@ -79,7 +77,6 @@ export const BillItems: React.FC<BillItemsProps> = ({
             number={index + 1}
             disabled={disabled}
             onSetQuantity={onSetQuantity}
-            onSetDiscount={onSetDiscount}
           />
         ))}
       </ul>
@@ -103,9 +100,6 @@ export const BillItems: React.FC<BillItemsProps> = ({
         </span>
         <span aria-hidden="true" className="hidden text-right text-xs text-slate-400 md:block">
           0.00
-        </span>
-        <span aria-hidden="true" className="hidden text-center text-xs text-slate-400 md:block">
-          –
         </span>
         <span aria-hidden="true" className="hidden text-center text-xs text-slate-400 md:block">
           –
@@ -137,12 +131,9 @@ export const BillItems: React.FC<BillItemsProps> = ({
 };
 
 const ItemRow: React.FC<
-  { line: BillLine; number: number } & Pick<
-    BillItemsProps,
-    'disabled' | 'onSetQuantity' | 'onSetDiscount'
-  >
-> = ({ line, number, disabled, onSetQuantity, onSetDiscount }) => {
-  const { variant, product, item, total } = line;
+  { line: BillLine; number: number } & Pick<BillItemsProps, 'disabled' | 'onSetQuantity'>
+> = ({ line, number, disabled, onSetQuantity }) => {
+  const { variant, product, item, discount, total } = line;
   const name = product?.name ?? 'Item';
   const isShort = item.quantity > variant.stock_quantity;
   return (
@@ -153,6 +144,9 @@ const ItemRow: React.FC<
         <p className="break-words text-[11px] text-slate-500">
           {variant.label} · <span className="font-mono">{variant.barcode_value}</span>
         </p>
+        {discount > 0 && (
+          <p className="text-[11px] text-slate-500">Discount -₹{formatAmount(discount)}</p>
+        )}
         {isShort && (
           <p className="text-[11px] font-medium text-red-700">
             Only {variant.stock_quantity} in stock
@@ -172,7 +166,7 @@ const ItemRow: React.FC<
         <span className="md:hidden">₹</span>
         {formatAmount(variant.price_rupees)}
       </p>
-      <div className="flex w-fit items-center overflow-hidden rounded-md border border-slate-300 bg-white max-md:row-start-3 md:mx-auto">
+      <div className="flex w-fit items-center overflow-hidden rounded-md border border-slate-300 bg-white max-md:col-span-2 max-md:row-start-3 md:mx-auto">
         <button
           type="button"
           disabled={disabled || item.quantity <= 1}
@@ -200,25 +194,7 @@ const ItemRow: React.FC<
           <Plus className="h-3 w-3" />
         </button>
       </div>
-      <div className="flex w-fit items-center overflow-hidden rounded-md border border-slate-300 bg-white max-md:row-start-3 md:mx-auto">
-        <NumberBox
-          label={`Discount on ${name}`}
-          value={item.discount}
-          disabled={disabled}
-          onSave={(discount) => onSetDiscount(line, discount, item.discountIsPercent)}
-          className="w-14"
-        />
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => void onSetDiscount(line, item.discount, !item.discountIsPercent)}
-          aria-label={`Discount on ${name} is in ${item.discountIsPercent ? 'percent' : 'rupees'}. Change it.`}
-          className={`${STEP} border-l border-slate-300 text-xs font-semibold`}
-        >
-          {item.discountIsPercent ? '%' : '₹'}
-        </button>
-      </div>
-      <p className="text-right text-[13px] font-semibold tabular-nums text-slate-900 max-md:row-start-3">
+      <p className="text-right text-[13px] font-semibold tabular-nums text-slate-900 max-md:col-start-3 max-md:row-start-3">
         ₹{formatAmount(total)}
       </p>
       <button
@@ -231,47 +207,5 @@ const ItemRow: React.FC<
         <Trash2 className="h-4 w-4" />
       </button>
     </li>
-  );
-};
-
-/** Saves when the cursor leaves or Enter is pressed. Goes back to the old number if not saved. */
-const NumberBox: React.FC<{
-  label: string;
-  value: number;
-  disabled: boolean;
-  isWhole?: boolean;
-  onSave: (value: number) => Promise<boolean>;
-  className: string;
-}> = ({ label, value, disabled, isWhole = false, onSave, className }) => {
-  // Only counts while the saved number is still the one it was typed over.
-  const [draft, setDraft] = useState<{ text: string; over: number } | null>(null);
-  const typed = draft?.over === value ? draft : null;
-
-  const save = async () => {
-    if (!typed) return;
-    const next = typed.text === '' ? (isWhole ? value : 0) : Number(typed.text);
-    if (Number.isNaN(next) || next === value || !(await onSave(next))) setDraft(null);
-  };
-
-  return (
-    <input
-      type="text"
-      inputMode={isWhole ? 'numeric' : 'decimal'}
-      autoComplete="off"
-      aria-label={label}
-      disabled={disabled}
-      value={typed?.text ?? value}
-      onFocus={(e) => e.target.select()}
-      onChange={(e) => {
-        const text = e.target.value;
-        if ((isWhole ? /^\d{0,5}$/ : /^\d{0,7}(\.\d{0,2})?$/).test(text))
-          setDraft({ text, over: value });
-      }}
-      onBlur={() => void save()}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur();
-      }}
-      className={`${className} h-8 bg-white px-1 text-center text-xs tabular-nums text-slate-900 focus:bg-[#F0FDF4] focus:outline-none`}
-    />
   );
 };

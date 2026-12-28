@@ -2,18 +2,24 @@ import React from 'react';
 import { Banknote, Printer, RotateCcw, Smartphone } from 'lucide-react';
 
 import { PaymentMode } from '../types/inventory';
-import { BillTotals, formatAmount, formatRoundOff } from '../utils/bill';
+import { BillTotals, discountLabel, formatAmount, formatRoundOff } from '../utils/bill';
+import { NumberBox } from './NumberBox';
 
 interface BillSummaryProps {
   billNumber: string;
   itemCount: number;
   totals: BillTotals;
+  /** On the whole bill, in rupees or percent. */
+  discount: number;
+  discountIsPercent: boolean;
   payment: PaymentMode;
   /** As typed. */
   cash: string;
   saving: boolean;
   canSave: boolean;
   problem: string;
+  /** Resolves to true when saved. */
+  onSetDiscount: (discount: number, isPercent: boolean) => Promise<boolean>;
   onPaymentChange: (payment: PaymentMode) => void;
   onCashChange: (cash: string) => void;
   onSave: () => void;
@@ -36,17 +42,24 @@ const MODES = [
     icon: 'bg-emerald-100 text-[#15803D]',
   },
 ] as const;
+const DISCOUNT_UNITS = [
+  { sign: '%', label: 'Discount in percent', isPercent: true },
+  { sign: '₹', label: 'Discount in rupees', isPercent: false },
+];
 const NOTES = [500, 1000, 2000];
 
 export const BillSummary: React.FC<BillSummaryProps> = ({
   billNumber,
   itemCount,
   totals,
+  discount,
+  discountIsPercent,
   payment,
   cash,
   saving,
   canSave,
   problem,
+  onSetDiscount,
   onPaymentChange,
   onCashChange,
   onSave,
@@ -55,9 +68,15 @@ export const BillSummary: React.FC<BillSummaryProps> = ({
   const change = cash === '' ? null : Number(cash) - totals.total;
   const rows = [
     { label: 'Total Items / Units', value: `${itemCount} / ${totals.units}` },
-    ...(totals.discount > 0
-      ? [{ label: 'Discount given', value: `-₹${formatAmount(totals.discount)}` }]
-      : []),
+    // Always here: appearing after a discount is typed, they would move the Save button mid-click.
+    {
+      label: 'Items Total',
+      value: `₹${formatAmount(totals.total - totals.roundOff + totals.discount)}`,
+    },
+    {
+      label: discountLabel(discountIsPercent ? discount : null),
+      value: `-₹${formatAmount(totals.discount)}`,
+    },
     { label: 'Taxable Subtotal', value: `₹${formatAmount(totals.taxable)}` },
     { label: 'CGST', value: `₹${formatAmount(totals.cgst)}` },
     { label: 'SGST', value: `₹${formatAmount(totals.sgst)}` },
@@ -71,6 +90,38 @@ export const BillSummary: React.FC<BillSummaryProps> = ({
       <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
         <h2 className="text-sm font-semibold text-slate-900">Bill Summary</h2>
         <span className="font-mono text-[11px] font-medium text-[#15803D]">{billNumber}</span>
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs font-medium text-slate-700">Bill Discount</span>
+        <div className="flex items-center overflow-hidden rounded-md border border-slate-300 bg-white focus-within:border-[#15803D] focus-within:ring-2 focus-within:ring-[#15803D]/15">
+          <NumberBox
+            label={`Bill discount in ${discountIsPercent ? 'percent' : 'rupees'}`}
+            value={discount}
+            disabled={saving || itemCount === 0}
+            onSave={(value) => onSetDiscount(value, discountIsPercent)}
+            className="w-20 font-semibold disabled:text-slate-400"
+          />
+          {DISCOUNT_UNITS.map(({ sign, label, isPercent }) => (
+            <button
+              key={sign}
+              type="button"
+              aria-label={label}
+              aria-pressed={discountIsPercent === isPercent}
+              disabled={saving || itemCount === 0}
+              onClick={() => {
+                if (discountIsPercent !== isPercent) void onSetDiscount(discount, isPercent);
+              }}
+              className={`h-8 w-9 border-l border-slate-300 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                discountIsPercent === isPercent
+                  ? 'bg-[#15803D] text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {sign}
+            </button>
+          ))}
+        </div>
       </div>
 
       <dl className="space-y-2 text-[13px] text-slate-600">

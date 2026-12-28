@@ -93,7 +93,7 @@ export type ActiveTab = 'inventory' | 'create' | 'billing' | 'orders' | 'deliver
 export interface BillItem {
   variantId: string;
   quantity: number;
-  /** In rupees for the whole line, or percent. */
+  /** Only from a page opened before bills had one discount. In rupees for the line, or percent. */
   discount: number;
   discountIsPercent: boolean;
 }
@@ -109,6 +109,9 @@ export interface OpenBill {
   phoneConnected: boolean;
   /** The number this bill gets when it is saved. */
   nextBillNumber: string;
+  /** On the whole bill, in rupees or percent. */
+  discount: number;
+  discountIsPercent: boolean;
   items: BillItem[];
 }
 
@@ -138,6 +141,10 @@ export interface Sale {
   cash_received?: number | null;
   /** Already part of total_rupees. */
   round_off?: number | null;
+  /** In rupees, on the whole bill. Each item's discount is its share of it. */
+  bill_discount?: number | null;
+  /** Empty when it was given in rupees. */
+  bill_discount_percent?: number | null;
   created_at: string;
 }
 
