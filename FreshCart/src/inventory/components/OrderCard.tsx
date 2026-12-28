@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronUp, MapPin, Phone } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowRight, Check, ChevronDown, MapPin, Phone } from 'lucide-react';
 
 import { isOpenOrder, Order, orderCharges, OrderStatus, slotText } from '@/lib/orders';
 
@@ -27,6 +27,9 @@ interface OrderCardProps extends OrderActions {
   stock: Map<string, StockInfo>;
 }
 
+/** How long the button rests after a step, so that a double click does not skip the next one. */
+const REST_MS = 800;
+
 const REJECT_REASONS = ['Item not available', 'Shop is closed', 'Too far to deliver'];
 
 const INPUT =
@@ -45,7 +48,10 @@ export const OrderCard: React.FC<OrderCardProps> = ({
   const isOpen = isOpenOrder(order);
   const isPickup = order.fulfillment_type === 'pickup';
   const [showDetails, setShowDetails] = useState(isOpen);
+  // The details are built when they are first opened.
+  const [detailsBuilt, setDetailsBuilt] = useState(isOpen);
   const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
   const [form, setForm] = useState<'reject' | 'code' | null>(null);
 
   const steps = orderSteps(order);
@@ -57,9 +63,15 @@ export const OrderCard: React.FC<OrderCardProps> = ({
 
   const change = async (status: OrderStatus, reason?: string) => {
     setSaving(true);
-    await onSetStatus(order, status, reason);
+    setJustSaved(await onSetStatus(order, status, reason));
     setSaving(false);
   };
+
+  useEffect(() => {
+    if (!justSaved) return;
+    const timer = window.setTimeout(() => setJustSaved(false), REST_MS);
+    return () => window.clearTimeout(timer);
+  }, [justSaved]);
 
   const confirmCode = async (code: string) => {
     setSaving(true);
@@ -69,7 +81,10 @@ export const OrderCard: React.FC<OrderCardProps> = ({
   };
 
   return (
-    <li className="rounded-lg border border-slate-200 bg-white">
+    <article
+      aria-label={`Order ${order.order_number}`}
+      className="rounded-lg border border-slate-200 bg-white"
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4 sm:px-5">
         <div className="min-w-0">
           <p className="break-words text-sm text-slate-600">
@@ -91,7 +106,12 @@ export const OrderCard: React.FC<OrderCardProps> = ({
                 : steps[current].label}
             </span>
             {` · ${isPickup ? 'Customer collects from shop' : (slot ?? 'Home delivery')}`}
-            {current !== -1 && ` · Stage ${current + 1} of ${steps.length}`}
+            {current !== -1 && (
+              <>
+                {' · '}
+                <span className="whitespace-nowrap">{`Stage ${current + 1} of ${steps.length}`}</span>
+              </>
+            )}
           </p>
         </div>
 
@@ -107,7 +127,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
               type="button"
               disabled={saving}
               aria-expanded={form === 'reject'}
-              onClick={() => setForm(form === 'reject' ? null : 'reject')}
+              onClick={() => setForm('reject')}
               className={`${PLAIN_BUTTON} grow whitespace-nowrap hover:border-red-300 hover:text-red-700 sm:grow-0`}
             >
               Reject
@@ -116,37 +136,50 @@ export const OrderCard: React.FC<OrderCardProps> = ({
           {next && (
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || justSaved}
               aria-expanded={needsCode ? form === 'code' : undefined}
-              onClick={() =>
-                needsCode ? setForm(form === 'code' ? null : 'code') : void change(next.status)
-              }
+              // A second click must not take the cursor out of the code box.
+              onMouseDown={(e) => needsCode && form === 'code' && e.preventDefault()}
+              onClick={() => (needsCode ? setForm('code') : void change(next.status))}
               className={`${GREEN_BUTTON} grow whitespace-nowrap sm:grow-0`}
             >
-              {saving ? 'Saving…' : next.label}
-              <ArrowRight className="h-4 w-4" />
+              {saving ? 'Saving…' : justSaved ? 'Saved' : next.label}
+              {justSaved ? <Check className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />}
             </button>
           )}
           <button
             type="button"
             aria-expanded={showDetails}
-            onClick={() => setShowDetails(!showDetails)}
+            onClick={() => {
+              setDetailsBuilt(true);
+              setShowDetails(!showDetails);
+            }}
             className={`${PLAIN_BUTTON} grow whitespace-nowrap sm:grow-0`}
           >
             {showDetails ? 'Hide Details' : 'Show Details'}
-            {showDetails ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            <ChevronDown
+              className={`h-4 w-4 transition-transform duration-300 motion-reduce:transition-none ${
+                showDetails ? 'rotate-180' : ''
+              }`}
+            />
           </button>
         </div>
       </div>
 
-      {form === 'code' && needsCode && <CodeForm saving={saving} onConfirm={confirmCode} />}
+      {form === 'code' && needsCode && (
+        <SlideOpen>
+          <CodeForm saving={saving} onConfirm={confirmCode} onBack={() => setForm(null)} />
+        </SlideOpen>
+      )}
       {form === 'reject' && order.status === 'pending' && (
-        <RejectForm
-          listId={`reject-reasons-${order.id}`}
-          saving={saving}
-          onReject={(reason) => void change('rejected', reason)}
-          onBack={() => setForm(null)}
-        />
+        <SlideOpen>
+          <RejectForm
+            listId={`reject-reasons-${order.id}`}
+            saving={saving}
+            onReject={(reason) => void change('rejected', reason)}
+            onBack={() => setForm(null)}
+          />
+        </SlideOpen>
       )}
 
       {current === -1 ? (
@@ -159,10 +192,26 @@ export const OrderCard: React.FC<OrderCardProps> = ({
         <OrderProgress order={order} steps={steps} current={current} noTimeText="Time not saved" />
       )}
 
-      {showDetails && <Details order={order} stock={stock} />}
-    </li>
+      {/* The row grows from 0 to the height of its content, which makes it slide. */}
+      <div
+        inert={!showDetails}
+        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${
+          showDetails ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+        }`}
+      >
+        <div className="min-h-0 overflow-hidden">
+          {detailsBuilt && <Details order={order} stock={stock} />}
+        </div>
+      </div>
+    </article>
   );
 };
+
+const SlideOpen: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div className="grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none starting:grid-rows-[0fr] starting:opacity-0">
+    <div className="min-h-0 overflow-clip">{children}</div>
+  </div>
+);
 
 const Details: React.FC<Pick<OrderCardProps, 'order' | 'stock'>> = ({ order, stock }) => {
   const isPickup = order.fulfillment_type === 'pickup';
@@ -295,7 +344,8 @@ const CodeForm: React.FC<{
   saving: boolean;
   /** Resolves to an error message, or null when saved. */
   onConfirm: (code: string) => Promise<string | null>;
-}> = ({ saving, onConfirm }) => {
+  onBack: () => void;
+}> = ({ saving, onConfirm, onBack }) => {
   const [code, setCode] = useState('');
   const [problem, setProblem] = useState('');
   return (
@@ -311,7 +361,7 @@ const CodeForm: React.FC<{
     >
       <label className="block w-fit text-sm font-medium text-slate-700">
         Customer’s 4-digit delivery code
-        <span className="mt-1.5 flex gap-3">
+        <span className="mt-1.5 flex flex-wrap gap-3">
           <input
             type="text"
             inputMode="numeric"
@@ -327,6 +377,9 @@ const CodeForm: React.FC<{
           />
           <button type="submit" disabled={saving} className={GREEN_BUTTON}>
             {saving ? 'Saving…' : 'Delivered, cash received'}
+          </button>
+          <button type="button" disabled={saving} onClick={onBack} className={PLAIN_BUTTON}>
+            Go back
           </button>
         </span>
       </label>
