@@ -141,7 +141,8 @@ export function ProfitReport({ report, periodLabel, onOpenInventory }: ProfitRep
               <li>Items sold before you added their buying price use today’s buying price.</li>
             )}
             <li>
-              Delivery fees, tips, rent, salaries and other expenses are not part of this profit.
+              This is the profit on your items only. Rent, salaries and other expenses are in Real
+              Profit below.
             </li>
           </ul>
         </>

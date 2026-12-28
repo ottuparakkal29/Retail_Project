@@ -3,6 +3,8 @@ import { FileSpreadsheet } from 'lucide-react';
 const SECTIONS = [
   { id: 'overview', label: 'Overview' },
   { id: 'product-trends', label: 'Product Trends' },
+  // The bar has no room for this one on tablets.
+  { id: 'real-profit', label: 'Real Profit', isWideOnly: true },
   { id: 'transactions', label: 'Transactions' },
   { id: 'gst-report', label: 'GST Report' },
 ];
@@ -25,12 +27,12 @@ export function TopNav({ canExport, onExport }: TopNavProps) {
           aria-label="Analytics sections"
           className="hidden md:flex items-center gap-7 text-sm font-medium text-[#57534E]"
         >
-          {SECTIONS.map(({ id, label }) => (
+          {SECTIONS.map(({ id, label, isWideOnly }) => (
             <button
               key={id}
               type="button"
               onClick={() => document.getElementById(id)?.scrollIntoView()}
-              className="whitespace-nowrap shrink-0 transition-colors hover:text-[#15803D] underline-offset-4 hover:underline"
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#15803D] underline-offset-4 hover:underline ${isWideOnly ? 'hidden xl:block' : ''}`}
             >
               {label}
             </button>
