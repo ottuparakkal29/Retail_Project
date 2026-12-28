@@ -65,6 +65,8 @@ import { PurchasesView } from './components/purchases/PurchasesView';
 import { ExpensesView } from './components/expenses/ExpensesView';
 import { CreditView } from './components/credit/CreditView';
 import { CashView } from './components/cash/CashView';
+import { AttendanceView } from './components/staff/AttendanceView';
+import { AccountingView } from './components/staff/AccountingView';
 import { DeliveryTeamView } from './components/DeliveryTeamView';
 import { AnalyticsView } from './analytics/AnalyticsView';
 import { AuditAndLabelsView } from './components/AuditAndLabelsView';
@@ -777,6 +779,26 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
           {activeTab === 'credit' && <CreditView shopId={shop.id} onToast={addToast} />}
 
           {activeTab === 'cash' && <CashView shopId={shop.id} onToast={addToast} />}
+
+          {activeTab === 'attendance' && (
+            <AttendanceView
+              shopId={shop.id}
+              shopName={shop.name}
+              onOpenPayroll={() => handleSelectTab('accounting')}
+              onToast={addToast}
+            />
+          )}
+
+          {activeTab === 'accounting' && (
+            <AccountingView
+              shopId={shop.id}
+              shopName={shop.name}
+              products={store.products}
+              variants={store.variants}
+              onOpenAttendance={() => handleSelectTab('attendance')}
+              onToast={addToast}
+            />
+          )}
 
           {activeTab === 'orders' && (
             <OrdersView
