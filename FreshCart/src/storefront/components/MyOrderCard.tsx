@@ -120,7 +120,7 @@ export function MyOrderCard({ order, photos, onChanged }: MyOrderCardProps) {
           {status.detail}
         </p>
       ) : (
-        <OrderProgress order={order} steps={steps} current={current} pulse={isOpen} />
+        <OrderProgress order={order} steps={steps} current={current} />
       )}
 
       {isOpen && !isPickup && order.delivery_otp && (

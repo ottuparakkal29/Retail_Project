@@ -22,17 +22,14 @@ interface OrderProgressProps {
   current: number;
   /** Shown for a step whose time was not saved. */
   noTimeText?: string;
-  /** A soft pulse on the step the order is at. */
-  pulse?: boolean;
 }
 
-/** The five steps on a line, which fills up smoothly as the order moves on. */
+/** The five steps on a line, which fills up smoothly. The step the order is at beats like a heart. */
 export const OrderProgress: React.FC<OrderProgressProps> = ({
   order,
   steps,
   current,
   noTimeText = '',
-  pulse = false,
 }) => (
   <ol
     aria-label="Order progress"
@@ -65,10 +62,10 @@ export const OrderProgress: React.FC<OrderProgressProps> = ({
             </span>
           )}
           <span className="relative z-10 h-8 w-8">
-            {isCurrent && pulse && (
+            {isCurrent && (
               <span
                 aria-hidden
-                className="absolute inset-0 rounded-full bg-emerald-400/50 motion-safe:animate-ping"
+                className="absolute inset-0 animate-heartbeat-ring rounded-full bg-emerald-500"
               />
             )}
             <span
@@ -76,7 +73,7 @@ export const OrderProgress: React.FC<OrderProgressProps> = ({
                 reached
                   ? 'border-emerald-600 bg-emerald-600 text-white'
                   : 'border-slate-300 bg-white text-slate-400'
-              } ${isCurrent ? 'ring-4 ring-emerald-100' : ''}`}
+              } ${isCurrent ? 'animate-heartbeat ring-4 ring-emerald-100' : ''}`}
             >
               <Icon className="h-4 w-4" />
             </span>
