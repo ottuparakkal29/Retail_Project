@@ -1,0 +1,134 @@
+import { supabase } from '@/lib/supabase';
+
+import { fetchAll, StockChange } from './api';
+
+export interface Supplier {
+  id: string;
+  name: string;
+  phone: string | null;
+  gstin: string | null;
+}
+
+export interface PurchaseItem {
+  variant_id: string;
+  name: string;
+  label: string;
+  quantity: number;
+  gst_rate: number | null;
+  hsn_code: string | null;
+  /** The buying price of one, GST included. */
+  cost: number;
+  gst: number;
+  /** GST included. */
+  total: number;
+}
+
+export interface Purchase {
+  id: string;
+  supplier_id: string;
+  supplier_name: string;
+  bill_number: string | null;
+  /** Without a time, e.g. 2026-12-28. */
+  bill_date: string;
+  items: PurchaseItem[];
+  unit_count: number;
+  gst_rupees: number;
+  total_rupees: number;
+  is_paid: boolean;
+  cancelled_at: string | null;
+}
+
+export interface PurchaseTotals {
+  month_count: number;
+  month_total: number;
+  month_gst: number;
+  due_count: number;
+  due_total: number;
+}
+
+export interface NewPurchaseData {
+  /** The same for every try, so a purchase is saved only once. */
+  requestId: string;
+  supplierName: string;
+  supplierPhone: string;
+  supplierGstin: string;
+  billNumber: string;
+  billDate: string;
+  pricesWithGst: boolean;
+  items: { variantId: string; quantity: number; price: number }[];
+  isPaid: boolean;
+}
+
+export const PURCHASES_LIMIT = 50;
+
+export const loadSuppliers = (businessId: string) =>
+  fetchAll<Supplier>((from, to) =>
+    supabase
+      .from('suppliers')
+      .select('id, name, phone, gstin')
+      .eq('business_id', businessId)
+      .order('name')
+      .order('id')
+      .range(from, to)
+  );
+
+/** The latest purchases, or the latest that match a supplier or bill number. */
+export async function loadPurchases(
+  businessId: string,
+  search: string,
+  dueOnly: boolean
+): Promise<Purchase[]> {
+  let query = supabase.from('purchases').select('*').eq('business_id', businessId);
+  if (dueOnly) query = query.eq('is_paid', false).is('cancelled_at', null);
+  // These characters have a meaning of their own in a filter.
+  const text = search.replace(/[%_*,()."\\]/g, ' ').trim();
+  if (text) query = query.or(`supplier_name.ilike."%${text}%",bill_number.ilike."%${text}%"`);
+  const { data, error } = await query
+    .order('bill_date', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(PURCHASES_LIMIT);
+  if (error) throw error;
+  return data;
+}
+
+export async function loadPurchaseTotals(): Promise<PurchaseTotals> {
+  const { data, error } = await supabase.rpc('get_purchase_totals');
+  if (error) throw error;
+  return data;
+}
+
+/** Adds the items to the stock and updates their buying prices, or does nothing at all. */
+export async function savePurchase(purchase: NewPurchaseData) {
+  const { data, error } = await supabase.rpc('save_purchase', {
+    p_request_id: purchase.requestId,
+    p_supplier_name: purchase.supplierName,
+    p_supplier_phone: purchase.supplierPhone,
+    p_supplier_gstin: purchase.supplierGstin,
+    p_bill_number: purchase.billNumber,
+    p_bill_date: purchase.billDate,
+    p_prices_with_gst: purchase.pricesWithGst,
+    p_items: purchase.items.map(({ variantId, quantity, price }) => ({
+      variant_id: variantId,
+      quantity,
+      price,
+    })),
+    p_is_paid: purchase.isPaid,
+  });
+  if (error) throw error;
+  return data as { purchase: Purchase; changes: StockChange[] };
+}
+
+export async function setPurchasePaid(purchaseId: string, isPaid: boolean) {
+  const { error } = await supabase.rpc('set_purchase_paid', {
+    p_purchase_id: purchaseId,
+    p_is_paid: isPaid,
+  });
+  if (error) throw error;
+}
+
+/** Takes the items out of stock again, or does nothing if some are already sold. */
+export async function cancelPurchase(purchaseId: string) {
+  const { data, error } = await supabase.rpc('cancel_purchase', { p_purchase_id: purchaseId });
+  if (error) throw error;
+  return data as StockChange[];
+}

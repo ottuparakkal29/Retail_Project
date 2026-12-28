@@ -22,6 +22,7 @@ import {
   setBillCustomer,
   setBillDiscount,
   createProduct,
+  StockChange,
   deleteProducts,
   errorCode,
   errorMessage,
@@ -59,6 +60,7 @@ import { InventoryDashboard } from './components/InventoryDashboard';
 import { CreateProductView } from './components/CreateProductView';
 import { BillingView } from './components/BillingView';
 import { OrdersView } from './components/OrdersView';
+import { PurchasesView } from './components/purchases/PurchasesView';
 import { DeliveryTeamView } from './components/DeliveryTeamView';
 import { AnalyticsView } from './analytics/AnalyticsView';
 import { AuditAndLabelsView } from './components/AuditAndLabelsView';
@@ -496,6 +498,18 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
       return { title: 'GST updated', description: `${name} is now at ${rate}% GST.` };
     });
 
+  /** Shows stock and buying prices that a purchase has changed. */
+  const showStockChanges = useCallback((changes: StockChange[]) => {
+    const changed = new Map(changes.map(({ variant }) => [variant.id, variant]));
+    const added = changes.map(({ transaction }) => transaction);
+    const newIds = new Set(added.map((t) => t.id));
+    setStore((prev) => ({
+      ...prev,
+      variants: prev.variants.map((v) => changed.get(v.id) ?? v),
+      transactions: [...added, ...prev.transactions.filter((t) => !newIds.has(t.id))],
+    }));
+  }, []);
+
   /** Opens one box from stock. Resolves to true when saved. */
   const handleOpenCarton = (cartonId: string, unitId: string) =>
     saveEdit('Box not opened', async () => {
@@ -701,6 +715,17 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               onCreateProduct={handleCreateProduct}
               onOpenPrintModal={setPrintModalItems}
               onNavigateInventory={() => handleSelectTab('inventory')}
+            />
+          )}
+
+          {activeTab === 'purchases' && (
+            <PurchasesView
+              shopId={shop.id}
+              products={store.products}
+              variants={store.variants}
+              onStockChanged={showStockChanges}
+              onToast={addToast}
+              onCreateProduct={() => handleSelectTab('create')}
             />
           )}
 
