@@ -86,19 +86,23 @@ interface Totals {
   products: Map<string, { name: string; revenue: number; units: number }>;
 }
 
+/** A refund counts against the sales of its own day. */
+export const signOf = (transaction: Transaction) => (transaction.channel === 'Refund' ? -1 : 1);
+
 /** Cancelled orders are not sales, so they are left out. */
 function addUp(transactions: Transaction[]): Totals {
   const totals: Totals = { revenue: 0, orders: 0, products: new Map() };
   for (const transaction of transactions) {
     if (transaction.status === 'Cancelled') continue;
-    totals.revenue += transaction.totalAmount;
-    totals.orders += 1;
+    const sign = signOf(transaction);
+    totals.revenue += sign * transaction.totalAmount;
+    if (sign > 0) totals.orders += 1;
     for (const item of transaction.items) {
       const name = `${item.name} ${item.packSize}`.trim();
       // Newest first, so a renamed product keeps its latest name.
       const product = totals.products.get(item.productKey) ?? { name, revenue: 0, units: 0 };
-      product.revenue += item.lineTotal;
-      product.units += item.quantity;
+      product.revenue += sign * item.lineTotal;
+      product.units += sign * item.quantity;
       totals.products.set(item.productKey, product);
     }
   }
@@ -128,6 +132,8 @@ export function buildAnalytics(
   const previous = addUp(all.filter((t) => t.date >= previousStart && t.date <= previousEnd));
 
   const topSelling = [...current.products]
+    // Everything sold was returned.
+    .filter(([, sold]) => sold.units > 0)
     .sort(([, a], [, b]) => b.revenue - a.revenue)
     .slice(0, LINE_COLORS.length)
     .map(([id, sold], index) => {
@@ -164,7 +170,8 @@ export function buildAnalytics(
 
   const onlineSettlements = transactions
     .filter((t) => t.paymentMethod === 'UPI / Online' && t.isPaid && t.status !== 'Cancelled')
-    .reduce((sum, t) => sum + t.totalAmount, 0);
+    .reduce((sum, t) => sum + signOf(t) * t.totalAmount, 0);
+  const sales = transactions.filter((t) => signOf(t) > 0);
 
   return {
     interval,
@@ -177,10 +184,7 @@ export function buildAnalytics(
       averageOrderValue: current.orders > 0 ? current.revenue / current.orders : 0,
       onlineSettlements,
       onlineSharePercent: percentOf(onlineSettlements, current.revenue),
-      completionRate: percentOf(
-        transactions.filter((t) => t.status === 'Completed').length,
-        transactions.length
-      ),
+      completionRate: percentOf(sales.filter((t) => t.status === 'Completed').length, sales.length),
       comparisonLabel: `vs previous ${count} ${unit}`,
     },
     salesHistory,

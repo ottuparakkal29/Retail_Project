@@ -4,6 +4,7 @@ import { Banknote, Search, Smartphone } from 'lucide-react';
 import { errorMessage, loadSavedBills, SAVED_BILLS_LIMIT } from '../api';
 import { Sale, SavedBillTotals } from '../types/inventory';
 import { billNumber, formatAmount, formatBillTime } from '../utils/bill';
+import { canRefund, refundedAmount } from '../utils/refund';
 
 interface SavedBillsProps {
   shopId: string;
@@ -46,7 +47,7 @@ export const SavedBills: React.FC<SavedBillsProps> = ({ shopId, totals, onOpen }
       amount: totals?.total,
       detail:
         totals &&
-        `${bills(totals.count)} saved${notRecorded > 0 ? ` · payment not recorded on ${notRecorded}` : ''}`,
+        `${bills(totals.count)} saved${notRecorded > 0 ? ` · payment not recorded on ${notRecorded}` : ''}${totals.refunded ? ` · ₹${formatAmount(totals.refunded)} refunded` : ''}`,
     },
     {
       label: 'GPay / UPI',
@@ -127,6 +128,13 @@ export const SavedBills: React.FC<SavedBillsProps> = ({ shopId, totals, onOpen }
                           }`}
                         >
                           {sale.payment_method === 'cash' ? 'Cash' : 'UPI'}
+                        </span>
+                      )}
+                      {refundedAmount(sale) > 0 && (
+                        <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-red-700">
+                          {canRefund(sale)
+                            ? `₹${formatAmount(refundedAmount(sale))} refunded`
+                            : 'Refunded'}
                         </span>
                       )}
                       <span className="text-[11px] tabular-nums text-slate-500">

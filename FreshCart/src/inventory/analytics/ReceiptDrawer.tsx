@@ -5,7 +5,7 @@ import { Check, Copy, Printer, X } from 'lucide-react';
 import { GstSummary } from '../components/GstSummary';
 import { formatRupees } from '../utils/format';
 import { round } from '../utils/gst';
-import { formatDate, formatTime } from './analytics';
+import { formatDate, formatTime, signOf } from './analytics';
 import type { Transaction } from './types';
 
 interface ReceiptDrawerProps {
@@ -39,6 +39,7 @@ export function ReceiptDrawer({ transaction, shopName, gstin, onClose }: Receipt
   const isCompleted = transaction.status === 'Completed';
   const isCancelled = transaction.status === 'Cancelled';
   const isPending = transaction.status === 'Pending';
+  const isRefund = signOf(transaction) < 0;
 
   const handleCopyOrderId = async () => {
     try {
@@ -79,7 +80,7 @@ export function ReceiptDrawer({ transaction, shopName, gstin, onClose }: Receipt
               id="receipt-drawer-title"
               className="font-display text-base font-semibold text-[#1C1917]"
             >
-              Order Receipt
+              {isRefund ? 'Refund' : 'Order Receipt'}
             </h2>
             <p className="mt-0.5 font-mono text-xs text-[#78716C]">{transaction.reference}</p>
             <p className="mt-0.5 text-xs text-[#57534E]">
@@ -109,7 +110,9 @@ export function ReceiptDrawer({ transaction, shopName, gstin, onClose }: Receipt
                     ? 'Cancelled Order'
                     : isPending
                       ? 'Pending Settlement'
-                      : 'Settled Amount'}
+                      : isRefund
+                        ? 'Paid Back'
+                        : 'Settled Amount'}
                 </p>
                 <p
                   className={`mt-1 font-display text-3xl font-bold tracking-tight tabular-nums ${

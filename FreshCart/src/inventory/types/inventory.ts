@@ -150,9 +150,39 @@ export interface Sale {
   /** Empty when it was given in rupees. */
   bill_discount_percent?: number | null;
   created_at: string;
+  /** Missing on a bill that was just made. */
+  refunds?: Refund[];
 }
 
-/** All the shop's bills added up. */
+/** Money given back for items of a bill. */
+export interface Refund {
+  id: string;
+  /** The credit note number. */
+  refund_number: string;
+  items: {
+    variant_id: string;
+    name: string;
+    label: string;
+    quantity: number;
+    price: number;
+    /** What the customer had paid for these, after discounts. */
+    amount: number;
+    gst_rate?: number | null;
+    hsn_code?: string | null;
+    cost?: number | null;
+  }[];
+  unit_count: number;
+  amount_rupees: number;
+  /** Already part of amount_rupees. */
+  round_off: number;
+  payment_method: PaymentMode;
+  /** False when the items were damaged. */
+  is_restocked: boolean;
+  reason: string | null;
+  created_at: string;
+}
+
+/** All the shop's bills added up, less the refunds. */
 export interface SavedBillTotals {
   count: number;
   total: number;
@@ -160,6 +190,7 @@ export interface SavedBillTotals {
   upi: number;
   cash_count: number;
   cash: number;
+  refunded?: number;
 }
 
 /** For the top of a receipt. */

@@ -746,6 +746,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               }
               onClearBill={() => updateBill(clearBill)}
               onFinishBill={handleFinishBill}
+              onStockChanged={showStockChanges}
             />
           )}
 

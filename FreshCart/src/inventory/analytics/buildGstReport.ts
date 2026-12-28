@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 
 import type { HsnCode } from '../types/inventory';
 import { calculateItemGst, round, shareOut, spreadDiscount } from '../utils/gst';
-import { formatDate } from './analytics';
+import { formatDate, signOf } from './analytics';
 import { addSheet } from './exportExcel';
 import type { Transaction } from './types';
 
@@ -24,7 +24,10 @@ export interface GstReportData {
   /** Items sold without a GST rate, which the figures above leave out. */
   missing: { transaction: Transaction; name: string; amount: number }[];
   missingAmount: number;
+  /** Without the refunds. */
   billCount: number;
+  refundCount: number;
+  refundAmount: number;
   /** Delivery, handling, tips and round-off. */
   otherCharges: number;
   /** Everything customers paid. */
@@ -42,6 +45,13 @@ const plus = (a: GstAmounts, b: GstAmounts): GstAmounts => ({
   total: round(a.total + b.total),
 });
 
+const times = (sign: number, a: GstAmounts): GstAmounts => ({
+  taxable: sign * a.taxable,
+  cgst: sign * a.cgst,
+  sgst: sign * a.sgst,
+  total: sign * a.total,
+});
+
 /** The GST of one month's completed sales. The GST of each bill is what its receipt shows. */
 export function buildGstReport(all: Transaction[], month: Date): GstReportData {
   const inMonth = all.filter(
@@ -56,6 +66,8 @@ export function buildGstReport(all: Transaction[], month: Date): GstReportData {
   const missing: GstReportData['missing'] = [];
 
   for (const transaction of sales) {
+    // Worked out as on the bill and then turned around, so a full refund cancels it exactly.
+    const sign = signOf(transaction);
     const items = spreadDiscount(
       transaction.items.map((item) => ({ ...item, amount: item.lineTotal, rate: item.gstRate })),
       transaction.discount
@@ -64,7 +76,7 @@ export function buildGstReport(all: Transaction[], month: Date): GstReportData {
     for (const item of items) {
       if (item.rate === null || item.rate === undefined) {
         const name = `${item.name} ${item.packSize}`.trim();
-        missing.push({ transaction, name, amount: round(item.amount) });
+        missing.push({ transaction, name, amount: sign * round(item.amount) });
       } else rates.set(item.rate, [...(rates.get(item.rate) ?? []), item]);
     }
 
@@ -74,8 +86,9 @@ export function buildGstReport(all: Transaction[], month: Date): GstReportData {
         price: amounts.reduce((sum, amount) => sum + amount, 0),
         gstRate: rate,
       });
-      bills.push({ transaction, ...plus(ZERO, gst), rate });
-      byRate.set(rate, { ...plus(byRate.get(rate) ?? ZERO, gst), rate });
+      const signed = times(sign, gst);
+      bills.push({ transaction, ...plus(ZERO, signed), rate });
+      byRate.set(rate, { ...plus(byRate.get(rate) ?? ZERO, signed), rate });
 
       // The bill's GST is shared between its items, so this list adds up to the same totals.
       const halves = shareOut(gst.cgst, amounts);
@@ -85,15 +98,18 @@ export function buildGstReport(all: Transaction[], month: Date): GstReportData {
         const row = byHsn.get(key);
         const half = halves[index];
         byHsn.set(key, {
-          ...plus(row ?? ZERO, {
-            taxable: amounts[index] - 2 * half,
-            cgst: half,
-            sgst: half,
-            total: amounts[index],
-          }),
+          ...plus(
+            row ?? ZERO,
+            times(sign, {
+              taxable: amounts[index] - 2 * half,
+              cgst: half,
+              sgst: half,
+              total: amounts[index],
+            })
+          ),
           rate,
           hsnCode,
-          units: (row?.units ?? 0) + item.quantity,
+          units: (row?.units ?? 0) + sign * item.quantity,
         });
       });
     }
@@ -101,7 +117,8 @@ export function buildGstReport(all: Transaction[], month: Date): GstReportData {
 
   const totals = [...byRate.values()].reduce(plus, ZERO);
   const missingAmount = round(missing.reduce((sum, item) => sum + item.amount, 0));
-  const salesAmount = round(sales.reduce((sum, t) => sum + t.totalAmount, 0));
+  const salesAmount = round(sales.reduce((sum, t) => sum + signOf(t) * t.totalAmount, 0));
+  const refunds = sales.filter((t) => signOf(t) < 0);
   return {
     byRate: [...byRate.values()].sort((a, b) => a.rate - b.rate),
     byHsn: [...byHsn.values()].sort(
@@ -111,9 +128,11 @@ export function buildGstReport(all: Transaction[], month: Date): GstReportData {
     totals,
     missing,
     missingAmount,
-    billCount: sales.length,
+    billCount: sales.length - refunds.length,
+    refundCount: refunds.length,
+    refundAmount: round(refunds.reduce((sum, t) => sum + t.totalAmount, 0)),
     otherCharges: round(
-      sales.reduce((sum, t) => sum + t.totalAmount - t.subtotal + t.discount, 0)
+      sales.reduce((sum, t) => sum + signOf(t) * (t.totalAmount - t.subtotal + t.discount), 0)
     ),
     salesAmount,
     pendingCount: inMonth.filter((t) => t.status === 'Pending').length,
@@ -144,6 +163,7 @@ export function exportGstReport(
     ['Shop', shopName],
     ['GSTIN', gstin ?? 'Not saved'],
     ['Bills and delivered orders', report.billCount],
+    ['Refunds (credit notes), already taken off', report.refundCount, report.refundAmount],
     [],
     ['GST Rate', ...Object.keys(amounts(ZERO))],
     ...report.byRate.map((row) => [`${row.rate}%`, ...Object.values(amounts(row))]),
@@ -156,6 +176,7 @@ export function exportGstReport(
     ['Total sales', report.salesAmount],
     [],
     ['Cancelled orders and orders not delivered yet are left out. Orders count in the month they were placed.'],
+    ['Refunds count in the month they were given and are negative in By Bill.'],
     ['Discounts are taken off before the GST is worked out.'],
   ]);
   summary['!cols'] = [46, ...amountWidths].map((wch) => ({ wch }));

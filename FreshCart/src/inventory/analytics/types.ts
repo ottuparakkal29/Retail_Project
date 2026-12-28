@@ -22,16 +22,18 @@ export interface TransactionItem {
   hsnCode?: string | null;
   /** The buying price of one when it was sold. Empty when it was not known then. */
   cost?: number | null;
+  /** Returned damaged: the shop does not get its buying price back. */
+  isLost?: boolean;
 }
 
-/** A completed shop bill or an online order. */
+/** A completed shop bill, an online order, or a refund. A refund's amounts are not negative. */
 export interface Transaction {
   id: string;
   /** The order or bill number people see. */
   reference: string;
   customerName: string;
   customerPhone: string | null;
-  channel: 'Shop bill' | 'Home delivery' | 'Pickup';
+  channel: 'Shop bill' | 'Home delivery' | 'Pickup' | 'Refund';
   date: Date;
   paymentMethod: PaymentMethod;
   isPaid: boolean;

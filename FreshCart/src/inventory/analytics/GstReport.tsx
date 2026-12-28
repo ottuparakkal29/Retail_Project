@@ -78,7 +78,7 @@ export function GstReport({ transactions, hsnCodes, shopName, gstin, onToast }: 
           <button
             type="button"
             onClick={handleDownload}
-            disabled={report.billCount === 0}
+            disabled={report.billCount + report.refundCount === 0}
             className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#15803D] px-4 text-sm font-medium text-white transition-colors hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D] focus-visible:ring-offset-2 disabled:bg-[#E5E7EB] disabled:text-[#57534E]"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
@@ -89,7 +89,7 @@ export function GstReport({ transactions, hsnCodes, shopName, gstin, onToast }: 
 
       {report.byRate.length === 0 ? (
         <p className="px-6 py-10 text-center text-sm text-[#57534E]">
-          {report.billCount === 0
+          {report.billCount + report.refundCount === 0
             ? 'No completed sales in this month.'
             : 'No sales in this month have GST recorded.'}
         </p>
@@ -129,13 +129,19 @@ export function GstReport({ transactions, hsnCodes, shopName, gstin, onToast }: 
         </div>
       )}
 
-      {(missing.length > 0 || report.pendingCount > 0 || report.otherCharges > 0) && (
+      {(missing.length > 0 ||
+        report.refundCount > 0 ||
+        report.pendingCount > 0 ||
+        report.otherCharges > 0) && (
         <ul className="space-y-1.5 border-t border-[#E5E7EB] px-5 py-4 text-sm text-[#57534E] sm:px-6">
           {missing.length > 0 && (
             <li className="font-medium text-[#B45309]">
               Not in these totals: {formatRupees(report.missingAmount)} of items sold with no GST
               set.
             </li>
+          )}
+          {report.refundCount > 0 && (
+            <li>{formatRupees(report.refundAmount)} of refunds is already taken off.</li>
           )}
           {report.otherCharges > 0 && (
             <li>

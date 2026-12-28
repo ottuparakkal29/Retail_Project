@@ -8,6 +8,7 @@ import {
   PaymentMode,
   Product,
   ProductVariant,
+  Refund,
   Sale,
   SavedBillTotals,
   ShopReceiptDetails,
@@ -255,8 +256,7 @@ export async function setBillCustomer(name: string, phone: string) {
 
 /** The latest saved bills, or the latest that match a bill number, name or phone number. */
 export async function loadSavedBills(businessId: string, search: string): Promise<Sale[]> {
-  // Everything, so the page still loads before the newest columns are added.
-  let query = supabase.from('sales').select('*').eq('business_id', businessId);
+  let query = supabase.from('sales').select('*, refunds(*)').eq('business_id', businessId);
   // These characters have a meaning of their own in a filter.
   const text = search.replace(/[%_*,()."\\]/g, ' ').trim();
   if (text) {
@@ -323,6 +323,32 @@ export async function finishBill({ items, total, payment, cashReceived }: Finish
   });
   if (error) throw error;
   return data as { changes: StockChange[]; sale: Sale };
+}
+
+export interface NewRefund {
+  /** The same for every try, so a refund is given only once. */
+  requestId: string;
+  saleId: string;
+  items: { variantId: string; quantity: number }[];
+  /** What the cashier saw; nothing is refunded if it is different. */
+  amount: number;
+  payment: PaymentMode;
+  isRestocked: boolean;
+  reason: string;
+}
+
+export async function refundSale(refund: NewRefund) {
+  const { data, error } = await supabase.rpc('refund_sale', {
+    p_request_id: refund.requestId,
+    p_sale_id: refund.saleId,
+    p_items: refund.items.map(({ variantId, quantity }) => ({ variant_id: variantId, quantity })),
+    p_amount: refund.amount,
+    p_payment_method: refund.payment,
+    p_is_restocked: refund.isRestocked,
+    p_reason: refund.reason,
+  });
+  if (error) throw error;
+  return data as { changes: StockChange[]; refund: Refund };
 }
 
 export async function createProduct(product: Product, variants: ProductVariant[]) {

@@ -1,7 +1,7 @@
 import { ChevronRight, Search, X } from 'lucide-react';
 
 import { formatRupees } from '../utils/format';
-import { formatDate, formatTime, itemsSummary } from './analytics';
+import { formatDate, formatTime, itemsSummary, signOf } from './analytics';
 import { avatarFor, formatINR } from './formatters';
 import type { PeriodInterval, Transaction, TransactionFilter, TransactionGroup } from './types';
 
@@ -56,7 +56,7 @@ export function TransactionHistory({
             <p className="mt-1 text-sm text-[#57534E]">
               Grouped by {groupedBy} <span aria-hidden="true">·</span>{' '}
               <span className="tabular-nums">
-                {totalVisibleCount} {totalVisibleCount === 1 ? 'order' : 'orders'}
+                {totalVisibleCount} {totalVisibleCount === 1 ? 'transaction' : 'transactions'}
               </span>
             </p>
           </div>
@@ -171,6 +171,7 @@ export function TransactionHistory({
                     const isCancelled = txn.status === 'Cancelled';
                     const avatar = avatarFor(txn.customerName);
                     const isPending = txn.status === 'Pending';
+                    const isRefund = signOf(txn) < 0;
 
                     return (
                       <li key={txn.id}>
@@ -198,7 +199,9 @@ export function TransactionHistory({
                                 {txn.customerName}
                               </span>
                               {txn.channel !== 'Shop bill' && (
-                                <span className="hidden shrink-0 text-xs font-medium text-[#78716C] sm:inline">
+                                <span
+                                  className={`shrink-0 text-xs font-medium ${isRefund ? 'text-[#B91C1C]' : 'hidden text-[#78716C] sm:inline'}`}
+                                >
                                   · {txn.channel}
                                 </span>
                               )}
@@ -236,14 +239,16 @@ export function TransactionHistory({
                             <div className="text-right tabular-nums">
                               <div
                                 className={`font-display text-[15px] font-bold sm:text-base ${
-                                  isCompleted
-                                    ? 'text-[#15803D]'
-                                    : isCancelled
-                                      ? 'text-[#78716C] line-through'
-                                      : 'text-[#B45309]'
+                                  isRefund
+                                    ? 'text-[#B91C1C]'
+                                    : isCompleted
+                                      ? 'text-[#15803D]'
+                                      : isCancelled
+                                        ? 'text-[#78716C] line-through'
+                                        : 'text-[#B45309]'
                                 }`}
                               >
-                                {isCancelled ? '' : '+'}
+                                {isCancelled ? '' : isRefund ? '-' : '+'}
                                 {formatRupees(txn.totalAmount)}
                               </div>
                               <div className="mt-0.5 hidden font-mono text-[11px] text-[#78716C] sm:block">

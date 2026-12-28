@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 
-import { formatDate, formatTime, itemsSummary } from './analytics';
+import { formatDate, formatTime, itemsSummary, signOf } from './analytics';
 import { marginOf } from '../utils/profit';
 import type { ProfitReportData } from './buildProfitReport';
 import type { SalesAnalytics, TransactionGroup } from './types';
@@ -136,7 +136,7 @@ export function exportToExcel(
         Status: transaction.status,
         Date: `${formatDate(transaction.date)} ${formatTime(transaction.date)}`,
         Items: itemsSummary(transaction),
-        'Amount (INR)': round(transaction.totalAmount),
+        'Amount (INR)': round(signOf(transaction) * transaction.totalAmount),
       })),
     ]),
     [24, 20, 26, 14, 16, 12, 22, 40, 16]
