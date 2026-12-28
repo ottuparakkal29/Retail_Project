@@ -205,6 +205,39 @@ body {
   animation: riseIn 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* A dialog of the browser, with the dark part behind it. */
+.fc-dialog {
+  animation: dialogIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.fc-dialog::backdrop {
+  background: rgb(15 23 42 / 0.5);
+  backdrop-filter: blur(2px);
+  animation: modalFadeIn 280ms ease-out both;
+}
+
+.fc-dialog[data-leaving='true'] {
+  animation: dialogOut 200ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.fc-dialog[data-leaving='true']::backdrop {
+  animation: dialogOut 200ms ease-in both;
+}
+
+@keyframes dialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+
+@keyframes dialogOut {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
 .animate-modal-fade {
   animation: modalFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -226,6 +259,10 @@ body {
   .animate-heartbeat-ring,
   .animate-page-enter,
   .animate-page-leave,
+  .fc-dialog,
+  .fc-dialog::backdrop,
+  .fc-dialog[data-leaving='true'],
+  .fc-dialog[data-leaving='true']::backdrop,
   .animate-rise-in,
   .animate-modal-fade,
   .animate-drawer-right,

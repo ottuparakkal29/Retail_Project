@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   CircleCheck,
   MapPin,
@@ -38,8 +38,13 @@ const FILTERS: { id: Filter; label: string }[] = [
 ];
 
 /** Someone who has not joined yet cannot take orders, so they count as offline. */
-const groupOf = (person: DeliveryPerson): Filter =>
-  person.open_orders > 0 ? 'carrying' : person.joined && person.online ? 'available' : 'offline';
+const isOnline = (person: DeliveryPerson) => person.joined && person.online;
+/** Someone who went offline with orders to finish is in two of the lists. */
+const belongsTo = (person: DeliveryPerson, filter: Filter): boolean =>
+  filter === 'all' ||
+  (filter === 'carrying' && person.open_orders > 0) ||
+  (filter === 'available' && isOnline(person) && person.open_orders === 0) ||
+  (filter === 'offline' && !isOnline(person));
 
 const total = (orders: { products: number }[]) =>
   orders.reduce((sum, order) => sum + order.products, 0);
@@ -55,6 +60,7 @@ export const DeliveryTeamView: React.FC<DeliveryTeamViewProps> = ({
   const [dialog, setDialog] = useState<'add' | 'pin' | { personId: string } | null>(null);
   const [trackedId, setTrackedId] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const closeDialog = useCallback(() => setDialog(null), []);
   const [searchText, setSearchText] = useState('');
   const mapRef = useRef<HTMLDivElement>(null);
 
@@ -90,7 +96,7 @@ export const DeliveryTeamView: React.FC<DeliveryTeamViewProps> = ({
   const search = searchText.trim().toLowerCase();
   const shown = people.filter(
     (person) =>
-      (filter === 'all' || groupOf(person) === filter) &&
+      belongsTo(person, filter) &&
       [person.name, person.phone, person.vehicle_number].some((text) =>
         text?.toLowerCase().includes(search)
       )
@@ -98,7 +104,8 @@ export const DeliveryTeamView: React.FC<DeliveryTeamViewProps> = ({
 
   const track = (orderId: string) => {
     setTrackedId(orderId);
-    mapRef.current?.scrollIntoView({ block: 'start' });
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    mapRef.current?.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
   };
 
   const kpis = [
@@ -141,8 +148,7 @@ export const DeliveryTeamView: React.FC<DeliveryTeamViewProps> = ({
           <div className="min-w-0">
             <p className="break-words text-[13px] text-slate-600">
               <span className="font-semibold text-[#15803D]">{shopName}</span> ·{' '}
-              {people.filter((person) => person.joined && person.online).length} / {people.length}{' '}
-              online
+              {people.filter(isOnline).length} / {people.length} online
             </p>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Delivery Team &amp; Shop Overview
@@ -226,7 +232,7 @@ export const DeliveryTeamView: React.FC<DeliveryTeamViewProps> = ({
         <div
           role="group"
           aria-label="Show people"
-          className="flex max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1"
+          className="no-scrollbar flex max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1"
         >
           {FILTERS.map(({ id, label }) => (
             <button
@@ -238,8 +244,7 @@ export const DeliveryTeamView: React.FC<DeliveryTeamViewProps> = ({
                 filter === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
               }`}
             >
-              {label} (
-              {id === 'all' ? people.length : people.filter((p) => groupOf(p) === id).length})
+              {label} ({people.filter((person) => belongsTo(person, id)).length})
             </button>
           ))}
         </div>
@@ -278,7 +283,7 @@ export const DeliveryTeamView: React.FC<DeliveryTeamViewProps> = ({
       />
 
       {dialog === 'add' && (
-        <PersonDialog shopName={shopName} onChanged={onChanged} onClose={() => setDialog(null)} />
+        <PersonDialog shopName={shopName} onChanged={onChanged} onClose={closeDialog} />
       )}
       {managed && (
         <PersonDialog
@@ -286,11 +291,11 @@ export const DeliveryTeamView: React.FC<DeliveryTeamViewProps> = ({
           person={managed}
           shopName={shopName}
           onChanged={onChanged}
-          onClose={() => setDialog(null)}
+          onClose={closeDialog}
         />
       )}
       {dialog === 'pin' && (
-        <ShopPinDialog saved={shopPlace} onChanged={onChanged} onClose={() => setDialog(null)} />
+        <ShopPinDialog saved={shopPlace} onChanged={onChanged} onClose={closeDialog} />
       )}
     </div>
   );

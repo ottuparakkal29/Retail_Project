@@ -21,14 +21,19 @@ const initials = (name: string) =>
     .map((word) => word.charAt(0).toUpperCase())
     .join('');
 
+/** What the person chose on their own page comes first, also while they carry orders. */
 function statusOf(person: DeliveryPerson, orders: TeamOrder[]) {
   if (!person.joined) return { text: 'Not joined yet', color: 'bg-slate-100 text-slate-600' };
+  if (!person.online)
+    return { text: 'Offline', color: 'bg-slate-200 text-slate-700', dot: 'bg-slate-500' };
   if (orders.some((order) => order.picked_up_at))
-    return { text: 'On Delivery', color: 'bg-[#DCFCE7] text-[#166534]', live: true };
+    return {
+      text: 'On Delivery',
+      color: 'bg-[#DCFCE7] text-[#166534]',
+      dot: 'bg-[#16A34A] motion-safe:animate-pulse',
+    };
   if (orders.length > 0) return { text: 'Pickup Ready', color: 'bg-amber-100 text-amber-800' };
-  return person.online
-    ? { text: 'Available', color: 'bg-sky-100 text-sky-800' }
-    : { text: 'Offline', color: 'bg-slate-100 text-slate-600' };
+  return { text: 'Available', color: 'bg-sky-100 text-sky-800' };
 }
 
 interface PersonCardProps {
@@ -58,9 +63,10 @@ export const PersonCard: React.FC<PersonCardProps> = ({
   const tracked = orders.some((order) => order.id === trackedId);
   // Undefined when they have nothing to deliver.
   const shown = orders.find((order) => order.id === trackedId) ?? orders.at(0);
-  const done = shown
-    ? progress(shop, toPlace(shown.lat, shown.lng), toPlace(person.lat, person.lng))
-    : 0;
+  const home = shown ? toPlace(shown.lat, shown.lng) : null;
+  const place = toPlace(person.lat, person.lng);
+  // Without all three places there is no progress to show.
+  const done = shop && home && place ? progress(shop, home, place) : null;
   const figures = [
     {
       label: 'Carrying',
@@ -83,7 +89,7 @@ export const PersonCard: React.FC<PersonCardProps> = ({
   return (
     <article
       aria-label={person.name}
-      className={`flex h-full flex-col rounded-2xl border bg-white p-4 transition-shadow sm:p-5 ${
+      className={`flex h-full flex-col rounded-2xl border bg-white p-4 transition-[box-shadow,border-color] duration-300 sm:p-5 ${
         tracked ? 'border-[#16A34A] ring-1 ring-[#16A34A]' : 'border-slate-200 hover:shadow-md'
       }`}
     >
@@ -99,13 +105,10 @@ export const PersonCard: React.FC<PersonCardProps> = ({
           <p className="font-mono text-xs text-slate-600">{person.phone}</p>
         </div>
         <span
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold ${status.color}`}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors duration-300 ${status.color}`}
         >
-          {status.live && (
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full bg-[#16A34A] motion-safe:animate-pulse"
-            />
+          {status.dot && (
+            <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${status.dot}`} />
           )}
           {status.text}
         </span>
@@ -161,7 +164,12 @@ export const PersonCard: React.FC<PersonCardProps> = ({
               {shown.picked_up_at ? 'To' : 'Waiting to pick up for'}{' '}
               {shown.customer_name ?? 'the customer'}
             </p>
-            {shown.picked_up_at && (
+            {!person.online && (
+              <p className="mt-1 text-xs font-semibold text-slate-700">
+                Offline: finishes this, gets no new orders.
+              </p>
+            )}
+            {shown.picked_up_at && done !== null && (
               <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[#BBF7D0]">
                 <div
                   style={{ transform: `scaleX(${done})` }}

@@ -291,7 +291,7 @@ export function DirectionsPage({
           {showSteps && route && (
             <ol
               aria-label="All turns"
-              className="animate-rise-in max-h-[34dvh] divide-y divide-stone-100 overflow-y-auto overscroll-contain border-b border-stone-200"
+              className="no-scrollbar animate-rise-in max-h-[34dvh] divide-y divide-stone-100 overflow-y-auto overscroll-contain border-b border-stone-200"
             >
               {route.steps.map((step, index) => {
                 const StepIcon = ICONS[step.turn];

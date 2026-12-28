@@ -403,7 +403,7 @@ function Deliveries() {
                 <div
                   role="group"
                   aria-label="Customer on the map"
-                  className="flex max-w-full overflow-x-auto rounded-lg bg-stone-100 p-1"
+                  className="no-scrollbar flex max-w-full overflow-x-auto rounded-lg bg-stone-100 p-1"
                 >
                   {orders.map((order) => (
                     <button

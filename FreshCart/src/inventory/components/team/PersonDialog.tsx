@@ -6,7 +6,6 @@ import {
   DeliveryPerson,
   removeDeliveryPerson,
   resetDeliveryCode,
-  setDeliveryOnline,
   updateDeliveryPerson,
   VEHICLES,
 } from '@/lib/delivery';
@@ -16,6 +15,7 @@ import { normalisePhone } from '../../utils/format';
 import { Dialog } from './Dialog';
 import { JoinCode } from './JoinCode';
 import { GREEN, INPUT, LABEL, PLAIN } from './styles';
+import { useClosing } from './useClosing';
 
 interface PersonDialogProps {
   /** Without a person it adds a new one. */
@@ -35,7 +35,7 @@ export const PersonDialog: React.FC<PersonDialogProps> = ({
   const [phone, setPhone] = useState(person?.phone ?? '');
   const [vehicle, setVehicle] = useState(person?.vehicle_type ?? (person ? '' : 'Scooter'));
   const [plate, setPlate] = useState(person?.vehicle_number ?? '');
-  const [online, setOnline] = useState(person?.online ?? true);
+  const { leaving, close } = useClosing(onClose);
   const [asking, setAsking] = useState<'code' | 'remove' | null>(null);
   const [newCode, setNewCode] = useState('');
   const [problem, setProblem] = useState('');
@@ -52,7 +52,6 @@ export const PersonDialog: React.FC<PersonDialogProps> = ({
       saved = false;
       setProblem(errorMessage(error));
     }
-    // Also after a mistake, because the first of two steps can have been saved.
     await onChanged();
     setSaving(false);
     return saved;
@@ -71,13 +70,9 @@ export const PersonDialog: React.FC<PersonDialogProps> = ({
       vehicleNumber: plate.trim() || null,
     };
     if (person) {
-      const saved = await run(async () => {
-        await updateDeliveryPerson(person.id, details);
-        if (online !== person.online) await setDeliveryOnline(person.id, online);
-      });
-      if (saved) onClose();
+      if (await run(() => updateDeliveryPerson(person.id, details))) close();
     } else {
-      await run(async () => setNewCode((await addDeliveryPerson(details, online)).code));
+      await run(async () => setNewCode((await addDeliveryPerson(details)).code));
     }
   };
 
@@ -87,14 +82,15 @@ export const PersonDialog: React.FC<PersonDialogProps> = ({
         title={`${name.trim()} is added`}
         detail="One last step: send them this code."
         Icon={Check}
-        onClose={onClose}
+        leaving={leaving}
+        onClose={close}
       >
         <JoinCode code={newCode} />
         <p className="mt-3 text-[13px] text-slate-600">
           They open the delivery page, sign in and enter it. The code works once. You can also find
           it on their card.
         </p>
-        <button type="button" onClick={onClose} className={`mt-5 w-full ${GREEN}`}>
+        <button type="button" onClick={close} className={`mt-5 w-full ${GREEN}`}>
           Done
         </button>
       </Dialog>
@@ -106,7 +102,8 @@ export const PersonDialog: React.FC<PersonDialogProps> = ({
       title={person ? `Manage ${person.name}` : 'Add Deliveryman'}
       detail={person ? `Delivery partner of ${shopName}` : `Register a new partner for ${shopName}`}
       Icon={person ? UserPen : UserPlus}
-      onClose={onClose}
+      leaving={leaving}
+      onClose={close}
     >
       <form
         noValidate
@@ -161,36 +158,9 @@ export const PersonDialog: React.FC<PersonDialogProps> = ({
             />
           </label>
         </div>
-        <div
-          role="group"
-          aria-labelledby="person-status"
-          className="grid grid-cols-2 gap-x-3 gap-y-1.5"
-        >
-          <p id="person-status" className={`col-span-2 ${LABEL}`}>
-            {person ? 'Status' : 'Initial Status'}
-          </p>
-          {[
-            { value: true, label: 'Online & Available' },
-            { value: false, label: person ? 'Offline today' : 'Start Offline' },
-          ].map(({ value, label }) => (
-            <button
-              key={label}
-              type="button"
-              aria-pressed={online === value}
-              onClick={() => setOnline(value)}
-              className={`h-11 rounded-xl border text-[13px] font-semibold transition-colors ${
-                online === value
-                  ? 'border-[#16A34A] bg-[#F0FDF4] text-[#14532D] ring-1 ring-[#16A34A]'
-                  : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
         <p className="rounded-xl bg-slate-50 px-3.5 py-3 text-[13px] text-slate-600">
           {person
-            ? 'Someone offline gets no new orders. They finish the ones they already have.'
+            ? `${person.name} is ${person.online ? 'online' : 'offline'}. Only they can change that, on their own delivery page.`
             : 'After adding, you get a 6-digit code to share, so they can join on the delivery page. Customers see this name and phone number while an order is on the way.'}
         </p>
         {problem && (
@@ -199,7 +169,7 @@ export const PersonDialog: React.FC<PersonDialogProps> = ({
           </p>
         )}
         <div className="flex justify-end gap-2.5">
-          <button type="button" onClick={onClose} className={PLAIN}>
+          <button type="button" onClick={close} className={PLAIN}>
             Cancel
           </button>
           <button type="submit" disabled={saving} className={GREEN}>
@@ -212,7 +182,7 @@ export const PersonDialog: React.FC<PersonDialogProps> = ({
       {person && (
         <div className="mt-6 border-t border-slate-200 pt-4">
           {asking ? (
-            <div className="space-y-3">
+            <div className="animate-rise-in space-y-3">
               <p className="text-sm text-slate-700">
                 {asking === 'code'
                   ? 'They are signed out of your shop until they enter the new code.'
@@ -228,7 +198,7 @@ export const PersonDialog: React.FC<PersonDialogProps> = ({
                         ? resetDeliveryCode(person.id)
                         : removeDeliveryPerson(person.id)
                     );
-                    if (saved) onClose();
+                    if (saved) close();
                     else setAsking(null);
                   }}
                   className="h-11 rounded-xl bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
