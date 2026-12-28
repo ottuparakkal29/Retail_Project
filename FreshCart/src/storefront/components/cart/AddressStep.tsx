@@ -1,13 +1,16 @@
-import { useState } from 'react';
-import { ArrowRight, Check, Clock, House, Plus, Store, Trash2, X } from 'lucide-react';
+import { lazy, Suspense, useState } from 'react';
+import { ArrowRight, Check, Clock, House, MapPin, Plus, Store, Trash2, X } from 'lucide-react';
 
 import { errorMessage } from '@/inventory/api';
 import { normalisePhone } from '@/inventory/utils/format';
+import { Place, toPlace } from '@/lib/delivery';
 import { DELIVERY_SLOTS, DeliverySlot } from '@/lib/orders';
 
 import { formatAddress, NewAddress, SavedAddress } from '../../data/addresses';
 import { CheckoutLayout, Summary } from './CheckoutLayout';
-import { choice, ERROR, HEADING, INPUT, META, PRIMARY } from './styles';
+import { choice, ERROR, HEADING, INPUT, META, OUTLINE, PRIMARY } from './styles';
+
+const PinPicker = lazy(() => import('@/delivery/components/PinPicker'));
 
 export type SlotChoice = DeliverySlot | 'pickup';
 
@@ -23,6 +26,7 @@ interface AddressStepProps {
   addressId: string | null;
   onSelectAddress: (id: string) => void;
   onSaveAddress: (address: NewAddress) => Promise<void>;
+  onSetPin: (id: string, pin: Place) => Promise<void>;
   onRemoveAddress: (id: string) => Promise<void>;
   /** Fills in a new address, and is who collects a pickup. */
   contact: Contact;
@@ -59,6 +63,7 @@ export function AddressStep({
   addressId,
   onSelectAddress,
   onSaveAddress,
+  onSetPin,
   onRemoveAddress,
   contact,
   onContactChange,
@@ -74,6 +79,7 @@ export function AddressStep({
   const [problem, setProblem] = useState('');
   const pickup = slot === 'pickup';
   const showForm = adding || addresses?.length === 0;
+  const chosen = addresses?.find((address) => address.id === addressId);
 
   function handleContinue() {
     if (pickup) {
@@ -216,6 +222,7 @@ export function AddressStep({
               })}
             </div>
           )}
+          {!showForm && chosen && <AddressPin key={chosen.id} address={chosen} onSave={onSetPin} />}
           {showForm && (
             <AddressForm
               contact={contact}
@@ -312,6 +319,83 @@ export function AddressStep({
   );
 }
 
+function Map(props: { value: Place | null; onChange: (place: Place) => void }) {
+  return (
+    <Suspense fallback={<div className="h-72 rounded-xl bg-stone-100" />}>
+      <PinPicker kind="home" {...props} />
+    </Suspense>
+  );
+}
+
+/** Adds or changes the pin of a saved address. */
+function AddressPin({
+  address,
+  onSave,
+}: {
+  address: SavedAddress;
+  onSave: (id: string, pin: Place) => Promise<void>;
+}) {
+  const saved = toPlace(address.lat, address.lng);
+  const [open, setOpen] = useState(false);
+  const [moved, setMoved] = useState<Place | null>(null);
+  const [problem, setProblem] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function handleSave() {
+    if (!moved || saving) return;
+    setSaving(true);
+    setProblem('');
+    try {
+      await onSave(address.id, moved);
+      setMoved(null);
+      setOpen(false);
+    } catch (error) {
+      setProblem(errorMessage(error));
+    }
+    setSaving(false);
+  }
+
+  return (
+    <div className="space-y-3 rounded-[14px] border border-[#E5E7EB] bg-white p-3.5">
+      <div className="flex items-center gap-2.5">
+        <MapPin className="h-4 w-4 shrink-0 text-[#15803D]" aria-hidden="true" />
+        <p className={`min-w-0 flex-1 ${META}`}>
+          {saved
+            ? 'The rider can see this address on the map.'
+            : 'Help the rider find you, and follow your order on a map.'}
+        </p>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => {
+            setOpen(!open);
+            setMoved(null);
+          }}
+          className="shrink-0 py-1 text-xs font-bold text-[#15803D] hover:underline"
+        >
+          {open ? 'Close' : saved ? 'Change' : 'Add location'}
+        </button>
+      </div>
+      {open && <Map value={moved ?? saved} onChange={setMoved} />}
+      {problem && (
+        <p role="alert" className={ERROR}>
+          {problem}
+        </p>
+      )}
+      {open && moved && (
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void handleSave()}
+          className={`${PRIMARY} !h-11`}
+        >
+          {saving ? 'Saving…' : 'Save location'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function AddressForm({
   contact,
   onSave,
@@ -326,11 +410,18 @@ function AddressForm({
     line: '',
     landmark: '',
     pincode: '',
+    lat: null,
+    lng: null,
   });
+  const [showMap, setShowMap] = useState(false);
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const field = (key: keyof NewAddress, placeholder: string, extra = {}) => (
+  const field = (
+    key: Exclude<keyof NewAddress, 'lat' | 'lng'>,
+    placeholder: string,
+    extra = {}
+  ) => (
     <input
       type="text"
       aria-label={placeholder}
@@ -355,6 +446,8 @@ function AddressForm({
       line: draft.line.trim(),
       landmark: draft.landmark.trim(),
       pincode: draft.pincode.trim(),
+      lat: draft.lat,
+      lng: draft.lng,
     };
     if (!address.recipient) return setProblem('Enter the name.');
     if (!phone) return setProblem('Enter a 10-digit phone number.');
@@ -395,6 +488,17 @@ function AddressForm({
         maxLength: 300,
       })}
       {field('landmark', 'Nearby Landmark (optional)', { maxLength: 100 })}
+      {showMap ? (
+        <Map
+          value={toPlace(draft.lat, draft.lng)}
+          onChange={({ lat, lng }) => setDraft((prev) => ({ ...prev, lat, lng }))}
+        />
+      ) : (
+        <button type="button" onClick={() => setShowMap(true)} className={`w-full ${OUTLINE}`}>
+          <MapPin className="mr-2 h-4 w-4 text-[#15803D]" aria-hidden="true" />
+          Set location on map (optional)
+        </button>
+      )}
       {problem && (
         <p role="alert" className={ERROR}>
           {problem}

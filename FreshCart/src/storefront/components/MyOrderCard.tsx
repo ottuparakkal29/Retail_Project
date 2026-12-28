@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, KeyRound, MapPin, Phone, Store } from 'lucide-react';
+import { ChevronDown, KeyRound, MapPin, Navigation, Phone, Store } from 'lucide-react';
 
 import { errorMessage } from '@/inventory/api';
 import { GstSummary } from '@/inventory/components/GstSummary';
@@ -23,12 +23,14 @@ interface MyOrderCardProps {
   /** By pack size id. */
   photos: Map<string, string | undefined>;
   onChanged: () => Promise<void>;
+  /** Opens the live map. */
+  onTrack: () => void;
 }
 
 const PLAIN_BUTTON =
   'inline-flex grow items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 sm:grow-0';
 
-export function MyOrderCard({ order, photos, onChanged }: MyOrderCardProps) {
+export function MyOrderCard({ order, photos, onChanged, onTrack }: MyOrderCardProps) {
   const isOpen = isOpenOrder(order);
   const isPickup = order.fulfillment_type === 'pickup';
   const [showDetails, setShowDetails] = useState(isOpen);
@@ -92,6 +94,16 @@ export function MyOrderCard({ order, photos, onChanged }: MyOrderCardProps) {
               {formatRupees(order.total_amount)}
             </span>
           </p>
+          {order.status === 'out_for_delivery' && order.delivery_staff_id && (
+            <button
+              type="button"
+              onClick={onTrack}
+              className="inline-flex grow items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-700 px-3.5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 sm:grow-0"
+            >
+              <Navigation className="h-4 w-4" aria-hidden="true" />
+              Track live
+            </button>
+          )}
           {isOpen && shop?.contact_phone && (
             <a href={`tel:${shop.contact_phone}`} className={PLAIN_BUTTON}>
               <Phone className="h-4 w-4" aria-hidden="true" />

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { assignDelivery, DeliveryTeam, loadDeliveryTeam } from '@/lib/delivery';
 import {
   confirmDelivery,
   loadShopOrders,
@@ -57,6 +58,7 @@ import { InventoryDashboard } from './components/InventoryDashboard';
 import { CreateProductView } from './components/CreateProductView';
 import { BillingView } from './components/BillingView';
 import { OrdersView } from './components/OrdersView';
+import { DeliveryTeamView } from './components/DeliveryTeamView';
 import { AnalyticsView } from './analytics/AnalyticsView';
 import { AuditAndLabelsView } from './components/AuditAndLabelsView';
 import { PrintLabelModal } from './components/PrintLabelModal';
@@ -65,6 +67,9 @@ import { ToastContainer } from './components/ToastContainer';
 
 // Backup for live updates while billing, for networks that block them.
 const BILL_POLL_MS = 3000;
+
+// So that the shop sees when someone joins or becomes free.
+const TEAM_POLL_MS = 15000;
 
 const EMPTY_BILL: OpenBill = {
   isStarted: false,
@@ -169,6 +174,9 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
   // Online orders; null until they have loaded.
   const [shopOrders, setShopOrders] = useState<ShopOrders | null>(null);
   const [ordersProblem, setOrdersProblem] = useState('');
+  // Delivery people; null until they have loaded.
+  const [team, setTeam] = useState<DeliveryTeam | null>(null);
+  const [teamProblem, setTeamProblem] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [printModalItems, setPrintModalItems] = useState<PrintableLabelItem[]>([]);
   const [printSheetItems, setPrintSheetItems] = useState<PrintableLabelItem[]>([]);
@@ -309,6 +317,50 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
     },
     [addToast, refresh, refreshOrders, showOrderStatus]
   );
+
+  const teamLoad = useRef({ started: 0, shown: 0 });
+  const refreshTeam = useCallback(async () => {
+    const id = ++teamLoad.current.started;
+    try {
+      const loadedTeam = await loadDeliveryTeam();
+      if (id < teamLoad.current.shown) return;
+      teamLoad.current.shown = id;
+      setTeam(loadedTeam);
+      setTeamProblem('');
+    } catch (error) {
+      setTeamProblem(errorMessage(error));
+    }
+  }, []);
+
+  const needsTeam = activeTab === 'orders' || activeTab === 'delivery';
+  useEffect(() => {
+    if (!needsTeam) return;
+    const sync = () => {
+      if (document.visibilityState === 'visible') void refreshTeam();
+    };
+    const first = window.setTimeout(sync, 0);
+    const timer = window.setInterval(sync, TEAM_POLL_MS);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [needsTeam, refreshTeam]);
+
+  const handleAssign = async (order: Order, staffId: string | null): Promise<boolean> => {
+    let saved = true;
+    try {
+      await assignDelivery(order.id, staffId);
+      showOrderStatus(order.id, 'out_for_delivery');
+    } catch (error) {
+      saved = false;
+      addToast({ type: 'error', title: 'Order not changed', description: errorMessage(error) });
+      await refreshOrders();
+    }
+    void refreshTeam();
+    return saved;
+  };
 
   const handleConfirmDelivery = async (order: Order, code: string): Promise<string | null> => {
     try {
@@ -654,9 +706,15 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               products={store.products}
               variants={store.variants}
               problem={ordersProblem}
+              people={team?.people ?? []}
+              onAssign={handleAssign}
               onSetStatus={handleSetOrderStatus}
               onConfirmDelivery={handleConfirmDelivery}
             />
+          )}
+
+          {activeTab === 'delivery' && (
+            <DeliveryTeamView team={team} problem={teamProblem} onChanged={refreshTeam} />
           )}
 
           {activeTab === 'audit' && (

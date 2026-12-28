@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 
+import { DeliveryPerson } from '@/lib/delivery';
 import { isOpenOrder, Order, ShopOrders } from '@/lib/orders';
 
 import { Product, ProductVariant } from '../types/inventory';
@@ -14,6 +15,7 @@ interface OrdersViewProps extends OrderActions {
   problem: string;
   products: Product[];
   variants: ProductVariant[];
+  people: DeliveryPerson[];
 }
 
 type Tab = 'incoming' | 'pending' | 'completed';
@@ -52,6 +54,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   problem,
   products,
   variants,
+  people,
+  onAssign,
   onSetStatus,
   onConfirmDelivery,
 }) => {
@@ -230,6 +234,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     <OrderCard
                       order={order}
                       stock={stock}
+                      people={people}
+                      onAssign={onAssign}
                       onSetStatus={onSetStatus}
                       onConfirmDelivery={onConfirmDelivery}
                     />

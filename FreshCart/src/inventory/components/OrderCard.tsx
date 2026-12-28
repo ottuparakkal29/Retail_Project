@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Check, ChevronDown, MapPin, Phone } from 'lucide-react';
+import { ArrowRight, Bike, Check, ChevronDown, MapPin, Phone } from 'lucide-react';
 
+import { DeliveryPerson } from '@/lib/delivery';
 import { isOpenOrder, Order, orderCharges, OrderStatus, slotText } from '@/lib/orders';
 
 import { formatRupees, formatTimestamp } from '../utils/format';
@@ -12,6 +13,8 @@ import { ProductThumbnail } from './ProductThumbnail';
 export interface OrderActions {
   /** Resolves to true when saved. */
   onSetStatus: (order: Order, status: OrderStatus, reason?: string) => Promise<boolean>;
+  /** Sends it with this person, or with the shop itself for null. Resolves to true when saved. */
+  onAssign: (order: Order, staffId: string | null) => Promise<boolean>;
   /** Finishes a home delivery. Resolves to an error message, or null when saved. */
   onConfirmDelivery: (order: Order, code: string) => Promise<string | null>;
 }
@@ -25,6 +28,8 @@ interface OrderCardProps extends OrderActions {
   order: Order;
   /** By pack size id. Packs that were deleted are missing. */
   stock: Map<string, StockInfo>;
+  /** The shop's delivery people. */
+  people: DeliveryPerson[];
 }
 
 /** How long the button rests after a step, so that a double click does not skip the next one. */
@@ -42,6 +47,8 @@ const PLAIN_BUTTON =
 export const OrderCard: React.FC<OrderCardProps> = ({
   order,
   stock,
+  people,
+  onAssign,
   onSetStatus,
   onConfirmDelivery,
 }) => {
@@ -52,18 +59,31 @@ export const OrderCard: React.FC<OrderCardProps> = ({
   const [detailsBuilt, setDetailsBuilt] = useState(isOpen);
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
-  const [form, setForm] = useState<'reject' | 'code' | null>(null);
+  const [form, setForm] = useState<'reject' | 'code' | 'assign' | null>(null);
 
   const steps = orderSteps(order);
   const current = steps.findIndex((step) => step.status === order.status);
   const next = nextStep(order);
   const needsCode = order.status === 'out_for_delivery' && !isPickup;
+  const team = people.filter((person) => person.joined);
+  // With nobody in the team the shop delivers by itself, so there is nothing to choose.
+  const choosesPerson = next?.status === 'out_for_delivery' && team.length > 0;
+  const opensForm = needsCode ? 'code' : choosesPerson ? 'assign' : null;
+  const person = people.find(({ id }) => id === order.delivery_staff_id);
   const slot = slotText(order);
   const itemCount = order.order_items.length;
 
   const change = async (status: OrderStatus, reason?: string) => {
     setSaving(true);
     setJustSaved(await onSetStatus(order, status, reason));
+    setSaving(false);
+  };
+
+  const assign = async (staffId: string | null) => {
+    setSaving(true);
+    const saved = await onAssign(order, staffId);
+    if (saved) setForm(null);
+    setJustSaved(saved);
     setSaving(false);
   };
 
@@ -137,10 +157,10 @@ export const OrderCard: React.FC<OrderCardProps> = ({
             <button
               type="button"
               disabled={saving || justSaved}
-              aria-expanded={needsCode ? form === 'code' : undefined}
+              aria-expanded={opensForm ? form === opensForm : undefined}
               // A second click must not take the cursor out of the code box.
-              onMouseDown={(e) => needsCode && form === 'code' && e.preventDefault()}
-              onClick={() => (needsCode ? setForm('code') : void change(next.status))}
+              onMouseDown={(e) => opensForm && form === opensForm && e.preventDefault()}
+              onClick={() => (opensForm ? setForm(opensForm) : void change(next.status))}
               className={`${GREEN_BUTTON} grow whitespace-nowrap sm:grow-0`}
             >
               {saving ? 'Saving…' : justSaved ? 'Saved' : next.label}
@@ -166,6 +186,43 @@ export const OrderCard: React.FC<OrderCardProps> = ({
         </div>
       </div>
 
+      {order.status === 'out_for_delivery' && !isPickup && (team.length > 0 || person) && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-slate-200 px-4 py-3 text-sm text-slate-700 sm:px-5">
+          <Bike className="h-4 w-4 text-emerald-600" />
+          {person || order.delivery_staff_id ? (
+            <span>
+              <span className="font-semibold text-slate-900">
+                {person?.name ?? 'Delivery person'}
+              </span>
+              {order.picked_up_at
+                ? ` picked it up ${formatTimestamp(order.picked_up_at)}`
+                : ' has not picked it up yet'}
+            </span>
+          ) : (
+            <span>Your shop delivers it</span>
+          )}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => setForm(form === 'assign' ? null : 'assign')}
+            className="ml-auto font-medium text-emerald-700 hover:text-emerald-900"
+          >
+            {form === 'assign' ? 'Close' : 'Change person'}
+          </button>
+        </p>
+      )}
+      {form === 'assign' && (choosesPerson || order.status === 'out_for_delivery') && (
+        <SlideOpen>
+          <AssignForm
+            team={team}
+            current={
+              order.status === 'out_for_delivery' ? (order.delivery_staff_id ?? null) : undefined
+            }
+            saving={saving}
+            onAssign={(staffId) => void assign(staffId)}
+          />
+        </SlideOpen>
+      )}
       {form === 'code' && needsCode && (
         <SlideOpen>
           <CodeForm saving={saving} onConfirm={confirmCode} onBack={() => setForm(null)} />
@@ -204,6 +261,47 @@ export const OrderCard: React.FC<OrderCardProps> = ({
         </div>
       </div>
     </article>
+  );
+};
+
+/** Who takes the order. One press sends it. */
+const AssignForm: React.FC<{
+  team: DeliveryPerson[];
+  /** Who has it now; undefined when it has not been sent yet. */
+  current?: string | null;
+  saving: boolean;
+  onAssign: (staffId: string | null) => void;
+}> = ({ team, current, saving, onAssign }) => {
+  const choices = [
+    ...team.map(({ id, name, open_orders }) => ({
+      id: id as string | null,
+      name,
+      detail: open_orders ? `${open_orders} on the way now` : 'Free now',
+    })),
+    { id: null, name: 'My shop delivers it', detail: 'No live map for the customer' },
+  ];
+  return (
+    <div
+      role="group"
+      aria-label="Who delivers it"
+      className="border-t border-slate-200 bg-slate-50 px-4 py-4 sm:px-5"
+    >
+      <p className="text-sm font-medium text-slate-700">Who delivers it?</p>
+      <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        {choices.map(({ id, name, detail }) => (
+          <button
+            key={id ?? 'shop'}
+            type="button"
+            disabled={saving || id === current}
+            onClick={() => onAssign(id)}
+            className="rounded-md border border-slate-300 bg-white px-3.5 py-3 text-left transition-colors hover:border-emerald-600 hover:bg-emerald-50 disabled:opacity-60"
+          >
+            <span className="block break-words text-sm font-semibold text-slate-900">{name}</span>
+            <span className="text-xs text-slate-600">{id === current ? 'Has it now' : detail}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 };
 

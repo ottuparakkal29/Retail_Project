@@ -1,0 +1,74 @@
+.fc-map .leaflet-container {
+  font-family: inherit;
+  background: #eff3ee;
+}
+
+/* Glides between two updates, but not while the map zooms. */
+.fc-map .fc-moving {
+  transition: transform 1.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fc-map .fc-zooming .fc-moving {
+  transition: none;
+}
+
+.fc-marker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.fc-marker > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 2px solid #15803d;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #15803d;
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.18);
+}
+
+.fc-marker.fc-person > span {
+  background: #15803d;
+  color: #ffffff;
+}
+
+.fc-marker > b {
+  border-radius: 99px;
+  background: #ffffff;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: #14532d;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.16);
+}
+
+.fc-map .leaflet-control-zoom {
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.06);
+}
+
+.fc-map .leaflet-control-zoom a {
+  width: 36px;
+  height: 36px;
+  line-height: 36px;
+  color: #1c1917;
+}
+
+.fc-map .leaflet-control-attribution {
+  font-size: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fc-map .fc-moving {
+    transition: none;
+  }
+}

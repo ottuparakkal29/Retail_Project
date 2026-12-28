@@ -1,3 +1,4 @@
+import { Place } from '@/lib/delivery';
 import { supabase } from '@/lib/supabase';
 
 export interface NewAddress {
@@ -8,13 +9,16 @@ export interface NewAddress {
   line: string;
   landmark: string;
   pincode: string;
+  /** Where it is on the map. Older addresses, and customers who skip it, have none. */
+  lat: number | null;
+  lng: number | null;
 }
 
 export interface SavedAddress extends NewAddress {
   id: string;
 }
 
-const COLUMNS = 'id, label, recipient, phone, line, landmark, pincode';
+const COLUMNS = 'id, label, recipient, phone, line, landmark, pincode, lat, lng';
 
 export async function loadAddresses(customerId: string): Promise<SavedAddress[]> {
   const { data, error } = await supabase
@@ -34,6 +38,11 @@ export async function saveAddress(customerId: string, address: NewAddress): Prom
     .single();
   if (error) throw error;
   return data;
+}
+
+export async function saveAddressPin(id: string, { lat, lng }: Place) {
+  const { error } = await supabase.from('customer_addresses').update({ lat, lng }).eq('id', id);
+  if (error) throw error;
 }
 
 export async function removeAddress(id: string) {
