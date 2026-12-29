@@ -14,6 +14,8 @@ interface VariantRow {
   /** The rest is missing before the newest SQL file is run. Units inside a box. */
   units?: number;
   is_loose?: boolean;
+  /** Bulk prices. */
+  tiers?: WeightVariant['tiers'] | null;
   /** A manufacturer sells only lots of this many. */
   step?: number;
 }
@@ -47,6 +49,8 @@ function toVariant(row: VariantRow): WeightVariant {
     label: step > 1 ? lotLabel : row.label,
     price: Math.round(row.price * step * 100) / 100,
     lotSize: step,
+    basePrice: row.price,
+    tiers: row.tiers ?? [],
     // Customers buy whole packs.
     stock: Math.floor(row.stock / step),
     unitPrice: base

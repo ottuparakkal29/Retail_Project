@@ -4,14 +4,15 @@ import { Sparkles, Trash2 } from 'lucide-react';
 import { loadCategories } from '../../api';
 import { BASE_UNITS, BaseUnit, HsnCode, Product, ProductVariant } from '../../types/inventory';
 import { findByBarcode } from '../../utils/barcode';
-import { formatKg, formatRupees } from '../../utils/format';
-import { purchaseAmounts } from '../../utils/purchase';
+import { formatRupees } from '../../utils/format';
+import { lineAmounts, netPrice } from '../../utils/purchase';
 import { HsnPicker } from '../HsnPicker';
 import { ItemPicker } from '../ItemPicker';
 import { count } from '../team/styles';
 import { NewItem } from './draft';
 import { CartonChoice, InsideField } from './CartonChoice';
 import { ExpiryField } from './ExpiryField';
+import { PriceStrip } from './PriceStrip';
 import { MAX_NAME, sizeLabel, stockItem } from './scannedBill';
 
 interface NewItemsProps {
@@ -68,6 +69,7 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
   onUseOwn,
 }) => {
   const [choosing, setChoosing] = useState(false);
+  const setSelling = (sellingPrice: string) => onChange(item, { sellingPrice });
   const [problem, setProblem] = useState('');
   // The bill had no code for it, so one is chosen here.
   const [needsHsn] = useState(() => !hsnCodes.some((code) => code.hsn_code === item.hsnCode));
@@ -78,16 +80,17 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
   const stock = stockItem(item);
   const isCarton = item.packQuantity > 1;
   const inSingles = isCarton && !!item.asSingles;
-  const cost =
-    item.price > 0 && (item.quantity > 0 || !item.isTotal)
-      ? purchaseAmounts(
+  const amounts =
+    item.quantity > 0 || !item.isTotal
+      ? lineAmounts(
           item.price,
+          item.discount ?? 0,
           stock.quantity || stock.priceFor,
           item.gstRate,
           pricesWithGst,
           stock.priceFor
-        ).cost
-      : 0;
+        )
+      : null;
   // The shop has the carton as its own item already.
   const box = item.boxId ? variants.find((variant) => variant.id === item.boxId) : undefined;
   return (
@@ -102,19 +105,17 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
             {typed
               ? `Barcode ${item.barcode}`
               : `${item.quantity} × ${formatRupees(item.price)}${
+                  item.discount
+                    ? ` - ${formatRupees(item.discount)} discount = ${formatRupees(netPrice(item.price, item.discount))}`
+                    : ''
+                }${
                   item.gstRate === null ? '' : ` · ${item.gstRate}% GST`
                 }${item.hsnCode ? ` · HSN ${item.hsnCode}` : ''}`}
           </p>
-          <p
-            className={`text-[11px] tabular-nums ${selling > 0 && selling <= cost ? 'font-medium text-red-700' : 'text-slate-500'}`}
-          >
-            {selling > 0 && cost > 0
-              ? selling <= cost
-                ? `No profit: you pay ${formatRupees(cost)}`
-                : `You pay ${formatRupees(cost)}, you sell at ${formatRupees(selling)}`
-              : item.isLoose
-                ? 'You set the selling price later, in Repacking'
-                : 'Selling price: with GST, what your customer pays'}
+          <p className="text-[11px] text-slate-500">
+            {item.isLoose
+              ? 'You set the selling price later, in Repacking'
+              : 'Selling price: with GST, what your customer pays'}
           </p>
         </div>
         {!item.isLoose && (
@@ -133,8 +134,7 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
               value={item.sellingPrice}
               placeholder="₹ price"
               onChange={(e) =>
-                /^\d{0,6}(\.\d{0,2})?$/.test(e.target.value) &&
-                onChange(item, { sellingPrice: e.target.value })
+                /^\d{0,6}(\.\d{0,2})?$/.test(e.target.value) && setSelling(e.target.value)
               }
               className="h-9 w-24 rounded-md border border-slate-300 bg-white px-2 text-right text-sm tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none focus:ring-2 focus:ring-[#15803D]/15"
             />
@@ -176,14 +176,21 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
           }
         />
       )}
-      {item.isTotal && (
-        <p className="text-[11px] font-medium tabular-nums text-[#15803D]">
-          {cost > 0
-            ? `${formatKg(item.quantity)} bought: 1 kg costs you ${formatRupees(cost)}${
-                pricesWithGst && item.gstRate !== null ? ' with GST' : ''
-              }.`
-            : 'Type the kg and what you paid for all of it. The price of 1 kg is worked out for you.'}
+      {item.isTotal && !amounts && (
+        <p className="text-[11px] font-medium text-[#15803D]">
+          Type the kg and what you paid for all of it. The price of 1 kg is worked out for you.
         </p>
+      )}
+      {amounts && (
+        <PriceStrip
+          amounts={amounts}
+          packsInOne={stock.packQuantity}
+          inside={item.packQuantity}
+          isLoose={!!item.isLoose}
+          selling={selling}
+          gstRate={item.gstRate}
+          onSuggest={setSelling}
+        />
       )}
       {inSingles && item.quantity > 0 && (
         <p className="text-[11px] font-medium tabular-nums text-[#15803D]">
@@ -297,8 +304,9 @@ const TypedFields: React.FC<
     };
   }, [shopId]);
   const categories = useMemo(
-    () => [...new Set(['General', ...products.map((p) => p.category), ...saved])].sort(),
-    [products, saved]
+    () =>
+      [...new Set(['General', item.category, ...products.map((p) => p.category), ...saved])].sort(),
+    [item.category, products, saved]
   );
   const inCartons = typed.inside !== undefined;
   const setSize = (size: string, weightUnit: BaseUnit) =>
@@ -471,12 +479,12 @@ const TypedFields: React.FC<
       </label>
       <label className={FIELD}>
         {item.isTotal
-          ? 'You paid for all kg'
+          ? 'Price for all kg'
           : item.isLoose
-            ? 'You pay for 1 kg'
+            ? 'Price of 1 kg'
             : inCartons
-              ? 'You pay for a carton'
-              : 'You pay for one'}
+              ? 'Price of a carton'
+              : 'Price of one'}
         <input
           type="text"
           inputMode="decimal"
@@ -495,6 +503,34 @@ const TypedFields: React.FC<
           className={`${BOX} text-right tabular-nums`}
         />
       </label>
+      <label className={FIELD}>
+        Discount on it
+        <input
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          aria-label={`Discount on the price of ${name}`}
+          disabled={saving}
+          value={typed.discount ?? ''}
+          placeholder="₹ 0"
+          onChange={(e) =>
+            /^\d{0,6}(\.\d{0,2})?$/.test(e.target.value) &&
+            onChange(item, {
+              typed: { ...typed, discount: e.target.value },
+              discount: Number(e.target.value),
+            })
+          }
+          className={`${BOX} text-right tabular-nums`}
+        />
+      </label>
+      <p className={FIELD}>
+        You really pay
+        <output className="mt-1 flex h-9 items-center justify-end px-2 text-sm font-semibold tabular-nums text-slate-900">
+          {netPrice(item.price, item.discount) > 0
+            ? formatRupees(netPrice(item.price, item.discount))
+            : '–'}
+        </output>
+      </p>
     </div>
   );
 };

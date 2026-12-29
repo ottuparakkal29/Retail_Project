@@ -20,9 +20,10 @@ export const ProductThumbnail: React.FC<ProductThumbnailProps> = ({
   size = 'md',
   className = '',
 }) => {
-  const [failed, setFailed] = useState(false);
+  // Another photo gets its own try.
+  const [failedSrc, setFailedSrc] = useState('');
 
-  if (!src || failed) {
+  if (!src || failedSrc === src) {
     return (
       <div
         className={`${SIZE_CLASSES[size]} shrink-0 flex items-center justify-center bg-emerald-50 border border-emerald-200/70 text-emerald-700 ${className}`}
@@ -38,7 +39,7 @@ export const ProductThumbnail: React.FC<ProductThumbnailProps> = ({
       src={src}
       alt={alt}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(src)}
       className={`${SIZE_CLASSES[size]} shrink-0 object-cover border border-slate-200 bg-slate-50 ${className}`}
     />
   );

@@ -55,6 +55,12 @@ export interface Product {
   image_url?: string;
 }
 
+/** From this many on, one costs this much. GST included. */
+export interface BulkTier {
+  min_qty: number;
+  unit_price: number;
+}
+
 export interface ProductVariant {
   id: string;
   product_id: string;
@@ -86,6 +92,8 @@ export interface ProductVariant {
   bulk_variant_id?: string | null;
   /** How long a pack stays good. */
   shelf_life_days?: number | null;
+  /** Lower prices for buying many online; null or missing when there are none. */
+  bulk_tiers?: BulkTier[] | null;
   is_active: boolean;
   updated_at: string;
 }

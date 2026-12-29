@@ -1,6 +1,6 @@
 import { createProduct } from '../../api';
-import { SharedBill } from '../../purchasesApi';
-import { BarcodeFormat, BaseUnit, Product, ProductVariant } from '../../types/inventory';
+import { BarcodeDetails, SharedBill } from '../../purchasesApi';
+import { BarcodeFormat, BaseUnit, HsnCode, Product, ProductVariant } from '../../types/inventory';
 import {
   findByBarcode,
   findByCarton,
@@ -18,18 +18,25 @@ import { DraftLine, emptyDraft, NewItem, PurchaseDraft, ScannedItem } from './dr
 const LOW_STOCK = 5;
 export const MAX_NAME = 100;
 
+/** For a box: empty instead of 0. */
+const money = (amount: number) => String(round(amount) || '');
+
 /** A line as one with the price of a single pack, or of 1 kg. */
 function inPacks({ cartonSize, isTotal, boxId: _, ...line }: DraftLine): DraftLine {
+  const shared = (by: number) => ({
+    price: money(Number(line.price) / by),
+    discount: money(Number(line.discount ?? 0) / by),
+  });
   if (isTotal) {
     const all = Number(line.quantity);
-    return { ...line, price: all > 0 ? String(round(Number(line.price) / all) || '') : '' };
+    return { ...line, ...(all > 0 ? shared(all) : { price: '', discount: '' }) };
   }
   const size = sizeIn({ cartonSize });
   if (!(size > 1)) return line;
   return {
     ...line,
     quantity: String(Number(line.quantity) * size || ''),
-    price: String(round(Number(line.price) / size) || ''),
+    ...shared(size),
   };
 }
 
@@ -43,7 +50,9 @@ export function putLine(
   /** The quantity and price are of cartons with this many packs. */
   cartonSize = 1,
   /** The price is for the whole quantity together. */
-  isTotal = false
+  isTotal = false,
+  /** What is taken off the price. */
+  discount = 0
 ): DraftLine[] {
   const inCartons = cartonSize > 1 ? { cartonSize: String(cartonSize) } : {};
   const before = lines.find((line) => line.variantId === variantId);
@@ -54,6 +63,7 @@ export function putLine(
         variantId,
         quantity: String(quantity || ''),
         price: String(price || ''),
+        ...(discount > 0 && { discount: String(discount) }),
         ...inCartons,
         ...(isTotal && { isTotal }),
         scanned,
@@ -67,7 +77,10 @@ export function putLine(
       variantId,
       quantity * cartonSize,
       round(price / cartonSize),
-      scanned
+      scanned,
+      1,
+      false,
+      round(discount / cartonSize)
     );
   }
   const all = Number(before.quantity) + quantity;
@@ -78,20 +91,27 @@ export function putLine(
       variantId,
       quantity,
       isTotal ? round(price / quantity) : price,
-      scanned
+      scanned,
+      1,
+      false,
+      isTotal ? round(discount / quantity) : discount
     );
   // An item added by hand may have no price yet.
-  const average = bothTotal
-    ? round(Number(before.price) + price)
-    : Number(before.price) > 0 && price > 0 && all > 0
-      ? round((Number(before.quantity) * Number(before.price) + quantity * price) / all)
-      : Number(before.price) || price;
+  const mix = (was: number, added: number) =>
+    bothTotal
+      ? round(was + added)
+      : !(Number(before.price) > 0)
+        ? added
+        : price > 0 && all > 0
+          ? round((Number(before.quantity) * was + quantity * added) / all)
+          : was;
   return lines.map((line) =>
     line === before
       ? {
           ...line,
           quantity: String(all || ''),
-          price: String(average || ''),
+          price: money(mix(Number(before.price), price)),
+          discount: money(mix(Number(before.discount ?? 0), discount)),
           scanned: [...(line.scanned ?? []), ...scanned],
         }
       : line
@@ -136,15 +156,19 @@ export function draftFromBill(bill: SharedBill, variants: ProductVariant[]): Pur
     // The seller's carton is the carton of one of the shop's own packs.
     const inside = item.barcode ? findByCarton(variants, item.barcode) : undefined;
     const own = chosen ?? sameCode ?? inside;
+    const standard = Math.max(item.standard_price ?? 0, item.price);
+    const discount = round(standard - item.price);
     if (own) {
       const isCarton = own !== sameCode && item.pack_quantity > 1 && own.pack_quantity === 1;
       draft.lines = putLine(
         draft.lines,
         own.id,
         item.quantity,
-        item.price,
+        standard,
         [scanned],
-        isCarton ? item.pack_quantity : 1
+        isCarton ? item.pack_quantity : 1,
+        false,
+        discount
       );
       continue;
     }
@@ -178,7 +202,8 @@ export function draftFromBill(bill: SharedBill, variants: ProductVariant[]): Pur
       isLoose: item.is_loose,
       category: item.category ?? 'General',
       quantity: item.quantity,
-      price: item.price,
+      price: standard,
+      discount,
       sellingPrice: '',
     });
   }
@@ -232,7 +257,7 @@ const formatOf = (barcode: string): BarcodeFormat =>
   validateBarcode(barcode, 'EAN13').valid ? 'EAN13' : 'CODE128';
 
 /** Barcodes have no spaces and at least four digits; anything else typed is a name. */
-const isBarcode = (text: string) => !/\s/.test(text) && text.replace(/\D/g, '').length >= 4;
+export const isBarcode = (text: string) => !/\s/.test(text) && text.replace(/\D/g, '').length >= 4;
 
 /** Puts an item the shop does not have on the purchase, from its barcode or its name. */
 export function addNewItem(
@@ -282,6 +307,45 @@ export function addNewItem(
   ];
 }
 
+/** Fills in what another shop calls a scanned item, unless its name was typed already. */
+export function fillFromBarcode(
+  item: NewItem,
+  found: BarcodeDetails,
+  hsnCodes: HsnCode[],
+  variants: ProductVariant[]
+): NewItem {
+  if (item.name || !item.typed) return item;
+  const hsn = hsnCodes.find((code) => code.hsn_code === found.hsn_code);
+  const size = String(found.weight_value);
+  const isCarton = found.pack_quantity > 1;
+  const isLoose = found.is_loose;
+  return {
+    ...item,
+    name: found.name.slice(0, MAX_NAME),
+    category: found.category ?? item.category,
+    hsnCode: hsn?.hsn_code ?? null,
+    gstRate: hsn?.gst_rate ?? null,
+    label: isLoose ? 'Loose, 1 kg' : sizeLabel(size, found.weight_unit),
+    weightValue: found.weight_value,
+    weightUnit: found.weight_unit,
+    shelfLifeDays: found.shelf_life_days,
+    ...(isLoose && { isLoose, isTotal: true, isBranded: false }),
+    ...(isCarton && {
+      packQuantity: found.pack_quantity,
+      asSingles: true,
+      // The scanned code is the carton's own.
+      singleBarcode: generateEan13(
+        new Set([...variants.map((v) => v.barcode_value), item.barcode])
+      ),
+    }),
+    typed: {
+      ...item.typed,
+      size,
+      ...(isCarton && { inside: String(found.pack_quantity) }),
+    },
+  };
+}
+
 /** The draft with a new item counted as one the shop has, which can be a pack of its carton. */
 export const asOwnItem = (
   draft: PurchaseDraft,
@@ -308,7 +372,8 @@ export const asOwnItem = (
             },
           ],
       item.asSingles && inside === 1 ? item.packQuantity : 1,
-      item.isTotal
+      item.isTotal,
+      item.discount
     ),
     variantId,
     item.expiresOn
@@ -343,13 +408,22 @@ export function lineAsSingles(
   product: Product,
   variants: ProductVariant[]
 ): Partial<PurchaseDraft> {
-  const { quantity, price, expiresOn, scanned = [] } = line;
+  const { quantity, price, discount = '', expiresOn, scanned = [] } = line;
   const others = draft.lines.filter((other) => other !== line);
   const pack = packInside(box, variants);
   if (pack) {
     const isAlone = !others.some(({ variantId }) => variantId === pack.id);
     const lines = withExpiry(
-      putLine(others, pack.id, Number(quantity), Number(price), scanned, box.pack_quantity),
+      putLine(
+        others,
+        pack.id,
+        Number(quantity),
+        Number(price),
+        scanned,
+        box.pack_quantity,
+        false,
+        Number(discount)
+      ),
       pack.id,
       expiresOn
     );
@@ -382,9 +456,10 @@ export function lineAsSingles(
         category: product.category,
         quantity: Number(quantity),
         price: Number(price),
+        discount: Number(discount),
         expiresOn,
         sellingPrice: '',
-        typed: { size, quantity, price, inside: String(box.pack_quantity) },
+        typed: { size, quantity, price, discount, inside: String(box.pack_quantity) },
       },
     ],
   };

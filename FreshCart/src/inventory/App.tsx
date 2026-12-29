@@ -22,6 +22,7 @@ import {
   FinishedBill,
   setBillCustomer,
   setBillDiscount,
+  changeProductImage,
   createProduct,
   StockChange,
   deleteProducts,
@@ -582,14 +583,26 @@ function Dashboard({
         : { title: 'Buying price removed', description: name };
     });
 
-  const handleCodesSaved = (variant: ProductVariant) => {
+  /** Rejects when it was not saved; the dialog then says why. */
+  const handleChangePhoto = async (product: Product, photo: Blob) => {
+    const image_url = await changeProductImage(shop.id, product.id, photo);
+    // Makes a refresh that started before the change get ignored.
+    refreshId.current++;
+    setStore((prev) => ({
+      ...prev,
+      products: prev.products.map((p) => (p.id === product.id ? { ...p, image_url } : p)),
+    }));
+    addToast({ type: 'success', title: 'Photo saved', description: product.name });
+  };
+
+  const showSaved = (title: string) => (variant: ProductVariant) => {
     setStore((prev) => ({
       ...prev,
       variants: prev.variants.map((v) => (v.id === variant.id ? variant : v)),
     }));
     addToast({
       type: 'success',
-      title: 'Barcodes saved',
+      title,
       description: `${productName(variant)} (${variant.label})`,
     });
   };
@@ -808,8 +821,10 @@ function Dashboard({
               onSetPrice={handleSetPrice}
               onSetCost={handleSetCost}
               onSetGst={handleSetGst}
+              onChangePhoto={handleChangePhoto}
               shopType={shop.type}
-              onCodesSaved={handleCodesSaved}
+              onCodesSaved={showSaved('Barcodes saved')}
+              onBulkPriceSaved={showSaved('Bulk price saved')}
               expiryLots={store.expiryLots}
               onExpiryChanged={async (stockChange) => {
                 if (stockChange) showStockChanges([stockChange]);

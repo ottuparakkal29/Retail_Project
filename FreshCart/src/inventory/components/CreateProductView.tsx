@@ -39,6 +39,8 @@ import { HsnPicker } from './HsnPicker';
 import { TaxInclusiveToggle } from './ProductGst';
 import { ProductImagePicker } from './ProductImagePicker';
 import { ProductThumbnail } from './ProductThumbnail';
+import { savedTiers, TierDraft, tierProblem, tierUnit } from '../utils/bulkTiers';
+import { BulkTierFields } from './BulkTierFields';
 import { ScanToAddStock } from './ScanToAddStock';
 
 interface VariantDraft {
@@ -61,6 +63,7 @@ interface VariantDraft {
   cartonBarcode: string;
   cartonQuantity: string;
   shelfLifeDays: string;
+  bulkTiers: TierDraft[];
 }
 
 interface CreateProductViewProps {
@@ -100,7 +103,13 @@ const WEIGHT_PRESETS: VariantPreset[] = [
   { label: '2kg', value: 2, unit: 'kg' },
   { label: '5kg', value: 5, unit: 'kg' },
 ];
-const NO_CARTON = { cartonBarcode: '', cartonQuantity: '', shelfLifeDays: '' };
+const NO_CARTON = { cartonBarcode: '', cartonQuantity: '', shelfLifeDays: '', bulkTiers: [] };
+
+const tierUnitOf = (draft: Pick<VariantDraft, 'cartonQuantity' | 'packQuantity'>) =>
+  tierUnit({
+    carton_quantity: Number(draft.cartonQuantity) || null,
+    pack_quantity: Number(draft.packQuantity) || 1,
+  });
 const BOX_PRESET: VariantPreset = { label: 'Box of 50', value: 1, unit: 'unit', packQuantity: 50 };
 
 export const CreateProductView: React.FC<CreateProductViewProps> = ({
@@ -413,6 +422,12 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
       if (d.shelfLifeDays && (!Number.isInteger(days) || days < 1 || days > 3650)) {
         errs.push('The days it stays good must be 1 to 3650.');
       }
+      const usual = parseFloat(d.priceRupees);
+      if (d.bulkTiers.length > 0 && usual > 0) {
+        const withGst = calculateItemGst({ price: usual, gstRate: gstRate ?? 0, isTaxInclusive });
+        const found = tierProblem(d.bulkTiers, tierUnitOf(d), withGst.total);
+        if (found) errs.push(found);
+      }
       if (isBranded && isOwnBarcode(d.barcodeValue) && !scannedCodes.has(d.barcodeValue.trim())) {
         errs.push('Scan the barcode printed on the branded item.');
       }
@@ -424,7 +439,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
     }
 
     return { hasError, rowErrors, nameError: !name.trim() ? 'Product name is required.' : '' };
-  }, [name, drafts, existingBarcodes, variants, isBranded, scannedCodes]);
+  }, [name, drafts, existingBarcodes, variants, isBranded, scannedCodes, gstRate, isTaxInclusive]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -467,6 +482,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
       carton_quantity: d.cartonQuantity ? Number(d.cartonQuantity) : null,
       shelf_life_days: d.shelfLifeDays ? Number(d.shelfLifeDays) : null,
       is_branded: isBranded,
+      bulk_tiers: d.bulkTiers.length > 0 ? savedTiers(d.bulkTiers, tierUnitOf(d)) : null,
       is_active: true,
       updated_at: now,
     }));
@@ -1151,6 +1167,24 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
                             className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
                           />
                         </div>
+
+                        {shopType !== 'retailer' && (
+                          <div className="col-span-2 sm:col-span-6">
+                            <p className="mb-1.5 text-xs font-medium text-slate-700">
+                              Bulk price with GST{' '}
+                              <span className="font-normal text-slate-500">
+                                (optional, for online orders)
+                              </span>
+                            </p>
+                            <BulkTierFields
+                              name={`variant ${index + 1}`}
+                              drafts={draft.bulkTiers}
+                              unit={tierUnitOf(draft)}
+                              usual={gst?.total ?? 0}
+                              onChange={(bulkTiers) => updateDraft(draft.draftId, { bulkTiers })}
+                            />
+                          </div>
+                        )}
                       </div>
 
                       {/* Right inline SVG barcode preview */}

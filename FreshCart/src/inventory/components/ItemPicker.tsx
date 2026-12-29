@@ -2,6 +2,7 @@ import React, { useId, useMemo, useRef, useState } from 'react';
 
 import { Product, ProductVariant } from '../types/inventory';
 import { formatKg, formatRupees } from '../utils/format';
+import { ProductThumbnail } from './ProductThumbnail';
 
 interface ItemPickerProps {
   products: Product[];
@@ -12,6 +13,8 @@ interface ItemPickerProps {
   onPick: (variant: ProductVariant) => void;
   /** Enter was pressed on something that matches no item, for example a full barcode. */
   onEnterCode: (code: string) => void;
+  /** Already typed when it appears. */
+  initialText?: string;
   /** Also offers to add what was typed as a new item, through onEnterCode. */
   canAddNew?: boolean;
 }
@@ -33,12 +36,13 @@ export const ItemPicker: React.FC<ItemPickerProps> = ({
   inputRef,
   onPick,
   onEnterCode,
+  initialText = '',
   canAddNew = false,
 }) => {
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
-  const [text, setText] = useState('');
-  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(initialText);
+  const [open, setOpen] = useState(initialText !== '');
   const [active, setActive] = useState(0);
   const query = text.trim().toLowerCase();
 
@@ -155,7 +159,8 @@ export const ItemPicker: React.FC<ItemPickerProps> = ({
                 index === active ? 'bg-[#F0FDF4]' : ''
               }`}
             >
-              <span className="min-w-0">
+              <ProductThumbnail src={product.image_url} alt="" size="sm" />
+              <span className="min-w-0 flex-1">
                 <span className="block break-words text-[13px] font-medium text-slate-900">
                   {product.name}
                 </span>

@@ -9,6 +9,7 @@ import { ProductThumbnail } from '@/inventory/components/ProductThumbnail';
 import { formatTimestamp } from '@/inventory/utils/format';
 import { orderHistory, orderSteps } from '@/inventory/utils/orderSteps';
 import {
+  bulkSaving,
   customerStatus,
   isOpenOrder,
   Order,
@@ -282,6 +283,11 @@ function Details({ order, photos }: Pick<MyOrderCardProps, 'order' | 'photos'>) 
                   <span className="font-semibold text-slate-900">Qty {item.quantity}</span>
                   {item.bulk_note && ` (${item.bulk_note})`}
                 </p>
+                {bulkSaving(item) > 0 && (
+                  <p className="text-xs font-medium tabular-nums text-emerald-700">
+                    Bulk price: you saved {formatRupees(bulkSaving(item))}
+                  </p>
+                )}
               </div>
               <span className="shrink-0 text-sm font-medium tabular-nums text-slate-900">
                 {formatRupees(item.total_price)}

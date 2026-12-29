@@ -4,7 +4,10 @@ export interface DraftLine {
   variantId: string;
   // As typed.
   quantity: string;
+  /** The supplier's usual price. */
   price: string;
+  /** What the supplier takes off that price. Missing or empty when there is none. */
+  discount?: string;
   /**
    * As typed: how many packs are in a carton. The quantity and price are then of cartons, while
    * the packs go into stock one by one. Missing when they are of single packs.
@@ -55,15 +58,17 @@ export interface NewItem extends ScannedItem {
   isLoose?: boolean;
   category: string;
   quantity: number;
-  /** What the shop paid for one. GST is included as in the rest of the purchase. */
+  /** The supplier's usual price of one. GST is included as in the rest of the purchase. */
   price: number;
+  /** What the supplier takes off that price. */
+  discount?: number;
   /** The price is for the whole quantity together. */
   isTotal?: boolean;
   expiresOn?: string;
   /** As typed. */
   sellingPrice: string;
   /** Only for an item added by hand: its boxes as typed. */
-  typed?: { size: string; quantity: string; price: string; inside?: string };
+  typed?: { size: string; quantity: string; price: string; discount?: string; inside?: string };
 }
 
 export interface PurchaseDraft {

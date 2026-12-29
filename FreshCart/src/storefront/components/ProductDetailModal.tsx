@@ -15,6 +15,7 @@ import { DELIVERY_SLOTS, FREE_DELIVERY_THRESHOLD } from '@/lib/orders';
 import { formatAddress } from '../data/addresses';
 import { AddressBook } from '../data/useAddressBook';
 import { Product, Shop } from '../types/store';
+import { bulkOffers, lineTotal } from '../data/bulkPrice';
 import { formatRupees } from '../data/mockStoreData';
 import { ProductVisual } from './ProductVisual';
 
@@ -86,8 +87,9 @@ export function ProductDetailModal({
   const isOutOfStock = stock === 0;
   const isLowStock = !isOutOfStock && stock <= LOW_STOCK_THRESHOLD;
   const description = product.description?.trim();
-  const lineTotal = activeVariant.price * quantity;
-  const shopTotal = shopTotalInCart + (isOutOfStock ? 0 : lineTotal);
+  const linePrice = lineTotal(activeVariant, quantity);
+  const offers = bulkOffers(activeVariant);
+  const shopTotal = shopTotalInCart + (isOutOfStock ? 0 : linePrice);
   const missingForFree = Math.max(0, FREE_DELIVERY_THRESHOLD - shopTotal);
   const { addresses, selected } = addressBook;
 
@@ -245,6 +247,23 @@ export function ProductDetailModal({
                 </div>
               </div>
 
+              {offers.length > 0 && (
+                <ul
+                  aria-label="Bulk prices"
+                  className="space-y-1 rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] px-[14px] py-2.5 text-[13px] tabular-nums text-[#14532D]"
+                >
+                  {offers.map(({ lots, price }) => (
+                    <li key={lots} className="flex flex-wrap justify-between gap-x-3">
+                      <span className="font-medium">Buy {lots} or more</span>
+                      <span>
+                        <strong className="font-bold">{formatRupees(price)}</strong> each, save{' '}
+                        {formatRupees(Math.round((activeVariant.price - price) * 100) / 100)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
               <dl className="mt-1 grid grid-cols-3 divide-x divide-[#E5E7EB] rounded-xl bg-[#F6F8F7] py-2.5">
                 {facts.map(({ label, value, suffix }) => (
                   <div key={label} className="min-w-0 px-3 sm:px-[14px]">
@@ -384,7 +403,7 @@ export function ProductDetailModal({
           >
             {isOutOfStock
               ? 'Out of Stock'
-              : `Add to Cart — ${formatRupees(lineTotal)}`}
+              : `Add to Cart — ${formatRupees(linePrice)}`}
           </button>
         </div>
       </div>

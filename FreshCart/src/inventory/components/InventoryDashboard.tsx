@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   CalendarClock,
+  Camera,
   ChevronDown,
   ChevronRight,
   Pencil,
@@ -20,17 +21,20 @@ import {
   TransactionReason,
 } from '../types/inventory';
 import { bulkLot } from '../utils/bulk';
+import { tierDrafts, tierUnit } from '../utils/bulkTiers';
 import { formatKg, formatRupees, getStockStatus } from '../utils/format';
 import { calculateItemGst } from '../utils/gst';
 import { marginOf, profitOn } from '../utils/profit';
 import { ShopType, StockChange } from '../api';
 import { ExpiryLot } from '../expiryApi';
 import { expiryByItem, expiryText, SOON_DAYS } from '../utils/expiry';
+import { BulkPriceDialog } from './BulkPriceDialog';
 import { CodesDialog } from './CodesDialog';
 import { DeleteProductsModal } from './DeleteProductsModal';
 import { EditableNumber } from './EditableNumber';
 import { ExpiryDialog } from './ExpiryDialog';
 import { ProductGst } from './ProductGst';
+import { ProductPhotoDialog } from './ProductPhotoDialog';
 import { ProductThumbnail } from './ProductThumbnail';
 import { StockStatusLabel } from './StockStatusLabel';
 
@@ -44,14 +48,26 @@ interface InventoryDashboardProps {
   /** 0 removes it. */
   onSetCost: (variantId: string, cost: number) => Promise<boolean>;
   onSetGst: (productId: string, hsnCode: string, isTaxInclusive: boolean) => Promise<boolean>;
+  /** Rejects when it could not be saved. */
+  onChangePhoto: (product: Product, photo: Blob) => Promise<void>;
   hsnCodes: HsnCode[];
   shopType: ShopType;
   onCodesSaved: (variant: ProductVariant) => void;
+  onBulkPriceSaved: (variant: ProductVariant) => void;
   expiryLots: ExpiryLot[];
   onExpiryChanged: (change: StockChange | null) => Promise<void>;
   onDeleteProducts: (productIds: string[]) => Promise<boolean>;
   onOpenPrintModal: (items: PrintableLabelItem[]) => void;
   onNavigateCreate: () => void;
+}
+
+/** The first bulk price, for example "5+ cartons: ₹3,000". */
+function bulkText(variant: ProductVariant) {
+  const unit = tierUnit(variant);
+  const [first] = tierDrafts(variant.bulk_tiers, unit);
+  return first
+    ? `${first.from}+ ${unit.name}s: ${formatRupees(Number(first.price))}`
+    : '+ Bulk price';
 }
 
 type StatusFilter = 'ALL' | StockStatus;
@@ -64,9 +80,11 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   onSetPrice,
   onSetCost,
   onSetGst,
+  onChangePhoto,
   hsnCodes,
   shopType,
   onCodesSaved,
+  onBulkPriceSaved,
   expiryLots,
   onExpiryChanged,
   onDeleteProducts,
@@ -76,9 +94,15 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   const [codesVariantId, setCodesVariantId] = useState('');
   const codesVariant = variants.find((v) => v.id === codesVariantId);
   const closeCodes = useCallback(() => setCodesVariantId(''), []);
+  const [bulkVariantId, setBulkVariantId] = useState('');
+  const bulkVariant = variants.find((v) => v.id === bulkVariantId);
+  const closeBulk = useCallback(() => setBulkVariantId(''), []);
   const [expiryVariantId, setExpiryVariantId] = useState('');
   const expiryVariant = variants.find((v) => v.id === expiryVariantId);
   const closeExpiry = useCallback(() => setExpiryVariantId(''), []);
+  const [photoProductId, setPhotoProductId] = useState('');
+  const photoProduct = products.find((p) => p.id === photoProductId);
+  const closePhoto = useCallback(() => setPhotoProductId(''), []);
   const [expiringOnly, setExpiringOnly] = useState(false);
   const expiry = useMemo(() => expiryByItem(expiryLots), [expiryLots]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -621,7 +645,17 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                   {/* Expanded Variants Table */}
                   {isExpanded && (
                     <div className="border-t border-slate-100 bg-slate-50/40 overflow-x-auto">
-                      <ProductGst product={product} hsnCodes={hsnCodes} onSave={onSetGst} />
+                      <ProductGst product={product} hsnCodes={hsnCodes} onSave={onSetGst}>
+                        <button
+                          type="button"
+                          onClick={() => setPhotoProductId(product.id)}
+                          aria-label={`${product.image_url ? 'Change' : 'Add'} photo of ${product.name}`}
+                          className="inline-flex items-center gap-1.5 py-1 font-medium text-emerald-700 hover:text-emerald-900"
+                        >
+                          <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                          {product.image_url ? 'Change photo' : 'Add photo'}
+                        </button>
+                      </ProductGst>
                       <table className="w-full min-w-[960px] text-left border-collapse border-t border-slate-200/80">
                         <thead>
                           <tr className="border-b border-slate-200/80 text-xs font-medium text-slate-500">
@@ -734,6 +768,16 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                       ? `Customer pays ${formatRupees(variant.price_rupees)}`
                                       : 'With GST'}
                                   </p>
+                                  {variant.price_rupees > 0 && (shopType !== 'retailer' || !!variant.bulk_tiers) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setBulkVariantId(variant.id)}
+                                      aria-label={`Bulk price of ${product.name}, ${variant.label}`}
+                                      className="px-1.5 font-sans text-xs font-medium text-emerald-700 hover:text-emerald-900 hover:underline"
+                                    >
+                                      {bulkText(variant)}
+                                    </button>
+                                  )}
                                 </td>
                                 <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap">
                                   <EditableNumber
@@ -911,6 +955,19 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
           shopType={shopType}
           onClose={closeCodes}
           onSaved={onCodesSaved}
+        />
+      )}
+
+      {photoProduct && (
+        <ProductPhotoDialog product={photoProduct} onSave={onChangePhoto} onClose={closePhoto} />
+      )}
+
+      {bulkVariant && (
+        <BulkPriceDialog
+          productName={products.find((p) => p.id === bulkVariant.product_id)?.name ?? 'Item'}
+          variant={bulkVariant}
+          onClose={closeBulk}
+          onSaved={onBulkPriceSaved}
         />
       )}
 
