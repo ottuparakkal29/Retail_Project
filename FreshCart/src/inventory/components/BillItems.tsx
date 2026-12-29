@@ -6,6 +6,7 @@ import { BillLine, formatAmount } from '../utils/bill';
 import { ItemExpiry } from '../utils/expiry';
 import { formatKg } from '../utils/format';
 import { ItemPicker } from './ItemPicker';
+import { ProductThumbnail } from './ProductThumbnail';
 import { NumberBox } from './NumberBox';
 
 interface BillItemsProps {
@@ -149,7 +150,9 @@ const ItemRow: React.FC<
   return (
     <li className={`${ROW} gap-y-2 py-2.5`}>
       <span className="hidden text-xs tabular-nums text-slate-500 md:block">{number}</span>
-      <div className="col-span-2 min-w-0 md:col-span-1">
+      <div className="col-span-2 flex min-w-0 items-start gap-2.5 md:col-span-1">
+        <ProductThumbnail src={product?.image_url} alt="" size="sm" />
+        <div className="min-w-0 flex-1">
         <p className="break-words text-[13px] font-semibold text-slate-900">{name}</p>
         <p className="break-words text-[11px] text-slate-500">
           {variant.label} · <span className="font-mono">{variant.barcode_value}</span>
@@ -168,6 +171,7 @@ const ItemRow: React.FC<
             {expired === 1 ? 'has' : 'have'} expired. Check the date.
           </p>
         )}
+        </div>
       </div>
       <p className="col-span-2 text-[11px] leading-4 text-slate-600 max-md:row-start-2 md:col-span-1">
         <span className="font-mono md:block">{product?.hsn_code ?? 'No HSN'}</span>

@@ -32,10 +32,12 @@ interface ProductGstProps {
   hsnCodes: HsnCode[];
   /** Resolves to true when saved. */
   onSave: (productId: string, hsnCode: string, isTaxInclusive: boolean) => Promise<boolean>;
+  /** Shown after the GST while it is not being edited. */
+  children?: React.ReactNode;
 }
 
 /** Shows a product's GST in the inventory table and lets the shop change it. */
-export const ProductGst: React.FC<ProductGstProps> = ({ product, hsnCodes, onSave }) => {
+export const ProductGst: React.FC<ProductGstProps> = ({ product, hsnCodes, onSave, children }) => {
   // null while not editing.
   const [draft, setDraft] = useState<{ hsn: string | null; inclusive: boolean } | null>(null);
   const [problem, setProblem] = useState('');
@@ -65,6 +67,7 @@ export const ProductGst: React.FC<ProductGstProps> = ({ product, hsnCodes, onSav
           <Pencil className="h-3 w-3" aria-hidden="true" />
           {isSet ? 'Edit GST' : 'Set GST'}
         </button>
+        {children}
       </div>
     );
   }

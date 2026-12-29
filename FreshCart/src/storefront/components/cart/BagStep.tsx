@@ -3,6 +3,7 @@ import { ArrowRight, Minus, Plus, Store, Tag, Trash2, Truck } from 'lucide-react
 
 import { Bill, Coupon, FREE_DELIVERY_THRESHOLD } from '@/lib/orders';
 
+import { bulkOffers, lineSaving } from '../../data/bulkPrice';
 import { formatRupees } from '../../data/mockStoreData';
 import { Product, Shop, WeightVariant } from '../../types/store';
 import { ProductVisual } from '../ProductVisual';
@@ -135,9 +136,15 @@ export function BagStep({
                   </div>
                   <div className="text-right tabular-nums">
                     <p className="text-sm font-bold text-[#111827]">{formatRupees(linePrice)}</p>
-                    <p className="text-[11px] text-[#6B7280]">{formatRupees(variant.price)} each</p>
+                    <p className="text-[11px] text-[#6B7280]">
+                      {lineSaving(variant, quantity) > 0 && (
+                        <s aria-label="Usual price">{formatRupees(variant.price)}</s>
+                      )}{' '}
+                      {formatRupees(Math.round((linePrice / quantity) * 100) / 100)} each
+                    </p>
                   </div>
                 </div>
+                <BulkHint variant={variant} quantity={quantity} />
               </div>
             </li>
           ))}
@@ -281,5 +288,18 @@ export function BagStep({
         </button>
       </div>
     </>
+  );
+}
+
+/** What the bulk price saves, or how many more are needed for the next one. */
+function BulkHint({ variant, quantity }: { variant: WeightVariant; quantity: number }) {
+  const saving = lineSaving(variant, quantity);
+  const next = bulkOffers(variant).find(({ lots }) => lots > quantity && lots <= variant.stock);
+  if (saving <= 0 && !next) return null;
+  return (
+    <p className="mt-2 rounded-lg bg-[#F0FDF4] px-2.5 py-1.5 text-[11px] font-medium tabular-nums text-[#15803D]">
+      {saving > 0 && `Bulk price: you save ${formatRupees(saving)}. `}
+      {next && `Add ${next.lots - quantity} more to pay ${formatRupees(next.price)} each.`}
+    </p>
   );
 }

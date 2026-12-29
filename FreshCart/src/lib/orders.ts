@@ -57,6 +57,8 @@ export interface OrderItem {
   variant_label: string | null;
   quantity: number;
   total_price: number;
+  /** The usual price of one, when it was sold at a bulk price. */
+  standard_unit_price?: number | null;
   /** Missing on orders from before GST was recorded. */
   gst_rate?: number | null;
   hsn_code?: string | null;
@@ -384,6 +386,15 @@ export function customerStatus(order: Order): { label: string; detail: string } 
       return { label: 'Cancelled', detail: 'You cancelled this order.' };
   }
 }
+
+/** What a bulk price saved on an item; 0 without one. */
+export const bulkSaving = (item: OrderItem) =>
+  item.standard_unit_price
+    ? Math.max(
+        Math.round((item.standard_unit_price * item.quantity - item.total_price) * 100) / 100,
+        0
+      )
+    : 0;
 
 /** Every charge on top of the items, for a bill. A discount is negative. */
 export function orderCharges(

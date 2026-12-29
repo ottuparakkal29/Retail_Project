@@ -27,6 +27,8 @@ export interface PurchaseItem {
   is_loose?: boolean;
   /** Without a time. Missing when it was not given. */
   expires_on?: string;
+  /** What the supplier took off the usual price, for all of it with GST. */
+  discount?: number;
 }
 
 export interface Purchase {
@@ -77,6 +79,8 @@ export interface NewPurchaseData {
     variantId: string;
     quantity: number;
     price: number;
+    /** Taken off that price. */
+    discount?: number;
     priceFor?: number;
     isTotal?: boolean;
     expiresOn?: string;
@@ -110,6 +114,8 @@ export interface SharedBillItem {
   quantity: number;
   /** What was paid for one, with GST and after discounts. */
   price: number;
+  /** Before discounts. Missing before the newest SQL file is run. */
+  standard_price?: number | null;
 }
 
 export interface SharedBill {
@@ -126,6 +132,24 @@ export interface SharedBill {
 
 export async function readSharedBill(code: string): Promise<SharedBill> {
   const { data, error } = await supabase.rpc('read_shared_bill', { p_code: code });
+  if (error) throw error;
+  return data;
+}
+
+/** How another approved shop describes the item with a barcode. */
+export interface BarcodeDetails {
+  name: string;
+  category: string | null;
+  hsn_code: string | null;
+  weight_value: number;
+  weight_unit: BaseUnit;
+  pack_quantity: number;
+  is_loose: boolean;
+  shelf_life_days: number | null;
+}
+
+export async function lookupBarcode(barcode: string): Promise<BarcodeDetails | null> {
+  const { data, error } = await supabase.rpc('lookup_global_barcode', { p_barcode: barcode });
   if (error) throw error;
   return data;
 }
@@ -197,10 +221,11 @@ export async function savePurchase(purchase: NewPurchaseData) {
     p_bill_date: purchase.billDate,
     p_prices_with_gst: purchase.pricesWithGst,
     p_items: purchase.items.map(
-      ({ variantId, quantity, price, priceFor = 1, isTotal, expiresOn }) => ({
+      ({ variantId, quantity, price, discount = 0, priceFor = 1, isTotal, expiresOn }) => ({
         variant_id: variantId,
         quantity,
         price,
+        ...(discount > 0 && { discount }),
         ...(isTotal ? { is_total: true } : priceFor > 1 && { price_for: priceFor }),
         ...(expiresOn && { expires_on: expiresOn }),
       })

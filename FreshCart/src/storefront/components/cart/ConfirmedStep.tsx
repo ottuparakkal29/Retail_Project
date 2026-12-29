@@ -1,7 +1,7 @@
 import { ReactNode, useState } from 'react';
 import { Check, CircleCheck, Copy, Package } from 'lucide-react';
 
-import { customerStatus, Order, OrderStatus, slotText } from '@/lib/orders';
+import { bulkSaving, customerStatus, Order, OrderStatus, slotText } from '@/lib/orders';
 
 import { formatRupees } from '../../data/mockStoreData';
 import { BillLines } from './BillLines';
@@ -240,6 +240,11 @@ function PlacedOrder({ order, children }: { order: Order; children: ReactNode })
                   )}
                   {item.bulk_note && (
                     <span className={`mt-0.5 block ${META}`}>{item.bulk_note}</span>
+                  )}
+                  {bulkSaving(item) > 0 && (
+                    <span className="mt-0.5 block text-[11px] font-medium text-[#15803D]">
+                      Bulk price: you saved {formatRupees(bulkSaving(item))}
+                    </span>
                   )}
                 </span>
                 <span className="font-semibold tabular-nums text-[#111827]">

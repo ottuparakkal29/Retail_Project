@@ -24,6 +24,10 @@ export interface WeightVariant {
   stock: number;
   /** How many packs, or kg of loose goods, are in one lot. */
   lotSize: number;
+  /** The usual price of one of those. */
+  basePrice: number;
+  /** From so many of them on, one costs less. */
+  tiers: { min_qty: number; unit_price: number }[];
   /** Price per kg or litre, when the pack is sold by weight or volume. */
   unitPrice?: { price: number; per: 'kg' | 'L' | 'pack' };
 }

@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { ExpiryLot, loadExpiryLots } from './expiryApi';
 import {
   BillItem,
+  BulkTier,
   HsnCode,
   InventoryTransaction,
   OpenBill,
@@ -97,6 +98,9 @@ interface ProductRow {
   categories: { name: string } | null;
 }
 
+const imageUrl = (path: string) =>
+  supabase.storage.from(IMAGE_BUCKET).getPublicUrl(path).data.publicUrl;
+
 function toProduct(row: ProductRow, hsnCodes: HsnCode[]): Product {
   return {
     id: row.id,
@@ -110,9 +114,7 @@ function toProduct(row: ProductRow, hsnCodes: HsnCode[]): Product {
     is_tax_inclusive: row.is_tax_inclusive ?? true,
     is_active: row.is_active,
     created_at: row.created_at,
-    image_url: row.image_path
-      ? supabase.storage.from(IMAGE_BUCKET).getPublicUrl(row.image_path).data.publicUrl
-      : undefined,
+    image_url: row.image_path ? imageUrl(row.image_path) : undefined,
   };
 }
 
@@ -205,6 +207,16 @@ export async function setCost(variantId: string, cost: number) {
   const { data, error } = await supabase.rpc('set_variant_cost', {
     p_variant_id: variantId,
     p_cost: cost,
+  });
+  if (error) throw error;
+  return data as ProductVariant;
+}
+
+/** Replaces the bulk prices of an item. None removes them. */
+export async function setBulkTiers(variantId: string, tiers: BulkTier[]) {
+  const { data, error } = await supabase.rpc('set_bulk_tiers', {
+    p_variant_id: variantId,
+    p_tiers: tiers,
   });
   if (error) throw error;
   return data as ProductVariant;
@@ -437,6 +449,40 @@ export async function setProductImage(productId: string, imagePath: string) {
   if (error) throw error;
   // Access rules make a blocked update succeed with no rows.
   if (data.length === 0) throw new Error('The photo could not be linked to the product.');
+}
+
+/** Gives a product another photo, or its first one. Returns the link to it. */
+export async function changeProductImage(businessId: string, productId: string, image: Blob) {
+  const { data: before, error } = await supabase
+    .from('products')
+    .select('image_path')
+    .eq('id', productId)
+    .maybeSingle();
+  if (error) throw error;
+  const path = await uploadProductImage(businessId, image);
+  try {
+    await setProductImage(productId, path);
+  } catch (failure) {
+    await removeUnusedImage(businessId, path);
+    throw failure;
+  }
+  await removeUnusedImage(businessId, before?.image_path);
+  return imageUrl(path);
+}
+
+/** Deletes a photo that this shop uploaded, unless a product of any shop still shows it. */
+async function removeUnusedImage(businessId: string, path?: string | null) {
+  if (!path?.startsWith(`${businessId}/`)) return;
+  // A photo left behind does no harm, so nothing here is reported.
+  try {
+    const { data, error } = await supabase
+      .from('products')
+      .select('id')
+      .eq('image_path', path)
+      .limit(1);
+    if (error || data.length > 0) return;
+    await supabase.storage.from(IMAGE_BUCKET).remove([path]);
+  } catch {}
 }
 
 /**

@@ -8,6 +8,7 @@ import { cartBill, Coupon, loadCoupons, Order, OrderRequest, placeOrder } from '
 
 import { Account } from '../data/account';
 import { formatAddress } from '../data/addresses';
+import { lineTotal } from '../data/bulkPrice';
 import { formatRupees } from '../data/mockStoreData';
 import { AddressBook } from '../data/useAddressBook';
 import { CartItem, Catalog } from '../types/store';
@@ -150,7 +151,7 @@ export function CartDrawerModal({
     const variant = product?.variants.find((v) => v.id === item.variantId);
     const shop = catalog.shops.find((s) => s.id === product?.shopId);
     if (!product || !variant || !shop) return [];
-    const linePrice = variant.price * item.quantity;
+    const linePrice = lineTotal(variant, item.quantity);
     return [{ product, variant, shop, quantity: item.quantity, linePrice }];
   });
   const totalUnits = items.reduce((sum, item) => sum + item.quantity, 0);

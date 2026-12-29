@@ -1,6 +1,7 @@
 import { Minus, Plus } from 'lucide-react';
 import { Product, Shop } from '../types/store';
 import { formatRupees } from '../data/mockStoreData';
+import { bulkOffers } from '../data/bulkPrice';
 import { ProductVisual } from './ProductVisual';
 
 interface ProductCardProps {
@@ -30,6 +31,7 @@ export function ProductCard({
     product.variants[0];
 
   const isOutOfStock = activeVariant.stock === 0;
+  const [offer] = bulkOffers(activeVariant);
 
   return (
     <article className="group flex h-full flex-col overflow-hidden rounded-xl border border-[#E5E7EB] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-[#A7F3D0] hover:shadow-[0_10px_28px_-12px_rgba(20,83,45,0.16)]">
@@ -106,6 +108,11 @@ export function ProductCard({
             <div className="text-[17px] font-bold leading-none tabular-nums text-[#111827]">
               {formatRupees(activeVariant.price)}
             </div>
+            {offer && (
+              <div className="mt-1 text-[11px] font-semibold tabular-nums text-[#15803D]">
+                {offer.lots}+ at {formatRupees(offer.price)} each
+              </div>
+            )}
             {!isOutOfStock && (
               <div className="mt-1 whitespace-nowrap text-[11px] tabular-nums text-[#6B7280]">
                 {activeVariant.stock} left

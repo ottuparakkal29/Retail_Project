@@ -63,6 +63,7 @@ export const PurchaseDialog: React.FC<PurchaseDialogProps> = ({
     }
   };
 
+  const saved = purchase.items.reduce((sum, item) => sum + (item.discount ?? 0), 0);
   return (
     <Dialog
       title={purchase.supplier_name}
@@ -90,6 +91,11 @@ export const PurchaseDialog: React.FC<PurchaseDialogProps> = ({
                 {item.quantity} × {formatRupees(item.cost)}
                 {item.gst_rate !== null && ` · ${item.gst_rate}% GST`}
               </p>
+              {!!item.discount && (
+                <p className="text-xs font-medium tabular-nums text-emerald-700">
+                  Discount -{formatRupees(item.discount)}
+                </p>
+              )}
               {item.expires_on && (
                 <p className="text-xs tabular-nums text-slate-500">
                   Expiry date {formatBillDate(item.expires_on)}
@@ -103,6 +109,12 @@ export const PurchaseDialog: React.FC<PurchaseDialogProps> = ({
         ))}
       </ul>
       <dl className="mt-3 space-y-1.5 text-[13px] tabular-nums">
+        {saved > 0 && (
+          <div className="flex justify-between font-medium text-emerald-700">
+            <dt>Discount you got</dt>
+            <dd>-₹{formatAmount(saved)}</dd>
+          </div>
+        )}
         <div className="flex justify-between text-slate-600">
           <dt>GST inside</dt>
           <dd>₹{formatAmount(purchase.gst_rupees)}</dd>

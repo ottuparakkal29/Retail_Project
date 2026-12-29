@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowRight, Bike, Check, ChevronDown, MapPin, Phone } from 'lucide-react';
 
 import { DeliveryPerson } from '@/lib/delivery';
-import { isOpenOrder, Order, orderCharges, OrderStatus, slotText } from '@/lib/orders';
+import { bulkSaving, isOpenOrder, Order, orderCharges, OrderStatus, slotText } from '@/lib/orders';
 
 import { formatRupees, formatTimestamp } from '../utils/format';
 import { nextStep, orderHistory, orderSteps } from '../utils/orderSteps';
@@ -361,6 +361,11 @@ const Details: React.FC<Pick<OrderCardProps, 'order' | 'stock'>> = ({ order, sto
                     <span className="font-semibold text-slate-900">Qty {item.quantity}</span>
                     {item.bulk_note && ` (${item.bulk_note})`}
                   </p>
+                  {bulkSaving(item) > 0 && (
+                    <p className="text-xs font-medium tabular-nums text-emerald-700">
+                      Bulk price: {formatRupees(bulkSaving(item))} off
+                    </p>
+                  )}
                 </div>
                 <span className="shrink-0 font-mono text-sm tabular-nums text-slate-900">
                   {formatRupees(item.total_price)}

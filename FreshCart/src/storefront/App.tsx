@@ -24,6 +24,7 @@ import {
 } from './types/store';
 import { Account, signOut } from './data/account';
 import { useAddressBook } from './data/useAddressBook';
+import { lineTotal } from './data/bulkPrice';
 import { loadCatalog } from './data/catalog';
 import { placeOf, ShopListing } from './data/shops';
 import { HERO_IMAGE_URL } from './data/mockStoreData';
@@ -427,7 +428,7 @@ export default function App({
       const found = findVariant(catalog, item.productId, item.variantId);
       if (found) {
         count += item.quantity;
-        subtotal += found.variant.price * item.quantity;
+        subtotal += lineTotal(found.variant, item.quantity);
       }
     }
     return { count, subtotal };
