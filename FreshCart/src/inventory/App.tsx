@@ -51,10 +51,11 @@ import {
   ToastMessage,
   TransactionReason,
 } from './types/inventory';
-import { openedForBilling } from './utils/device';
+import { openedForBilling, openedForProfile } from './utils/device';
 import { createId, formatRupees } from './utils/format';
 import { playScanBeep } from './utils/sound';
 import { SignInView } from './components/SignInView';
+import { BusinessProfile } from '@/account/BusinessProfile';
 import { ShopGate } from '@/account/ShopGate';
 import { Sidebar } from './components/Sidebar';
 import { InventoryDashboard } from './components/InventoryDashboard';
@@ -142,7 +143,14 @@ export function App() {
   }, [userId, attempt]);
 
   if (userId && loaded?.userId === userId) {
-    return <Dashboard key={loaded.shop.id} shop={loaded.shop} initialData={loaded.data} />;
+    return (
+      <Dashboard
+        key={loaded.shop.id}
+        userId={userId}
+        shop={loaded.shop}
+        initialData={loaded.data}
+      />
+    );
   }
 
   return (
@@ -185,10 +193,18 @@ export function App() {
   );
 }
 
-function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryData }) {
+function Dashboard({
+  userId,
+  shop,
+  initialData,
+}: {
+  userId: string;
+  shop: Shop;
+  initialData: InventoryData;
+}) {
   const [store, setStore] = useState<InventoryData>(initialData);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
-    openedForBilling() ? 'billing' : 'inventory'
+    openedForBilling() ? 'billing' : openedForProfile() ? 'profile' : 'inventory'
   );
   // null until it has loaded.
   const [bill, setBill] = useState<OpenBill | null>(null);
@@ -729,6 +745,12 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               onSetGst={handleSetGst}
               shopType={shop.type}
               onCodesSaved={handleCodesSaved}
+              expiryLots={store.expiryLots}
+              onExpiryChanged={async (stockChange) => {
+                if (stockChange) showStockChanges([stockChange]);
+                // The date is saved already, so a failed load is not a failed save.
+                await refresh().catch(() => {});
+              }}
               hsnCodes={store.hsnCodes}
               onDeleteProducts={handleDeleteProducts}
               onOpenPrintModal={setPrintModalItems}
@@ -792,6 +814,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
             <BillingView
               products={store.products}
               variants={store.variants}
+              expiryLots={store.expiryLots}
               shopId={shop.id}
               shopName={shop.name}
               bill={bill}
@@ -855,6 +878,8 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               onAssign={handleAssign}
             />
           )}
+
+          {activeTab === 'profile' && <BusinessProfile userId={userId} />}
 
           {activeTab === 'audit' && (
             <AuditAndLabelsView

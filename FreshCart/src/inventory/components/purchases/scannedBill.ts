@@ -98,6 +98,14 @@ export function putLine(
   );
 }
 
+/** Keeps a date when an item moves to another line. A line that has one keeps its own. */
+export const withExpiry = (lines: DraftLine[], variantId: string, expiresOn?: string) =>
+  expiresOn
+    ? lines.map((line) =>
+        line.variantId === variantId && !line.expiresOn ? { ...line, expiresOn } : line
+      )
+    : lines;
+
 /** A purchase filled in from a supplier's bill. */
 export function draftFromBill(bill: SharedBill, variants: ProductVariant[]): PurchaseDraft {
   const draft: PurchaseDraft = {
@@ -282,24 +290,28 @@ export const asOwnItem = (
 ): PurchaseDraft => ({
   ...draft,
   requestId: crypto.randomUUID(),
-  lines: putLine(
-    draft.lines,
+  lines: withExpiry(
+    putLine(
+      draft.lines,
+      variantId,
+      item.quantity,
+      item.price,
+      item.typed
+        ? []
+        : [
+            {
+              sellerVariantId: item.sellerVariantId,
+              name: item.name,
+              label: item.label,
+              gstRate: item.gstRate,
+              hsnCode: item.hsnCode,
+            },
+          ],
+      item.asSingles && inside === 1 ? item.packQuantity : 1,
+      item.isTotal
+    ),
     variantId,
-    item.quantity,
-    item.price,
-    item.typed
-      ? []
-      : [
-          {
-            sellerVariantId: item.sellerVariantId,
-            name: item.name,
-            label: item.label,
-            gstRate: item.gstRate,
-            hsnCode: item.hsnCode,
-          },
-        ],
-    item.asSingles && inside === 1 ? item.packQuantity : 1,
-    item.isTotal
+    item.expiresOn
   ),
   newItems: draft.newItems.filter((other) => other.barcode !== item.barcode),
 });
@@ -331,18 +343,15 @@ export function lineAsSingles(
   product: Product,
   variants: ProductVariant[]
 ): Partial<PurchaseDraft> {
-  const { quantity, price, scanned = [] } = line;
+  const { quantity, price, expiresOn, scanned = [] } = line;
   const others = draft.lines.filter((other) => other !== line);
   const pack = packInside(box, variants);
   if (pack) {
     const isAlone = !others.some(({ variantId }) => variantId === pack.id);
-    const lines = putLine(
-      others,
+    const lines = withExpiry(
+      putLine(others, pack.id, Number(quantity), Number(price), scanned, box.pack_quantity),
       pack.id,
-      Number(quantity),
-      Number(price),
-      scanned,
-      box.pack_quantity
+      expiresOn
     );
     return {
       lines: isAlone
@@ -373,6 +382,7 @@ export function lineAsSingles(
         category: product.category,
         quantity: Number(quantity),
         price: Number(price),
+        expiresOn,
         sellingPrice: '',
         typed: { size, quantity, price, inside: String(box.pack_quantity) },
       },

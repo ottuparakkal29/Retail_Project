@@ -8,8 +8,8 @@ import {
   NewAddress,
   removeAddress,
   saveAddress,
-  saveAddressPin,
   SavedAddress,
+  updateAddress,
 } from './addresses';
 
 export interface AddressBook {
@@ -19,6 +19,7 @@ export interface AddressBook {
   selected: SavedAddress | null;
   select: (id: string) => void;
   add: (address: NewAddress) => Promise<void>;
+  update: (id: string, values: Partial<NewAddress>) => Promise<void>;
   setPin: (id: string, pin: Place) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }
@@ -27,14 +28,15 @@ export interface AddressBook {
 export function useAddressBook(account: Account | null): AddressBook {
   const [addresses, setAddresses] = useState<SavedAddress[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const accountId = account?.id;
 
   // Nothing of one customer may stay for the next.
   useEffect(() => {
     setAddresses(null);
     setSelectedId(null);
-    if (!account) return;
+    if (!accountId) return;
     let cancelled = false;
-    loadAddresses(account.id).then(
+    loadAddresses(accountId).then(
       (loaded) => {
         if (cancelled) return;
         setAddresses(loaded);
@@ -48,22 +50,25 @@ export function useAddressBook(account: Account | null): AddressBook {
     return () => {
       cancelled = true;
     };
-  }, [account]);
+  }, [accountId]);
+
+  const update = async (id: string, values: Partial<NewAddress>) => {
+    const saved = await updateAddress(id, values);
+    setAddresses((prev) => prev && prev.map((a) => (a.id === id ? saved : a)));
+  };
 
   return {
     addresses,
     selected: addresses?.find((a) => a.id === selectedId) ?? null,
     select: setSelectedId,
     async add(address) {
-      if (!account) return;
-      const saved = await saveAddress(account.id, address);
+      if (!accountId) return;
+      const saved = await saveAddress(accountId, address);
       setAddresses((prev) => [saved, ...(prev ?? [])]);
       setSelectedId(saved.id);
     },
-    async setPin(id, { lat, lng }) {
-      await saveAddressPin(id, { lat, lng });
-      setAddresses((prev) => prev && prev.map((a) => (a.id === id ? { ...a, lat, lng } : a)));
-    },
+    update,
+    setPin: (id, { lat, lng }) => update(id, { lat, lng }),
     async remove(id) {
       await removeAddress(id);
       const left = (addresses ?? []).filter((a) => a.id !== id);

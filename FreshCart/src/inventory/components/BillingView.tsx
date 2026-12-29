@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   CameraOff,
@@ -30,6 +30,8 @@ import { isHandheld, openedForBilling } from '../utils/device';
 import { normalisePhone } from '../utils/format';
 import { round } from '../utils/gst';
 import { playScanBeep } from '../utils/sound';
+import { ExpiryLot } from '../expiryApi';
+import { expiryByItem } from '../utils/expiry';
 import { BillItems } from './BillItems';
 import { BillReceipt } from './BillReceipt';
 import { BillSummary } from './BillSummary';
@@ -43,6 +45,7 @@ import { SavedBills } from './SavedBills';
 interface BillingViewProps {
   products: Product[];
   variants: ProductVariant[];
+  expiryLots: ExpiryLot[];
   shopId: string;
   shopName: string;
   /** null until it has loaded. */
@@ -75,6 +78,7 @@ const shownText = (draft: Draft, saved: string) => (draft?.over === saved ? draf
 export const BillingView: React.FC<BillingViewProps> = ({
   products,
   variants,
+  expiryLots,
   shopId,
   shopName,
   bill,
@@ -171,6 +175,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
     void refreshTotals();
   };
 
+  const expiry = useMemo(() => expiryByItem(expiryLots), [expiryLots]);
   const lines = billLines(bill?.items ?? [], products, variants);
   const savedDiscount = {
     discount: bill?.discount ?? 0,
@@ -465,6 +470,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
             products={products}
             variants={variants}
             lines={lines}
+            expiry={expiry}
             disabled={saving}
             pickerRef={pickerRef}
             onPick={(variant) => void addItem(variant)}

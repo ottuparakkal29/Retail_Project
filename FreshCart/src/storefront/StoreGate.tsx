@@ -63,10 +63,15 @@ function SignedIn({ session, onNavigate }: { session: Session } & StoreGateProps
     Promise.all([loadAccount(session.userId, session.email), loadShops()]).then(
       ([account, shops]) => {
         if (cancelled) return;
-        const mine = shops.filter((shop) => shop.isLinked);
+        const isAdmin = account.role === 'admin';
+        const mine = isAdmin ? shops : shops.filter((shop) => shop.isLinked);
         setLoaded({ account, shops });
         setChosenId((prev) =>
-          mine.some((shop) => shop.id === prev) ? prev : mine.length === 1 ? mine[0].id : null
+          mine.some((shop) => shop.id === prev)
+            ? prev
+            : mine.length === 1 && !isAdmin
+              ? mine[0].id
+              : null
         );
         setProblem('');
       },
@@ -85,6 +90,10 @@ function SignedIn({ session, onNavigate }: { session: Session } & StoreGateProps
     setAttempt((prev) => prev + 1);
   }, []);
   const closePicker = useCallback(() => setPicking(false), []);
+  const reloadAccount = useCallback(async () => {
+    const account = await loadAccount(session.userId, session.email);
+    setLoaded((prev) => prev && { ...prev, account });
+  }, [session]);
 
   if (!loaded) {
     if (!problem) return <Waiting />;
@@ -111,12 +120,23 @@ function SignedIn({ session, onNavigate }: { session: Session } & StoreGateProps
   }
 
   const { account, shops } = loaded;
-  const shop = shops.find(({ id }) => id === chosenId);
+  const isAdmin = account.role === 'admin';
+  const shop = shops.find(({ id }) => id === chosenId) ?? null;
+  // The admin starts with the products of every shop.
+  const isOpen = !!shop || isAdmin;
+  const showAll = () => {
+    saveChosen(session.userId, '');
+    setChosenId(null);
+    setPicking(false);
+    window.scrollTo(0, 0);
+  };
   const pick = (picked: ShopListing) => {
     saveChosen(session.userId, picked.id);
     setLoaded({
       account,
-      shops: shops.map((s) => (s.id === picked.id ? { ...s, isLinked: true } : s)),
+      shops: isAdmin
+        ? shops
+        : shops.map((s) => (s.id === picked.id ? { ...s, isLinked: true } : s)),
     });
     setChosenId(picked.id);
     setPicking(false);
@@ -125,17 +145,25 @@ function SignedIn({ session, onNavigate }: { session: Session } & StoreGateProps
 
   return (
     <>
-      {shop && (
+      {isOpen && (
         <App
-          key={shop.id}
+          key={shop?.id ?? 'all'}
           account={account}
           shop={shop}
           onChangeShop={openPicker}
+          onAccountChanged={reloadAccount}
           onNavigate={onNavigate}
         />
       )}
-      {(picking || !shop) && (
-        <ShopPicker shops={shops} current={shop} onPick={pick} onClose={closePicker} />
+      {(picking || !isOpen) && (
+        <ShopPicker
+          shops={shops}
+          current={shop ?? undefined}
+          isOverStore={isOpen}
+          onPickAll={isAdmin ? showAll : undefined}
+          onPick={pick}
+          onClose={closePicker}
+        />
       )}
     </>
   );

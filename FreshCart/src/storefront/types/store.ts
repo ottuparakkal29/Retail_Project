@@ -6,10 +6,9 @@ export type ProfileMenuKey =
   | 'deliveryman'
   | 'dashboard'
   | 'profile'
+  | 'business'
+  | 'approvals'
   | 'logout';
-
-/** The menu items that open a panel. */
-export type ProfilePanel = 'notification' | 'profile';
 
 export interface Shop {
   id: string;

@@ -6,12 +6,7 @@ export const MIN_PASSWORD_LENGTH = 6;
 const LICENCES = 'business-licenses';
 const MAX_LICENCE_BYTES = 5 * 1024 * 1024;
 
-export const BUSINESS_TYPES = [
-  'Retailer',
-  'Wholesaler',
-  'Distributor',
-  'Manufacturer',
-] as const;
+export const BUSINESS_TYPES = ['Retailer', 'Wholesaler', 'Distributor', 'Manufacturer'] as const;
 export type BusinessType = (typeof BUSINESS_TYPES)[number];
 export const DISTRICTS = [
   'Alappuzha',
@@ -59,8 +54,8 @@ export const EMPTY_SHOP: ShopDetails = {
   address: '',
 };
 
-/** What to fix in the shop form, or an empty text. */
-export function shopProblem(shop: ShopDetails, licence: File | null): string {
+/** What to fix in the shop's details, or an empty text. */
+export function shopProblem(shop: ShopDetails): string {
   if (!shop.business_type) return 'Choose what kind of business you have.';
   if (shop.business_name.trim().length < 2) return 'Enter your business name.';
   if (shop.contact_name.trim().length < 2) return 'Enter the owner’s name.';
@@ -74,6 +69,10 @@ export function shopProblem(shop: ShopDetails, licence: File | null): string {
     return 'That GST number is not right. It has 15 letters and numbers, like 32ABCDE1234F1Z5.';
   if (shop.fssai_number && !/^\d{14}$/.test(shop.fssai_number.trim()))
     return 'An FSSAI number has 14 digits.';
+  return '';
+}
+
+export function licenceProblem(licence: File | null): string {
   if (!licence) return 'Add a photo or PDF of your licence.';
   if (licence.size > MAX_LICENCE_BYTES) return 'The licence file is too big. Use one under 5 MB.';
   if (!/^(image\/|application\/pdf$)/.test(licence.type))
@@ -161,10 +160,7 @@ export async function uploadLicence(userId: string, file: File) {
 
 export interface Application {
   status: 'pending' | 'approved' | 'rejected';
-  /** What the shop may read back; its licence and GST numbers stay private. */
-  shop: ShopDetails;
-  /** Why the admin said no. */
-  reason: string;
+  name: string;
 }
 
 export interface AccountState {
@@ -180,45 +176,26 @@ export async function loadAccountState(userId: string): Promise<AccountState> {
     supabase.from('profiles').select('role, full_name, phone').eq('id', userId).maybeSingle(),
     supabase
       .from('business_profiles')
-      .select(
-        'approval_status, business_name, business_type, contact_name, contact_phone, district, taluk, village, address'
-      )
+      .select('approval_status, business_name')
       .eq('user_id', userId)
       .maybeSingle(),
   ]);
   if (profile.error) throw profile.error;
   if (business.error) throw business.error;
-  let application: Application | null = null;
-  if (business.data) {
-    const { approval_status: status, ...saved } = business.data;
-    let reason = '';
-    if (status === 'rejected') {
-      // Without it the page still says that the answer was no.
-      const { data } = await supabase
-        .from('notifications')
-        .select('message')
-        .eq('user_id', userId)
-        .eq('metadata->>decision', 'rejected')
-        .order('created_at', { ascending: false })
-        .limit(1);
-      reason = data?.[0]?.message ?? '';
-    }
-    const known = Object.fromEntries(
-      Object.entries(saved).map(([key, value]) => [key, value ?? ''])
-    );
-    application = { status, reason, shop: { ...EMPTY_SHOP, ...known } };
-  }
   return {
     role: profile.data?.role ?? 'customer',
     name: profile.data?.full_name ?? '',
     phone: profile.data?.phone ?? '',
-    application,
+    application: business.data && {
+      status: business.data.approval_status,
+      name: business.data.business_name,
+    },
   };
 }
 
 /** The page an account belongs on. */
 export const homeOf = ({ role, application }: AccountState) =>
-  role === 'admin' || role === 'business' || application ? '/inventory' : '/';
+  role !== 'admin' && (role === 'business' || application) ? '/inventory' : '/';
 
 /** Sends a signed-in account's shop to the admin, for the first time or again. */
 export async function sendApplication(
@@ -253,44 +230,4 @@ export async function loadTaluks(district: string): Promise<Map<string, string[]
     if (!villages.includes(village)) taluks.set(taluk, [...villages, village]);
   }
   return taluks;
-}
-
-/** For the admin. */
-export interface ShopApplication {
-  id: string;
-  business_name: string;
-  business_type: string | null;
-  contact_name: string | null;
-  contact_email: string | null;
-  contact_phone: string | null;
-  license_number: string | null;
-  gstin: string | null;
-  fssai_number: string | null;
-  district: string | null;
-  address: string | null;
-  license_document_path: string | null;
-  created_at: string;
-  approval_status: string;
-}
-
-export async function loadApplications(): Promise<ShopApplication[]> {
-  const { data, error } = await supabase.rpc('admin_list_business_profiles');
-  if (error) throw error;
-  return data;
-}
-
-export async function reviewShop(id: string, approve: boolean, message: string) {
-  const { error } = await supabase.rpc('admin_review_business', {
-    p_business_id: id,
-    p_decision: approve ? 'approved' : 'rejected',
-    p_message: message.trim() || null,
-  });
-  if (error) throw error;
-}
-
-/** A link to the licence that works for a few minutes. */
-export async function licenceLink(path: string): Promise<string> {
-  const { data, error } = await supabase.storage.from(LICENCES).createSignedUrl(path, 300);
-  if (error) throw error;
-  return data.signedUrl;
 }

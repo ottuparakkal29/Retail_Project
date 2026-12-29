@@ -90,6 +90,11 @@ export const PurchaseDialog: React.FC<PurchaseDialogProps> = ({
                 {item.quantity} × {formatRupees(item.cost)}
                 {item.gst_rate !== null && ` · ${item.gst_rate}% GST`}
               </p>
+              {item.expires_on && (
+                <p className="text-xs tabular-nums text-slate-500">
+                  Expiry date {formatBillDate(item.expires_on)}
+                </p>
+              )}
             </div>
             <span className="shrink-0 text-[13px] font-semibold tabular-nums">
               ₹{formatAmount(item.total)}
