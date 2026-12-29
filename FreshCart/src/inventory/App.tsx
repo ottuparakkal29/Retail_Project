@@ -29,6 +29,7 @@ import {
   errorMessage,
   InventoryData,
   loadBill,
+  fillMissingImages,
   loadInventory,
   loadShop,
   openCarton,
@@ -232,6 +233,16 @@ function Dashboard({
     if (id === refreshId.current) setStore(data);
     return data;
   }, [shop.id]);
+
+  // New products get their photo when they are added; this finds ones the seller added later.
+  const lacksPhoto = initialData.products.some((product) => !product.image_url);
+  useEffect(() => {
+    if (!lacksPhoto) return;
+    fillMissingImages()
+      .then((count) => (count > 0 ? refresh() : undefined))
+      // The page works without the photos; the next visit tries again.
+      .catch(() => {});
+  }, [lacksPhoto, refresh]);
 
   useEffect(() => {
     let timer: number | undefined;
