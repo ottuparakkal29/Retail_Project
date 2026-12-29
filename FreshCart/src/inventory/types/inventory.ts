@@ -74,6 +74,18 @@ export interface ProductVariant {
   low_stock_threshold: number;
   barcode_value: string;
   barcode_format: BarcodeFormat;
+  /** On the outside of a carton of this item; missing or null when it has none. */
+  carton_barcode?: string | null;
+  /** How many of this item a carton holds. */
+  carton_quantity?: number | null;
+  /** A factory's item in its own packing. A wholesaler cannot change its barcode. */
+  is_branded?: boolean;
+  /** Counted in kg: one unit of stock is 1 kg. */
+  is_loose?: boolean;
+  /** The loose item this one is packed from. */
+  bulk_variant_id?: string | null;
+  /** How long a pack stays good. */
+  shelf_life_days?: number | null;
   is_active: boolean;
   updated_at: string;
 }
@@ -90,7 +102,7 @@ export interface InventoryTransaction {
   created_at: string;
 }
 
-export type ActiveTab = 'inventory' | 'create' | 'purchases' | 'expenses' | 'billing' | 'credit' | 'cash' | 'orders' | 'delivery' | 'attendance' | 'accounting' | 'analytics' | 'audit';
+export type ActiveTab = 'inventory' | 'create' | 'purchases' | 'repacking' | 'expenses' | 'billing' | 'credit' | 'cash' | 'orders' | 'delivery' | 'attendance' | 'accounting' | 'analytics' | 'audit';
 
 export interface BillItem {
   variantId: string;
@@ -221,9 +233,28 @@ export interface StockMutationResult {
 
 export type StockStatus = 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK';
 
+/** What the law wants on a packed item, besides its name, weight and price. */
+export interface PackDetails {
+  batchNumber: string;
+  /** Without a time, e.g. 2026-12-29. */
+  packedOn: string;
+  /** Empty when there is none. */
+  expiresOn: string;
+  /** Empty when the shop has not saved it. */
+  fssai: string;
+}
+
 export interface PrintableLabelItem {
   productName: string;
   variant: ProductVariant;
+  /** How many stickers; the shop chooses when it is missing. */
+  copies?: number;
+  /** From a repacked lot, so already saved. */
+  pack?: Omit<PackDetails, 'fssai'>;
+  /** Added while printing. */
+  details?: PackDetails;
+  /** The sticker for the outside of a carton. */
+  isCarton?: boolean;
 }
 
 export interface ToastMessage {

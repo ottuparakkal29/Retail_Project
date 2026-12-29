@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { BarcodeFormat } from '../types/inventory';
-import { bitsToBarRuns, encodeBarcode } from '../utils/barcode';
+import { bitsToBarRuns, encodeBarcode, PrintedFormat } from '../utils/barcode';
 import { formatRupees } from '../utils/format';
 
 interface BarcodeLabelProps {
@@ -16,7 +16,7 @@ interface BarcodeLabelProps {
 
 export const BarcodeSvg: React.FC<{
   value: string;
-  format: BarcodeFormat;
+  format: PrintedFormat;
   height?: number;
   showText?: boolean;
   className?: string;
@@ -28,12 +28,13 @@ export const BarcodeSvg: React.FC<{
       <div
         className={`flex items-center justify-center rounded border border-dashed border-red-300 bg-red-50/60 px-2 py-2 text-xs text-red-700 ${className}`}
       >
-        Invalid {format === 'EAN13' ? 'EAN-13' : 'Code128'}
+        Invalid {format === 'EAN13' ? 'EAN-13' : format === 'ITF14' ? 'carton code' : 'Code128'}
       </div>
     );
   }
 
-  const quietZone = 7;
+  // The empty space a scanner needs beside the bars.
+  const quietZone = format === 'ITF14' ? 10 : 7;
   const totalModules = encoded.bits.length + quietZone * 2;
   const barHeight = height;
   const guardExtra = format === 'EAN13' ? 6 : 0;

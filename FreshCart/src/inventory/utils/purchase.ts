@@ -15,7 +15,8 @@ export function purchaseAmounts(
   pricesWithGst: boolean
 ): PurchaseAmounts {
   const rate = gstRate ?? 0;
-  const amount = Math.round(price * 100) * quantity;
+  // Loose goods can have a part of a kg, with up to 3 decimals.
+  const amount = Math.round((Math.round(price * 100) * Math.round(quantity * 1000)) / 1000);
   const total = pricesWithGst ? amount : Math.round((amount * (100 + rate)) / 100);
   const gst = pricesWithGst ? Math.round((total * rate) / (100 + rate)) : total - amount;
   return {

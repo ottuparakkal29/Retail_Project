@@ -47,6 +47,17 @@ export interface PurchaseTotals {
   due_total: number;
 }
 
+/** A supplier's account with the shop, without cancelled bills. */
+export interface SupplierAccount extends Supplier {
+  bill_count: number;
+  total: number;
+  /** Already part of the total. */
+  gst: number;
+  due_count: number;
+  due_total: number;
+  last_bill_date: string | null;
+}
+
 export interface NewPurchaseData {
   /** The same for every try, so a purchase is saved only once. */
   requestId: string;
@@ -75,6 +86,11 @@ export interface SharedBillItem {
   weight_value: number | null;
   weight_unit: BaseUnit | null;
   pack_quantity: number;
+  /** Missing before the newest SQL file is run. */
+  carton_barcode?: string | null;
+  carton_quantity?: number | null;
+  shelf_life_days?: number | null;
+  is_loose?: boolean;
   category: string | null;
   gst_rate: number | null;
   hsn_code: string | null;
@@ -146,6 +162,13 @@ export async function loadPurchases(
 
 export async function loadPurchaseTotals(): Promise<PurchaseTotals> {
   const { data, error } = await supabase.rpc('get_purchase_totals');
+  if (error) throw error;
+  return data;
+}
+
+/** The suppliers with the most to pay come first. */
+export async function loadSupplierLedger(): Promise<SupplierAccount[]> {
+  const { data, error } = await supabase.rpc('get_supplier_ledger');
   if (error) throw error;
   return data;
 }

@@ -18,10 +18,10 @@ import {
   Supplier,
 } from '../../purchasesApi';
 import { HsnCode, Product, ProductVariant } from '../../types/inventory';
-import { findByBarcode, validateBarcode } from '../../utils/barcode';
+import { findByBarcode, findByCarton, isGtin, validateBarcode } from '../../utils/barcode';
 import { readBillCode } from '../../utils/billCode';
 import { formatAmount } from '../../utils/bill';
-import { formatRupees, normalisePhone } from '../../utils/format';
+import { formatKg, formatRupees, normalisePhone } from '../../utils/format';
 import { round } from '../../utils/gst';
 import { purchaseAmounts } from '../../utils/purchase';
 import { playScanBeep } from '../../utils/sound';
@@ -129,19 +129,21 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
   ];
   const total = round(allAmounts.reduce((sum, amounts) => sum + (amounts?.total ?? 0), 0));
   const gst = round(allAmounts.reduce((sum, amounts) => sum + (amounts?.gst ?? 0), 0));
-  const units = [...lines, ...draft.newItems].reduce((sum, { quantity }) => sum + quantity, 0);
+  const units = Number(
+    [...lines, ...draft.newItems].reduce((sum, { quantity }) => sum + quantity, 0).toFixed(3)
+  );
 
-  const addItem = (variant: ProductVariant) => {
+  const addItem = (variant: ProductVariant, count = 1) => {
     if (savingRef.current) return;
     playScanBeep('success');
     change(({ lines: before }) => ({
       lines: before.some((line) => line.variantId === variant.id)
         ? before.map((line) =>
             line.variantId === variant.id
-              ? { ...line, quantity: String(Math.min(Number(line.quantity) + 1, 99999)) }
+              ? { ...line, quantity: String(Math.min(Number(line.quantity) + count, 99999)) }
               : line
           )
-        : [...before, { variantId: variant.id, quantity: '1', price: '' }],
+        : [...before, { variantId: variant.id, quantity: String(count), price: '' }],
     }));
   };
   const openBill = async (code: string) => {
@@ -177,6 +179,16 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
     if (bill) return void openBill(bill);
     const variant = findByBarcode(variants, code);
     if (variant) return addItem(variant);
+    const carton = findByCarton(variants, code);
+    if (carton) return addItem(carton, carton.carton_quantity ?? 1);
+    if (/^\d{14}$/.test(code)) {
+      playScanBeep('error');
+      return setProblem(
+        isGtin(code)
+          ? `No item has the carton code ${code} yet. Scan a pack from inside the carton instead.`
+          : `The carton code ${code} was not read right. Scan it again.`
+      );
+    }
     if (!validateBarcode(code, 'CODE128').valid && !/\p{L}/u.test(code)) {
       playScanBeep('error');
       return setProblem(`${code} is not a barcode or a name.`);
@@ -244,7 +256,7 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
       if (draft.newItems.length > 0) {
         // Some may be there already, when an earlier try stopped halfway.
         ready = withCreatedItems(draft, (await onRefresh()).variants);
-        await createNewItems(ready.newItems, shopId);
+        await createNewItems(ready.newItems, shopId, variants);
         shopVariants = (await onRefresh()).variants;
         ready = withCreatedItems(ready, shopVariants);
         // If only the last step fails, the next try sends the same purchase again.
@@ -461,6 +473,8 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
           >
             {lines.map(({ line, variant, product, amounts }) => {
               const name = product?.name ?? 'Item';
+              const quantity = Number(line.quantity);
+              const cartons = variant.carton_quantity ? quantity / variant.carton_quantity : 0;
               const isLoss = !!amounts && amounts.cost >= variant.price_rupees;
               return (
                 <li key={variant.id} className={`${ROW} gap-y-2 py-2.5`}>
@@ -483,6 +497,19 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
                           ? `Last time you paid ${formatRupees(variant.cost_rupees)} with GST`
                           : `You sell at ${formatRupees(variant.price_rupees)}`}
                     </p>
+                    {cartons >= 1 && (
+                      <p className="text-[11px] tabular-nums text-slate-500">
+                        {Math.floor(cartons)} {cartons < 2 ? 'carton' : 'cartons'} of{' '}
+                        {variant.carton_quantity}
+                        {cartons % 1 !== 0 &&
+                          ` + ${quantity % (variant.carton_quantity ?? 1)} more`}
+                      </p>
+                    )}
+                    {variant.is_loose && (
+                      <p className="text-[11px] tabular-nums text-slate-500">
+                        Loose, in kg. {formatKg(variant.stock_quantity)} in stock now.
+                      </p>
+                    )}
                     {line.scanned?.map((item) => (
                       <OnBill
                         key={item.sellerVariantId ?? item.name}
@@ -510,15 +537,16 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
                   </button>
                   <input
                     type="text"
-                    inputMode="numeric"
+                    inputMode={variant.is_loose ? 'decimal' : 'numeric'}
                     autoComplete="off"
                     aria-label={`Quantity of ${name} ${variant.label}`}
                     disabled={saving}
                     value={line.quantity}
                     onFocus={(e) => e.target.select()}
                     onChange={(e) =>
-                      /^\d{0,5}$/.test(e.target.value) &&
-                      changeLine(variant.id, { quantity: e.target.value })
+                      (variant.is_loose ? /^\d{0,5}(\.\d{0,3})?$/ : /^\d{0,5}$/).test(
+                        e.target.value
+                      ) && changeLine(variant.id, { quantity: e.target.value })
                     }
                     className={NUMBER}
                   />
@@ -583,8 +611,8 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
               canAddNew
             />
             <p className="text-[11px] text-slate-600">
-              Not in your shop yet? Scan its barcode or type its name, and add it right here. For a
-              photo or many sizes,{' '}
+              Scan a pack to add 1, or its carton to add everything inside. Not in your shop yet?
+              Scan its barcode or type its name, and add it right here. For a photo or many sizes,{' '}
               <button
                 type="button"
                 onClick={onCreateProduct}
@@ -660,7 +688,7 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
             className="flex w-full items-center justify-center gap-2 rounded-md bg-[#15803D] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#166534] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <PackageCheck className="h-4 w-4" aria-hidden="true" />
-            {saving ? 'Saving…' : 'Save & Add to Stock'}
+            {saving ? 'Saving…' : 'Save & Update Stock'}
           </button>
           <button
             type="button"

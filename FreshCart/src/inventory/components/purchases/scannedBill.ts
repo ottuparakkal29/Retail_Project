@@ -1,7 +1,14 @@
 import { createProduct } from '../../api';
 import { SharedBill } from '../../purchasesApi';
 import { BaseUnit, Product, ProductVariant } from '../../types/inventory';
-import { findByBarcode, generateEan13, generateSku, validateBarcode } from '../../utils/barcode';
+import {
+  findByBarcode,
+  findByCarton,
+  generateEan13,
+  generateSku,
+  isOwnBarcode,
+  validateBarcode,
+} from '../../utils/barcode';
 import { createId } from '../../utils/format';
 import { round } from '../../utils/gst';
 import { DraftLine, emptyDraft, NewItem, PurchaseDraft, ScannedItem } from './draft';
@@ -83,6 +90,11 @@ export function draftFromBill(bill: SharedBill, variants: ProductVariant[]): Pur
       weightValue: item.weight_value ?? 1,
       weightUnit: item.weight_unit ?? 'unit',
       packQuantity: item.pack_quantity,
+      cartonBarcode: item.carton_barcode,
+      cartonQuantity: item.carton_quantity,
+      shelfLifeDays: item.shelf_life_days,
+      isBranded: !!item.barcode,
+      isLoose: item.is_loose,
       category: item.category ?? 'General',
       quantity: item.quantity,
       price: item.price,
@@ -137,6 +149,7 @@ export function addNewItem(
       weightValue: Number(size),
       weightUnit,
       packQuantity: 1,
+      isBranded: scanned && !isOwnBarcode(barcode),
       category: 'General',
       quantity: 1,
       price: 0,
@@ -182,7 +195,7 @@ export const withCreatedItems = (draft: PurchaseDraft, variants: ProductVariant[
   }, draft);
 
 /** Creates the new items with no stock; saving the purchase then adds it. */
-export async function createNewItems(items: NewItem[], shopId: string) {
+export async function createNewItems(items: NewItem[], shopId: string, variants: ProductVariant[]) {
   // Sizes of one product stay together.
   const products = new Map<string, NewItem[]>();
   for (const item of items) {
@@ -207,24 +220,34 @@ export async function createNewItems(items: NewItem[], shopId: string) {
     };
     await createProduct(
       product,
-      packs.map((pack) => ({
-        id: createId('var'),
-        product_id: product.id,
-        sku: generateSku(pack.name, pack.weightValue, pack.weightUnit),
-        label: pack.label,
-        weight_value: pack.weightValue,
-        weight_unit: pack.weightUnit,
-        price_rupees: Number(pack.sellingPrice),
-        base_price_rupees: null,
-        cost_rupees: null,
-        pack_quantity: pack.packQuantity,
-        stock_quantity: 0,
-        low_stock_threshold: LOW_STOCK,
-        barcode_value: pack.barcode,
-        barcode_format: pack.barcodeFormat,
-        is_active: true,
-        updated_at: now,
-      }))
+      packs.map((pack) => {
+        // One code cannot be on two items' cartons.
+        const code = pack.cartonBarcode ?? '';
+        const hasCarton = code && !findByCarton(variants, code) && !findByBarcode(variants, code);
+        return {
+          id: createId('var'),
+          product_id: product.id,
+          sku: generateSku(pack.name, pack.weightValue, pack.weightUnit),
+          label: pack.label,
+          weight_value: pack.weightValue,
+          weight_unit: pack.weightUnit,
+          price_rupees: Number(pack.sellingPrice),
+          base_price_rupees: null,
+          cost_rupees: null,
+          pack_quantity: pack.packQuantity,
+          carton_barcode: hasCarton ? code : null,
+          carton_quantity: hasCarton ? pack.cartonQuantity : null,
+          is_branded: pack.isBranded && !pack.isLoose,
+          is_loose: pack.isLoose,
+          shelf_life_days: pack.shelfLifeDays,
+          stock_quantity: 0,
+          low_stock_threshold: LOW_STOCK,
+          barcode_value: pack.barcode,
+          barcode_format: pack.barcodeFormat,
+          is_active: true,
+          updated_at: now,
+        };
+      })
     );
   }
 }

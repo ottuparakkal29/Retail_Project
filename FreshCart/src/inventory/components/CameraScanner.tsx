@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 
+import { isGtin } from '../utils/barcode';
 import { readBillCode } from '../utils/billCode';
 
 interface CameraScannerProps {
@@ -20,12 +21,16 @@ const BARCODES = [
   BarcodeFormat.EAN_8,
   BarcodeFormat.UPC_E,
   BarcodeFormat.CODE_128,
+  // On cartons.
+  BarcodeFormat.ITF,
 ];
 
 const hints = (readsBills: boolean) =>
   new Map<DecodeHintType, unknown>([
     [DecodeHintType.POSSIBLE_FORMATS, readsBills ? [BarcodeFormat.QR_CODE, ...BARCODES] : BARCODES],
     [DecodeHintType.TRY_HARDER, true],
+    // A shorter one is only a part of a carton's code.
+    [DecodeHintType.ALLOWED_LENGTHS, new Int32Array([14])],
   ]);
 
 function cameraProblem(error: unknown): string {
@@ -78,6 +83,7 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan, readsBills
         if (!result || done) return;
         const code = result.getText();
         if (result.getBarcodeFormat() === BarcodeFormat.QR_CODE && !readBillCode(code)) return;
+        if (result.getBarcodeFormat() === BarcodeFormat.ITF && !isGtin(code)) return;
         const now = Date.now();
         const isNew = code !== lastCode || now - lastSeen > REPEAT_GAP_MS;
         lastCode = code;

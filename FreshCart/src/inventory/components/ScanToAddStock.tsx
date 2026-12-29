@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { PackagePlus, X } from 'lucide-react';
 
 import { Product, ProductVariant, StockMutationResult, TransactionReason } from '../types/inventory';
-import { findByBarcode } from '../utils/barcode';
+import { findByBarcode, findByCarton } from '../utils/barcode';
 import { formatRupees } from '../utils/format';
 import { playScanBeep } from '../utils/sound';
 import { BarcodeScanInput } from './BarcodeScanInput';
@@ -53,10 +53,14 @@ export const ScanToAddStock: React.FC<ScanToAddStockProps> = ({
 
   const handleScan = (scanned: string) => {
     setMessage(null);
-    const match = findByBarcode(variants, scanned);
+    const carton = findByCarton(variants, scanned);
+    const match = findByBarcode(variants, scanned) ?? carton;
     if (match) {
       playScanBeep('success');
-      setUnits(match.pack_quantity > 1 ? '1' : '');
+      // A whole carton arrived: everything inside is counted.
+      setUnits(
+        match === carton ? String(carton.carton_quantity) : match.pack_quantity > 1 ? '1' : ''
+      );
       setChosenUnitId('');
       setVariantId(match.id);
       return;

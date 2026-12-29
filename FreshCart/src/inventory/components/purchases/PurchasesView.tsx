@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ClipboardPlus, History } from 'lucide-react';
+import { BookUser, ClipboardPlus, History } from 'lucide-react';
 
 import { errorMessage, InventoryData, StockChange } from '../../api';
 import {
@@ -13,6 +13,7 @@ import { HsnCode, Product, ProductVariant, ToastMessage } from '../../types/inve
 import { formatRupees } from '../../utils/format';
 import { NewPurchase } from './NewPurchase';
 import { PurchaseList } from './PurchaseList';
+import { SupplierLedger } from './SupplierLedger';
 
 interface PurchasesViewProps {
   shopId: string;
@@ -28,6 +29,7 @@ interface PurchasesViewProps {
 const TABS = [
   { id: 'new', label: 'New Purchase', Icon: ClipboardPlus },
   { id: 'bills', label: 'Purchase Bills', Icon: History },
+  { id: 'suppliers', label: 'Suppliers', Icon: BookUser },
 ] as const;
 
 /** What the shop buys from its suppliers. */
@@ -42,6 +44,8 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
   onCreateProduct,
 }) => {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('new');
+  // A supplier whose bills were opened from the ledger.
+  const [billsOf, setBillsOf] = useState('');
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [totals, setTotals] = useState<PurchaseTotals | null>(null);
   const [problem, setProblem] = useState('');
@@ -91,12 +95,15 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
               key={id}
               type="button"
               aria-pressed={tab === id}
-              onClick={() => setTab(id)}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+              onClick={() => {
+                setBillsOf('');
+                setTab(id);
+              }}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs sm:px-3 font-semibold transition-colors ${
                 tab === id ? 'bg-[#15803D] text-white' : 'text-slate-700 hover:bg-slate-50'
               }`}
             >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              <Icon className="hidden h-3.5 w-3.5 min-[400px]:block" aria-hidden="true" />
               {label}
             </button>
           ))}
@@ -121,8 +128,17 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
           onSaved={handleSaved}
           onCreateProduct={onCreateProduct}
         />
+      ) : tab === 'suppliers' ? (
+        <SupplierLedger
+          onOpenBills={(name) => {
+            setBillsOf(name);
+            setTab('bills');
+          }}
+        />
       ) : (
         <PurchaseList
+          key={billsOf}
+          initialSearch={billsOf}
           shopId={shopId}
           totals={totals}
           onChanged={refresh}

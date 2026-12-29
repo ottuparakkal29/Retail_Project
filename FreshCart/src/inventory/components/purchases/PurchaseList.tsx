@@ -9,6 +9,7 @@ import { formatBillDate, PurchaseDialog, PurchaseStatus } from './PurchaseDialog
 
 interface PurchaseListProps {
   shopId: string;
+  initialSearch: string;
   /** null until they have loaded. */
   totals: PurchaseTotals | null;
   onChanged: () => void;
@@ -20,12 +21,13 @@ const bills = (count: number) => `${count} ${count === 1 ? 'bill' : 'bills'}`;
 
 export const PurchaseList: React.FC<PurchaseListProps> = ({
   shopId,
+  initialSearch,
   totals,
   onChanged,
   onStockChanged,
   onToast,
 }) => {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [dueOnly, setDueOnly] = useState(false);
   const [result, setResult] = useState<{ purchases: Purchase[]; problem: string } | null>(null);
   const [version, setVersion] = useState(0);

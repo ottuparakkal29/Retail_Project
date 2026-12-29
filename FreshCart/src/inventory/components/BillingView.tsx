@@ -23,7 +23,7 @@ import {
   SavedBillTotals,
   ShopReceiptDetails,
 } from '../types/inventory';
-import { findByBarcode } from '../utils/barcode';
+import { findByBarcode, findByCarton } from '../utils/barcode';
 import { readBillCode } from '../utils/billCode';
 import { BillLine, billLines, formatAmount, formatBillTime, openBillTotals } from '../utils/bill';
 import { isHandheld, openedForBilling } from '../utils/device';
@@ -188,14 +188,14 @@ export const BillingView: React.FC<BillingViewProps> = ({
     setProblem(message);
   };
 
-  const addItem = async (variant: ProductVariant) => {
+  const addItem = async (variant: ProductVariant, quantity = 1) => {
     if (savingRef.current) return;
     const inBill = bill?.items.find((item) => item.variantId === variant.id)?.quantity ?? 0;
-    if (inBill + 1 > variant.stock_quantity) {
+    if (inBill + quantity > variant.stock_quantity) {
       const product = products.find((p) => p.id === variant.product_id)?.name ?? 'This item';
       return fail(`${product} (${variant.label}) has only ${variant.stock_quantity} in stock.`);
     }
-    const error = await onChangeItem(variant.id, 1);
+    const error = await onChangeItem(variant.id, quantity);
     if (error) return fail(error);
     playScanBeep('success');
     setProblem('');
@@ -204,7 +204,9 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const handleScan = (code: string) => {
     if (savingRef.current) return;
     const variant = findByBarcode(variants, code);
+    const carton = findByCarton(variants, code);
     if (variant) void addItem(variant);
+    else if (carton) void addItem(carton, carton.carton_quantity ?? 1);
     else if (readBillCode(code))
       fail('This is the code of a bill. Scan it in Purchases to add its items to your stock.');
     else fail(`${code} is not in your shop. Add it under Create Product first.`);
