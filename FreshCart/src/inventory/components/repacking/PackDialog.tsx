@@ -6,7 +6,7 @@ import { linkPack } from '../../repackApi';
 import { BaseUnit, HsnCode, Product, ProductVariant } from '../../types/inventory';
 import { generateEan13, generateSku } from '../../utils/barcode';
 import { createId } from '../../utils/format';
-import { packKg } from '../../utils/repack';
+import { packedCode, packKg } from '../../utils/repack';
 import { HsnPicker } from '../HsnPicker';
 import { Dialog } from '../team/Dialog';
 import { INPUT, LABEL, PLAIN } from '../team/styles';
@@ -48,19 +48,7 @@ export const PackDialog: React.FC<PackDialogProps> = ({
   const { leaving, close } = useClosing(onClose);
   const [name, setName] = useState(() => looseProduct.name.replace(/[\s,(-]*\bloose\b\)?/i, ''));
   // Loose goods are often free of GST while packed ones are not, so this can be another code.
-  const [hsnCode, setHsnCode] = useState(() => {
-    const code = looseProduct.hsn_code;
-    const isLooseCode = hsnCodes.some(
-      (item) => item.hsn_code === code && /\bloose\b/i.test(item.description)
-    );
-    if (!code || !isLooseCode) return code;
-    // The longer code under a loose one is for the same goods in packs. Left empty when there is
-    // none, so that nobody keeps the 0% of loose goods by mistake.
-    const packed = hsnCodes.find(
-      (item) => item.hsn_code.startsWith(code) && /\bpre-packed\b/i.test(item.description)
-    );
-    return packed?.hsn_code ?? null;
-  });
+  const [hsnCode, setHsnCode] = useState(() => packedCode(looseProduct.hsn_code, hsnCodes));
   const [shelfLife, setShelfLife] = useState('');
   // The price of each chosen size, by its label.
   const [prices, setPrices] = useState<Record<string, string>>({});

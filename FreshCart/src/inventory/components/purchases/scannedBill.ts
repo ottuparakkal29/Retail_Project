@@ -1,45 +1,95 @@
 import { createProduct } from '../../api';
 import { SharedBill } from '../../purchasesApi';
-import { BaseUnit, Product, ProductVariant } from '../../types/inventory';
+import { BarcodeFormat, BaseUnit, Product, ProductVariant } from '../../types/inventory';
 import {
   findByBarcode,
   findByCarton,
   generateEan13,
   generateSku,
+  isGtin,
   isOwnBarcode,
   validateBarcode,
 } from '../../utils/barcode';
 import { createId } from '../../utils/format';
 import { round } from '../../utils/gst';
+import { sizeIn } from '../../utils/purchase';
 import { DraftLine, emptyDraft, NewItem, PurchaseDraft, ScannedItem } from './draft';
 
 const LOW_STOCK = 5;
 export const MAX_NAME = 100;
 
+/** A line as one with the price of a single pack, or of 1 kg. */
+function inPacks({ cartonSize, isTotal, boxId: _, ...line }: DraftLine): DraftLine {
+  if (isTotal) {
+    const all = Number(line.quantity);
+    return { ...line, price: all > 0 ? String(round(Number(line.price) / all) || '') : '' };
+  }
+  const size = sizeIn({ cartonSize });
+  if (!(size > 1)) return line;
+  return {
+    ...line,
+    quantity: String(Number(line.quantity) * size || ''),
+    price: String(round(Number(line.price) / size) || ''),
+  };
+}
+
 /** Two items of a bill can be the same item in this shop; then their prices are averaged. */
-function putLine(
+export function putLine(
   lines: DraftLine[],
   variantId: string,
   quantity: number,
   price: number,
-  scanned: ScannedItem[]
+  scanned: ScannedItem[],
+  /** The quantity and price are of cartons with this many packs. */
+  cartonSize = 1,
+  /** The price is for the whole quantity together. */
+  isTotal = false
 ): DraftLine[] {
+  const inCartons = cartonSize > 1 ? { cartonSize: String(cartonSize) } : {};
   const before = lines.find((line) => line.variantId === variantId);
   if (!before)
     return [
       ...lines,
-      { variantId, quantity: String(quantity || ''), price: String(price || ''), scanned },
+      {
+        variantId,
+        quantity: String(quantity || ''),
+        price: String(price || ''),
+        ...inCartons,
+        ...(isTotal && { isTotal }),
+        scanned,
+      },
     ];
+  if (sizeIn(before) !== cartonSize) {
+    // One of them counts cartons and the other packs, so both become packs.
+    const packs = inPacks(before);
+    return putLine(
+      lines.map((line) => (line === before ? packs : line)),
+      variantId,
+      quantity * cartonSize,
+      round(price / cartonSize),
+      scanned
+    );
+  }
   const all = Number(before.quantity) + quantity;
+  const bothTotal = isTotal && !!before.isTotal;
+  if (price > 0 && !bothTotal && (isTotal || before.isTotal))
+    return putLine(
+      lines.map((line) => (line === before ? inPacks(before) : line)),
+      variantId,
+      quantity,
+      isTotal ? round(price / quantity) : price,
+      scanned
+    );
   // An item added by hand may have no price yet.
-  const average =
-    Number(before.price) > 0 && price > 0 && all > 0
+  const average = bothTotal
+    ? round(Number(before.price) + price)
+    : Number(before.price) > 0 && price > 0 && all > 0
       ? round((Number(before.quantity) * Number(before.price) + quantity * price) / all)
       : Number(before.price) || price;
   return lines.map((line) =>
     line === before
       ? {
-          variantId,
+          ...line,
           quantity: String(all || ''),
           price: String(average || ''),
           scanned: [...(line.scanned ?? []), ...scanned],
@@ -73,15 +123,28 @@ export function draftFromBill(bill: SharedBill, variants: ProductVariant[]): Pur
       gstRate: item.gst_rate,
       hsnCode: item.hsn_code,
     };
-    const own =
-      variants.find((variant) => variant.id === item.variant_id) ??
-      (item.barcode ? findByBarcode(variants, item.barcode) : undefined);
+    const chosen = variants.find((variant) => variant.id === item.variant_id);
+    const sameCode = item.barcode ? findByBarcode(variants, item.barcode) : undefined;
+    // The seller's carton is the carton of one of the shop's own packs.
+    const inside = item.barcode ? findByCarton(variants, item.barcode) : undefined;
+    const own = chosen ?? sameCode ?? inside;
     if (own) {
-      draft.lines = putLine(draft.lines, own.id, item.quantity, item.price, [scanned]);
+      const isCarton = own !== sameCode && item.pack_quantity > 1 && own.pack_quantity === 1;
+      draft.lines = putLine(
+        draft.lines,
+        own.id,
+        item.quantity,
+        item.price,
+        [scanned],
+        isCarton ? item.pack_quantity : 1
+      );
       continue;
     }
     const barcode = item.barcode ?? generateEan13(barcodes);
     barcodes.add(barcode);
+    const isCarton = item.pack_quantity > 1;
+    const singleBarcode = isCarton ? generateEan13(barcodes) : undefined;
+    if (singleBarcode) barcodes.add(singleBarcode);
     draft.newItems.push({
       ...scanned,
       sellerProductId: item.seller_product_id,
@@ -90,6 +153,16 @@ export function draftFromBill(bill: SharedBill, variants: ProductVariant[]): Pur
       weightValue: item.weight_value ?? 1,
       weightUnit: item.weight_unit ?? 'unit',
       packQuantity: item.pack_quantity,
+      // With the single pack on the same bill as well, it would become a second item like that one.
+      asSingles:
+        isCarton &&
+        !bill.items.some(
+          (other) =>
+            other.pack_quantity === 1 &&
+            !!other.seller_product_id &&
+            other.seller_product_id === item.seller_product_id
+        ),
+      singleBarcode,
       cartonBarcode: item.carton_barcode,
       cartonQuantity: item.carton_quantity,
       shelfLifeDays: item.shelf_life_days,
@@ -107,6 +180,48 @@ export function draftFromBill(bill: SharedBill, variants: ProductVariant[]): Pur
 /** For example "500g". */
 export const sizeLabel = (size: string, unit: BaseUnit) =>
   unit === 'unit' ? `${size} unit` : `${size}${unit}`;
+
+/** What a new item becomes in the shop, and how its price counts there. */
+export function stockItem(item: NewItem) {
+  const {
+    barcode,
+    barcodeFormat,
+    label,
+    packQuantity,
+    cartonBarcode = null,
+    cartonQuantity = null,
+    isBranded = false,
+  } = item;
+  const kept = {
+    barcode,
+    barcodeFormat,
+    label: item.typed && packQuantity > 1 ? `Carton of ${packQuantity} × ${label}` : label,
+    packQuantity,
+    cartonBarcode,
+    cartonQuantity,
+    isBranded,
+    quantity: item.quantity,
+    priceFor: item.isTotal ? item.quantity : 1,
+  };
+  if (!(packQuantity > 1 && item.asSingles)) return kept;
+  const single = item.singleBarcode?.trim() || barcode;
+  return {
+    ...kept,
+    barcode: single,
+    barcodeFormat: formatOf(single),
+    label: sizeLabel(String(item.weightValue), item.weightUnit),
+    packQuantity: 1,
+    // Scanning the carton then finds the packs inside.
+    cartonBarcode: single !== barcode && isGtin(barcode) ? barcode : null,
+    cartonQuantity: packQuantity,
+    isBranded: isBranded && !isOwnBarcode(single),
+    quantity: item.quantity * packQuantity,
+    priceFor: packQuantity,
+  };
+}
+
+const formatOf = (barcode: string): BarcodeFormat =>
+  validateBarcode(barcode, 'EAN13').valid ? 'EAN13' : 'CODE128';
 
 /** Barcodes have no spaces and at least four digits; anything else typed is a name. */
 const isBarcode = (text: string) => !/\s/.test(text) && text.replace(/\D/g, '').length >= 4;
@@ -145,7 +260,7 @@ export function addNewItem(
       gstRate: null,
       hsnCode: null,
       barcode,
-      barcodeFormat: validateBarcode(barcode, 'EAN13').valid ? 'EAN13' : 'CODE128',
+      barcodeFormat: formatOf(barcode),
       weightValue: Number(size),
       weightUnit,
       packQuantity: 1,
@@ -159,11 +274,11 @@ export function addNewItem(
   ];
 }
 
-/** The draft with a new item counted as one the shop has. */
+/** The draft with a new item counted as one the shop has, which can be a pack of its carton. */
 export const asOwnItem = (
   draft: PurchaseDraft,
   item: NewItem,
-  variantId: string
+  { id: variantId, pack_quantity: inside }: ProductVariant
 ): PurchaseDraft => ({
   ...draft,
   requestId: crypto.randomUUID(),
@@ -182,17 +297,88 @@ export const asOwnItem = (
             gstRate: item.gstRate,
             hsnCode: item.hsnCode,
           },
-        ]
+        ],
+    item.asSingles && inside === 1 ? item.packQuantity : 1,
+    item.isTotal
   ),
-  newItems: draft.newItems.filter((other) => other !== item),
+  newItems: draft.newItems.filter((other) => other.barcode !== item.barcode),
 });
 
 /** Moves the new items that are in the shop by now to the purchase's lines. */
 export const withCreatedItems = (draft: PurchaseDraft, variants: ProductVariant[]) =>
   draft.newItems.reduce((result, item) => {
-    const variant = findByBarcode(variants, item.barcode);
-    return variant ? asOwnItem(result, item, variant.id) : result;
+    const variant = findByBarcode(variants, stockItem(item).barcode);
+    return variant ? asOwnItem(result, item, variant) : result;
   }, draft);
+
+/** The pack that a carton of the shop holds, when the shop sells that one too. */
+function packInside(box: ProductVariant, variants: ProductVariant[]) {
+  const packs = variants.filter(
+    (variant) =>
+      variant.product_id === box.product_id && variant.pack_quantity === 1 && !variant.is_loose
+  );
+  const sameSize = packs.find(
+    (pack) => pack.weight_value === box.weight_value && pack.weight_unit === box.weight_unit
+  );
+  return sameSize ?? (packs.length === 1 ? packs[0] : undefined);
+}
+
+/** Puts a carton's line into stock as single packs. The typed quantity and price stay. */
+export function lineAsSingles(
+  draft: PurchaseDraft,
+  line: DraftLine,
+  box: ProductVariant,
+  product: Product,
+  variants: ProductVariant[]
+): Partial<PurchaseDraft> {
+  const { quantity, price, scanned = [] } = line;
+  const others = draft.lines.filter((other) => other !== line);
+  const pack = packInside(box, variants);
+  if (pack) {
+    const isAlone = !others.some(({ variantId }) => variantId === pack.id);
+    const lines = putLine(
+      others,
+      pack.id,
+      Number(quantity),
+      Number(price),
+      scanned,
+      box.pack_quantity
+    );
+    return {
+      lines: isAlone
+        ? lines.map((other) => (other.variantId === pack.id ? { ...other, boxId: box.id } : other))
+        : lines,
+    };
+  }
+  const taken = [...variants.map((v) => v.barcode_value), ...draft.newItems.map((i) => i.barcode)];
+  const size = String(box.weight_value);
+  return {
+    lines: others,
+    newItems: [
+      ...draft.newItems,
+      {
+        sellerVariantId: null,
+        sellerProductId: null,
+        name: product.name,
+        label: sizeLabel(size, box.weight_unit),
+        gstRate: product.gst_rate,
+        hsnCode: product.hsn_code,
+        barcode: generateEan13(new Set(taken)),
+        barcodeFormat: 'EAN13',
+        weightValue: box.weight_value,
+        weightUnit: box.weight_unit,
+        packQuantity: box.pack_quantity,
+        asSingles: true,
+        boxId: box.id,
+        category: product.category,
+        quantity: Number(quantity),
+        price: Number(price),
+        sellingPrice: '',
+        typed: { size, quantity, price, inside: String(box.pack_quantity) },
+      },
+    ],
+  };
+}
 
 /** Creates the new items with no stock; saving the purchase then adds it. */
 export async function createNewItems(items: NewItem[], shopId: string, variants: ProductVariant[]) {
@@ -220,10 +406,11 @@ export async function createNewItems(items: NewItem[], shopId: string, variants:
     };
     await createProduct(
       product,
-      packs.map((pack) => {
+      packs.map((item) => {
+        const pack = { ...item, ...stockItem(item) };
         // One code cannot be on two items' cartons.
         const code = pack.cartonBarcode ?? '';
-        const hasCarton = code && !findByCarton(variants, code) && !findByBarcode(variants, code);
+        const isFree = code && !findByCarton(variants, code) && !findByBarcode(variants, code);
         return {
           id: createId('var'),
           product_id: product.id,
@@ -235,8 +422,8 @@ export async function createNewItems(items: NewItem[], shopId: string, variants:
           base_price_rupees: null,
           cost_rupees: null,
           pack_quantity: pack.packQuantity,
-          carton_barcode: hasCarton ? code : null,
-          carton_quantity: hasCarton ? pack.cartonQuantity : null,
+          carton_barcode: isFree ? code : null,
+          carton_quantity: pack.cartonQuantity,
           is_branded: pack.isBranded && !pack.isLoose,
           is_loose: pack.isLoose,
           shelf_life_days: pack.shelfLifeDays,

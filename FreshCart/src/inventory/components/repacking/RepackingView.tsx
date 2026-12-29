@@ -11,7 +11,7 @@ import {
   ToastMessage,
 } from '../../types/inventory';
 import { formatKg } from '../../utils/format';
-import { shortDate } from '../../utils/repack';
+import { packedCode, shortDate } from '../../utils/repack';
 import { CARD, GREEN, PLAIN } from '../team/styles';
 import { CreateProduct, LooseDialog } from './LooseDialog';
 import { PackDialog } from './PackDialog';
@@ -191,6 +191,13 @@ export const RepackingView: React.FC<RepackingViewProps> = ({
                   a.product.name.localeCompare(b.product.name) ||
                   a.variant.price_rupees - b.variant.price_rupees
               )}
+            packedRate={
+              hsnCodes.find(
+                ({ hsn_code }) => hsn_code === packedCode(chosen.product.hsn_code, hsnCodes)
+              )?.gst_rate ??
+              chosen.product.gst_rate ??
+              0
+            }
             onAddPacks={() => setDialog('packs')}
             onUnlink={handleUnlink}
             onRefresh={onRefresh}

@@ -4,6 +4,7 @@ import { ScanBarcode } from 'lucide-react';
 import { errorMessage, setVariantCodes, ShopType } from '../api';
 import { ProductVariant } from '../types/inventory';
 import { cartonBarcodeFor, isGtin, validateEan13 } from '../utils/barcode';
+import { bulkLot } from '../utils/bulk';
 import { DialogButtons } from './repacking/LooseDialog';
 import { Dialog } from './team/Dialog';
 import { INPUT, LABEL, PLAIN } from './team/styles';
@@ -33,6 +34,7 @@ export const CodesDialog: React.FC<CodesDialogProps> = ({
   const [inside, setInside] = useState(String(variant.carton_quantity ?? ''));
   const [shelfLife, setShelfLife] = useState(String(variant.shelf_life_days ?? ''));
   const [problem, setProblem] = useState('');
+  const lot = bulkLot({ ...variant, carton_quantity: Number(inside) || null });
   const [saving, setSaving] = useState(false);
   // State updates too late to stop a second click in the same moment; a ref does not.
   const savingRef = useRef(false);
@@ -46,10 +48,11 @@ export const CodesDialog: React.FC<CodesDialogProps> = ({
       return setProblem('That barcode is not right. Check its 13 digits.');
     if (carton && !isGtin(carton))
       return setProblem('The carton barcode has 13 or 14 digits, and this one is not right.');
-    if (!carton !== !inside)
-      return setProblem('Enter the carton barcode and how many packs are inside, or neither.');
+    if (carton && !inside) return setProblem('Enter how many packs are in the carton.');
     if (inside && !(Number(inside) >= 2 && Number(inside) <= 10000))
-      return setProblem('A carton holds 2 to 10000 packs.');
+      return setProblem(
+        variant.is_loose ? 'A sack holds 2 to 10000 kg.' : 'A carton holds 2 to 10000 packs.'
+      );
     if (shelfLife && !(Number(shelfLife) >= 1 && Number(shelfLife) <= 3650))
       return setProblem('The days it stays good must be 1 to 3650.');
     savingRef.current = true;
@@ -167,6 +170,38 @@ export const CodesDialog: React.FC<CodesDialogProps> = ({
               </label>
             </div>
           </>
+        )}
+        {variant.is_loose && (
+          <label className={LABEL}>
+            Kg in a full sack
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="e.g. 50 or 100"
+              disabled={saving}
+              value={inside}
+              onChange={(e) => /^\d{0,5}$/.test(e.target.value) && setInside(e.target.value)}
+              className={`${INPUT} font-normal tabular-nums`}
+            />
+          </label>
+        )}
+        {shopType === 'manufacturer' && (
+          <p className="rounded-xl bg-slate-50 px-3.5 py-3 text-xs leading-relaxed text-slate-700">
+            Your online shop is only for retailers, wholesalers and distributors.{' '}
+            {lot ? (
+              <strong className="font-semibold text-[#15803D]">
+                They buy this item by the {lot}.
+              </strong>
+            ) : (
+              <strong className="font-semibold text-amber-900">
+                They cannot see this item yet.{' '}
+                {variant.is_loose
+                  ? 'Enter the kg in a full sack, 10 or more.'
+                  : 'Enter how many packs are in a carton.'}
+              </strong>
+            )}
+          </p>
         )}
         {barcode.trim() !== variant.barcode_value && (
           <p className="text-xs text-amber-800">

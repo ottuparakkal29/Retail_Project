@@ -238,6 +238,9 @@ function PlacedOrder({ order, children }: { order: Order; children: ReactNode })
                   {item.variant_label && (
                     <span className={`mt-0.5 block ${META}`}>{item.variant_label}</span>
                   )}
+                  {item.bulk_note && (
+                    <span className={`mt-0.5 block ${META}`}>{item.bulk_note}</span>
+                  )}
                 </span>
                 <span className="font-semibold tabular-nums text-[#111827]">
                   {formatRupees(item.total_price)}

@@ -5,6 +5,15 @@ export interface DraftLine {
   // As typed.
   quantity: string;
   price: string;
+  /**
+   * As typed: how many packs are in a carton. The quantity and price are then of cartons, while
+   * the packs go into stock one by one. Missing when they are of single packs.
+   */
+  cartonSize?: string;
+  /** The price is for the whole quantity together, as for 100 kg of loose goods. */
+  isTotal?: boolean;
+  /** The shop's own carton item, when its line was changed to single packs. */
+  boxId?: string;
   /** The items of a scanned bill that are in this line. */
   scanned?: ScannedItem[];
 }
@@ -26,7 +35,14 @@ export interface NewItem extends ScannedItem {
   barcodeFormat: BarcodeFormat;
   weightValue: number;
   weightUnit: BaseUnit;
+  /** Units inside, when it is a carton. */
   packQuantity: number;
+  /** The carton goes into stock as single packs; quantity and price stay those of cartons. */
+  asSingles?: boolean;
+  /** The barcode of a single pack, when `barcode` is the carton's own. */
+  singleBarcode?: string;
+  /** The shop's own carton item that this line was before. */
+  boxId?: string;
   /** The seller's carton of it. Missing when there is none. */
   cartonBarcode?: string | null;
   cartonQuantity?: number | null;
@@ -39,10 +55,12 @@ export interface NewItem extends ScannedItem {
   quantity: number;
   /** What the shop paid for one. GST is included as in the rest of the purchase. */
   price: number;
+  /** The price is for the whole quantity together. */
+  isTotal?: boolean;
   /** As typed. */
   sellingPrice: string;
   /** Only for an item added by hand: its boxes as typed. */
-  typed?: { size: string; quantity: string; price: string };
+  typed?: { size: string; quantity: string; price: string; inside?: string };
 }
 
 export interface PurchaseDraft {

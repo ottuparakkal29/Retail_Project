@@ -18,6 +18,7 @@ import {
   StockStatus,
   TransactionReason,
 } from '../types/inventory';
+import { bulkLot } from '../utils/bulk';
 import { formatKg, formatRupees, getStockStatus } from '../utils/format';
 import { calculateItemGst } from '../utils/gst';
 import { marginOf, profitOn } from '../utils/profit';
@@ -636,11 +637,25 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                   <p className="font-mono text-[11px] text-slate-500 tabular-nums">
                                     {variant.sku}
                                   </p>
-                                  {variant.carton_barcode && (
+                                  {variant.carton_quantity && (
                                     <p className="text-[11px] text-slate-500 tabular-nums">
-                                      Carton of {variant.carton_quantity}
-                                      <span className="block font-mono">{variant.carton_barcode}</span>
+                                      {variant.is_loose
+                                        ? `Sack of ${variant.carton_quantity} kg`
+                                        : `Carton of ${variant.carton_quantity}`}
+                                      {variant.carton_barcode && (
+                                        <span className="block font-mono">{variant.carton_barcode}</span>
+                                      )}
                                     </p>
+                                  )}
+                                  {shopType === 'manufacturer' && !bulkLot(variant) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setCodesVariantId(variant.id)}
+                                      title="Shops buy full cartons and sacks. Enter the size of one."
+                                      className="block text-left text-[11px] font-semibold text-amber-800 underline underline-offset-2"
+                                    >
+                                      Not online: set {variant.is_loose ? 'sack' : 'carton'} size
+                                    </button>
                                   )}
                                 </td>
                                 <td className="py-2.5 px-2 text-right font-mono text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">

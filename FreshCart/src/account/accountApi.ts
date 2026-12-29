@@ -6,7 +6,12 @@ export const MIN_PASSWORD_LENGTH = 6;
 const LICENCES = 'business-licenses';
 const MAX_LICENCE_BYTES = 5 * 1024 * 1024;
 
-export const BUSINESS_TYPES = ['Retailer', 'Wholesaler', 'Manufacturer'] as const;
+export const BUSINESS_TYPES = [
+  'Retailer',
+  'Wholesaler',
+  'Distributor',
+  'Manufacturer',
+] as const;
 export type BusinessType = (typeof BUSINESS_TYPES)[number];
 export const DISTRICTS = [
   'Alappuzha',
@@ -56,7 +61,7 @@ export const EMPTY_SHOP: ShopDetails = {
 
 /** What to fix in the shop form, or an empty text. */
 export function shopProblem(shop: ShopDetails, licence: File | null): string {
-  if (!shop.business_type) return 'Choose retailer, wholesaler or manufacturer.';
+  if (!shop.business_type) return 'Choose what kind of business you have.';
   if (shop.business_name.trim().length < 2) return 'Enter your business name.';
   if (shop.contact_name.trim().length < 2) return 'Enter the owner’s name.';
   if (!normalisePhone(shop.contact_phone)) return 'Enter a 10-digit phone number.';

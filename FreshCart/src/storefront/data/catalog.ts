@@ -11,6 +11,11 @@ interface VariantRow {
   weight_unit: string;
   price: number;
   stock: number;
+  /** The rest is missing before the newest SQL file is run. Units inside a box. */
+  units?: number;
+  is_loose?: boolean;
+  /** A manufacturer sells only lots of this many. */
+  step?: number;
 }
 
 interface ProductRow {
@@ -35,16 +40,20 @@ const BASE_UNITS: Record<string, { factor: number; label: 'kg' | 'L' }> = {
 
 function toVariant(row: VariantRow): WeightVariant {
   const base = BASE_UNITS[row.weight_unit];
+  const { step = 1, units = 1 } = row;
+  const lotLabel = row.is_loose ? `Sack of ${step} kg` : `Carton of ${step} × ${row.label}`;
   return {
     id: row.id,
-    label: row.label,
-    price: row.price,
+    label: step > 1 ? lotLabel : row.label,
+    price: Math.round(row.price * step * 100) / 100,
+    lotSize: step,
     // Customers buy whole packs.
-    stock: Math.floor(row.stock),
-    unitPrice: base && {
-      price: Math.round(row.price / (row.weight_value * base.factor)),
-      per: base.label,
-    },
+    stock: Math.floor(row.stock / step),
+    unitPrice: base
+      ? { price: Math.round(row.price / (row.weight_value * units * base.factor)), per: base.label }
+      : step > 1
+        ? { price: row.price, per: 'pack' }
+        : undefined,
   };
 }
 

@@ -195,7 +195,10 @@ export function CartDrawerModal({
     if (!pickup && !address) return setStep('delivery');
     const total = bill.total + tip;
     const request: OrderRequest = {
-      items: items.map(({ variant, quantity }) => ({ variantId: variant.id, quantity })),
+      items: items.map(({ variant, quantity }) => ({
+        variantId: variant.id,
+        quantity: quantity * variant.lotSize,
+      })),
       fulfillment: pickup ? 'pickup' : 'delivery',
       name: pickup ? contact.name.trim() : address!.recipient,
       phone: pickup ? normalisePhone(contact.phone)! : address!.phone,
