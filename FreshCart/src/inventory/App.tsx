@@ -870,6 +870,7 @@ function Dashboard({
           {activeTab === 'repacking' && (
             <RepackingView
               shopId={shop.id}
+              shopName={shop.name}
               products={store.products}
               variants={store.variants}
               hsnCodes={store.hsnCodes}
