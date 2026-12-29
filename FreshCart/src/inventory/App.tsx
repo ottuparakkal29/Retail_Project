@@ -11,6 +11,7 @@ import {
   ShopOrders,
   watchOrders,
 } from '@/lib/orders';
+import { loadShopReturns, ShopReturns } from '@/lib/returns';
 import { supabase } from '@/lib/supabase';
 
 import {
@@ -57,6 +58,7 @@ import { playScanBeep } from './utils/sound';
 import { SignInView } from './components/SignInView';
 import { BusinessProfile } from '@/account/BusinessProfile';
 import { ShopGate } from '@/account/ShopGate';
+import { ReturnsView } from './components/returns/ReturnsView';
 import { Sidebar } from './components/Sidebar';
 import { InventoryDashboard } from './components/InventoryDashboard';
 import { CreateProductView } from './components/CreateProductView';
@@ -81,6 +83,7 @@ const BILL_POLL_MS = 3000;
 
 // So that the shop sees when someone joins or becomes free.
 const TEAM_POLL_MS = 15000;
+const RETURNS_POLL_MS = 15000;
 /** On the page with the live map. */
 const TEAM_LIVE_POLL_MS = 5000;
 
@@ -357,6 +360,54 @@ function Dashboard({
     [addToast, refresh, refreshOrders, showOrderStatus]
   );
 
+  const [shopReturns, setShopReturns] = useState<ShopReturns | null>(null);
+  const [returnsProblem, setReturnsProblem] = useState('');
+  // Requests already announced, so each new one is announced once.
+  const knownReturnIds = useRef<Set<string> | null>(null);
+  const returnLoad = useRef({ started: 0, shown: 0 });
+  const refreshReturns = useCallback(async () => {
+    const id = ++returnLoad.current.started;
+    try {
+      const loaded = (await loadShopReturns()) ?? { days: 0, returns: [] };
+      if (id < returnLoad.current.shown) return;
+      returnLoad.current.shown = id;
+      const known = knownReturnIds.current;
+      const arrived = known
+        ? loaded.returns.filter((item) => item.status === 'requested' && !known.has(item.id))
+        : [];
+      knownReturnIds.current = new Set(loaded.returns.map((item) => item.id));
+      setShopReturns(loaded);
+      setReturnsProblem('');
+      if (arrived.length > 0) {
+        playScanBeep('success');
+        addToast({
+          type: 'info',
+          title: arrived.length === 1 ? 'New return request' : `${arrived.length} new return requests`,
+          description: arrived
+            .map((item) => `${item.customer_name ?? 'Customer'}, order ${item.order_number}`)
+            .join(' · '),
+        });
+      }
+    } catch (error) {
+      // Returns that already loaded stay on screen; the next check tries again.
+      setReturnsProblem(errorMessage(error));
+    }
+  }, [addToast]);
+
+  useEffect(() => {
+    const sync = () => {
+      if (document.visibilityState === 'visible') void refreshReturns();
+    };
+    const first = window.setTimeout(sync, 0);
+    const timer = window.setInterval(sync, RETURNS_POLL_MS);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [refreshReturns]);
+
   const teamLoad = useRef({ started: 0, shown: 0 });
   const refreshTeam = useCallback(async () => {
     const id = ++teamLoad.current.started;
@@ -372,7 +423,7 @@ function Dashboard({
   }, []);
 
   const teamPollMs =
-    activeTab === 'delivery' ? TEAM_LIVE_POLL_MS : activeTab === 'orders' ? TEAM_POLL_MS : 0;
+    activeTab === 'delivery' ? TEAM_LIVE_POLL_MS : ['orders', 'returns'].includes(activeTab) ? TEAM_POLL_MS : 0;
   useEffect(() => {
     if (!teamPollMs) return;
     const sync = () => {
@@ -709,6 +760,9 @@ function Dashboard({
         newOrderCount={
           (shopOrders?.orders ?? []).filter((order) => order.status === 'pending').length
         }
+        newReturnCount={
+          (shopReturns?.returns ?? []).filter((item) => item.status === 'requested').length
+        }
         onSignOut={signOut}
       />
 
@@ -866,6 +920,19 @@ function Dashboard({
               onAssign={(order, staffId) => handleAssign(order.id, staffId)}
               onSetStatus={handleSetOrderStatus}
               onConfirmDelivery={handleConfirmDelivery}
+            />
+          )}
+
+          {activeTab === 'returns' && (
+            <ReturnsView
+              shopReturns={shopReturns}
+              problem={returnsProblem}
+              products={store.products}
+              variants={store.variants}
+              people={team?.people ?? []}
+              onRefresh={refreshReturns}
+              onStockChanged={showStockChanges}
+              onToast={addToast}
             />
           )}
 

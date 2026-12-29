@@ -21,7 +21,14 @@ const SIZES: { label: string; value: number; unit: BaseUnit }[] = [
   { label: '5 kg', value: 5, unit: 'kg' },
 ];
 
+/** A size and its price that were already chosen. */
+export interface PackSizeStart {
+  label: string;
+  price: string;
+}
+
 interface PackDialogProps {
+  start?: PackSizeStart;
   loose: ProductVariant;
   looseProduct: Product;
   products: Product[];
@@ -35,6 +42,7 @@ interface PackDialogProps {
 
 /** Adds the packs a loose item is packed into: new ones, or ones the shop already has. */
 export const PackDialog: React.FC<PackDialogProps> = ({
+  start,
   loose,
   looseProduct,
   products,
@@ -51,7 +59,9 @@ export const PackDialog: React.FC<PackDialogProps> = ({
   const [hsnCode, setHsnCode] = useState(() => packedCode(looseProduct.hsn_code, hsnCodes));
   const [shelfLife, setShelfLife] = useState('');
   // The price of each chosen size, by its label.
-  const [prices, setPrices] = useState<Record<string, string>>({});
+  const [prices, setPrices] = useState<Record<string, string>>(() =>
+    start ? { [start.label]: start.price } : {}
+  );
   const [linkId, setLinkId] = useState('');
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);

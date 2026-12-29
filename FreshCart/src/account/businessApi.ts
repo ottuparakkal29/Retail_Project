@@ -119,7 +119,7 @@ export const decideBusiness = (
     p_document_ids: documentIds,
   });
 
-export const isPdf = ({ path }: BusinessDocument) => path.toLowerCase().endsWith('.pdf');
+export const isPdf = ({ path }: { path: string }) => path.toLowerCase().endsWith('.pdf');
 
 /** Links to private photos, by their path. They work for an hour. */
 export function useDocumentLinks(documents: BusinessDocument[]): Map<string, string> {

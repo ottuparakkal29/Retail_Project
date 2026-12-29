@@ -14,6 +14,7 @@ import {
   PackageOpen,
   PlusSquare,
   ReceiptText,
+  RotateCcw,
   ShoppingBag,
   Truck,
   Wallet,
@@ -31,6 +32,7 @@ const NAV_ITEMS: { id: ActiveTab; label: string; Icon: typeof Package }[] = [
   { id: 'credit', label: 'Customer Credit', Icon: HandCoins },
   { id: 'cash', label: 'Cash Book', Icon: Banknote },
   { id: 'orders', label: 'Orders', Icon: ShoppingBag },
+  { id: 'returns', label: 'Returns', Icon: RotateCcw },
   { id: 'delivery', label: 'Delivery Team', Icon: Bike },
   { id: 'attendance', label: 'Attendance', Icon: CalendarCheck },
   { id: 'accounting', label: 'Accounting', Icon: BookOpen },
@@ -46,6 +48,7 @@ interface SidebarProps {
   onSelectTab: (tab: ActiveTab) => void;
   shopName: string;
   newOrderCount: number;
+  newReturnCount: number;
   onSignOut: () => void;
 }
 
@@ -56,6 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTab,
   shopName,
   newOrderCount,
+  newReturnCount,
   onSignOut,
 }) => {
   useEffect(() => {
@@ -77,11 +81,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
     </button>
   );
 
+  const counts: Partial<Record<ActiveTab, number>> = {
+    orders: newOrderCount,
+    returns: newReturnCount,
+  };
+
   const menu = (
     <>
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Primary navigation">
         {NAV_ITEMS.map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
+          const newCount = counts[id] ?? 0;
           return (
             <button
               key={id}
@@ -99,12 +109,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 aria-hidden="true"
               />
               {label}
-              {id === 'orders' && newOrderCount > 0 && (
+              {newCount > 0 && (
                 <span
-                  aria-label={`${newOrderCount} new`}
+                  aria-label={`${newCount} new`}
                   className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-700 px-1.5 text-xs font-semibold tabular-nums text-white"
                 >
-                  {newOrderCount}
+                  {newCount}
                 </span>
               )}
             </button>

@@ -428,7 +428,8 @@ export async function createNewItems(items: NewItem[], shopId: string, variants:
           label: pack.label,
           weight_value: pack.weightValue,
           weight_unit: pack.weightUnit,
-          price_rupees: Number(pack.sellingPrice),
+          // Loose goods get their price in Repacking; until then they are not sold.
+          price_rupees: pack.isLoose ? 0 : Number(pack.sellingPrice),
           base_price_rupees: null,
           cost_rupees: null,
           pack_quantity: pack.packQuantity,

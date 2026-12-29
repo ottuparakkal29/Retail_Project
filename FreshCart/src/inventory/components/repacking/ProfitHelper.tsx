@@ -7,6 +7,7 @@ import { round } from '../../utils/gst';
 import { packKg } from '../../utils/repack';
 import { sellingOf } from '../../utils/sellingWays';
 import { CARD, count, GREEN, INPUT, LABEL, PLAIN } from '../team/styles';
+import { PackSizeStart } from './PackDialog';
 
 interface ProfitHelperProps {
   loose: ProductVariant;
@@ -14,8 +15,11 @@ interface ProfitHelperProps {
   packs: { variant: ProductVariant; product: Product }[];
   /** The GST rate of packed goods, for sizes the shop does not make yet. */
   packedRate: number;
-  onUse: (variantId: string, packs: number) => void;
-  onAddPacks: () => void;
+  saving: boolean;
+  /** Both resolve to an error message, or an empty text when saved. */
+  onPack: (variantId: string, packs: number, price: number) => Promise<string>;
+  onSellLoose: (price: number) => Promise<string>;
+  onAddPacks: (start: PackSizeStart) => void;
 }
 
 interface Way {
@@ -37,13 +41,15 @@ const USUAL = [
 ];
 const MONEY = /^\d{0,6}(\.\d{0,2})?$/;
 
-/** Compares selling loose goods as they are with selling them in packs. Saves nothing. */
+/** Compares selling loose goods as they are with selling them in packs. The way that is chosen saves its price. */
 export const ProfitHelper: React.FC<ProfitHelperProps> = ({
   loose,
   looseProduct,
   packs,
   packedRate,
-  onUse,
+  saving,
+  onPack,
+  onSellLoose,
   onAddPacks,
 }) => {
   const [kgText, setKgText] = useState(() => String(loose.stock_quantity || 100));
@@ -51,6 +57,16 @@ export const ProfitHelper: React.FC<ProfitHelperProps> = ({
   // As typed, by the way's key. A price that was not typed is the item's own.
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [extras, setExtras] = useState<Record<string, string>>({});
+  /** What went wrong, and at which way of selling. */
+  const [problem, setProblem] = useState({ key: '', text: '' });
+
+  const save = async (key: string, work: () => Promise<string>) => {
+    setProblem({ key, text: '' });
+    const text = await work();
+    setProblem({ key, text });
+    // From now on it shows the saved price.
+    if (!text) setPrices(({ [key]: _saved, ...others }) => others);
+  };
 
   const kg = Number(kgText);
   const costPerKg = Number(costText);
@@ -101,7 +117,7 @@ export const ProfitHelper: React.FC<ProfitHelperProps> = ({
         <div className="min-w-0">
           <h2 className="text-lg font-bold tracking-tight text-slate-900">What earns more?</h2>
           <p className="text-sm text-slate-600">
-            See your profit before you pack. Change any number to try it. Nothing is saved.
+            Type a price to see your profit. The button under it saves that price and packs.
           </p>
         </div>
       </div>
@@ -239,24 +255,54 @@ export const ProfitHelper: React.FC<ProfitHelperProps> = ({
                   </p>
                 </>
               )}
-              {!isLoose && (
-                <div className="mt-auto pt-3">
-                  {way.variant ? (
-                    <button
-                      type="button"
-                      disabled={!(result.packs > 0) || kg > loose.stock_quantity}
-                      onClick={() => onUse(way.variant!.id, result.packs)}
-                      className={`${isBest ? GREEN : PLAIN} !h-10 w-full`}
-                    >
-                      Pack {count(result.packs, 'pack')}
-                    </button>
-                  ) : (
-                    <button type="button" onClick={onAddPacks} className={`${PLAIN} !h-10 w-full`}>
-                      Add this size
-                    </button>
-                  )}
-                </div>
-              )}
+              <div className="mt-auto pt-3">
+                {isLoose ? (
+                  <button
+                    type="button"
+                    disabled={saving || !isPriced || Number(priceText) === loose.price_rupees}
+                    onClick={() => void save(way.key, () => onSellLoose(round(Number(priceText))))}
+                    className={`${isBest ? GREEN : PLAIN} !h-10 w-full`}
+                  >
+                    {isPriced && Number(priceText) === loose.price_rupees
+                      ? 'This is your price now'
+                      : 'Sell loose at this price'}
+                  </button>
+                ) : way.variant ? (
+                  <button
+                    type="button"
+                    disabled={
+                      saving || !isPriced || !(result.packs > 0) || kg > loose.stock_quantity
+                    }
+                    onClick={() =>
+                      void save(way.key, () =>
+                        onPack(way.variant!.id, result.packs, round(Number(priceText)))
+                      )
+                    }
+                    className={`${isBest ? GREEN : PLAIN} !h-10 w-full`}
+                  >
+                    {saving ? 'Saving…' : `Pack ${count(result.packs, 'pack')}`}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => onAddPacks({ label: way.label, price: priceText })}
+                    className={`${PLAIN} !h-10 w-full`}
+                  >
+                    Add this size
+                  </button>
+                )}
+                {way.variant && kg > loose.stock_quantity && (
+                  <p className="mt-1.5 text-center text-xs tabular-nums text-slate-600">
+                    Only {formatKg(loose.stock_quantity)} is in stock.
+                  </p>
+                )}
+                {problem.key === way.key && problem.text && (
+                  <p role="alert" className="mt-1.5 text-sm font-medium text-red-700">
+                    {problem.text}
+                  </p>
+                )}
+              </div>
             </li>
           );
         })}

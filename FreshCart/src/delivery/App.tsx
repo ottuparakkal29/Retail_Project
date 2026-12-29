@@ -15,7 +15,9 @@ import {
   progress,
   setDeliveryOnline,
   startDelivery,
+  toPlace,
 } from '@/lib/delivery';
+import { collectReturn } from '@/lib/returns';
 import { supabase } from '@/lib/supabase';
 
 import { DeliveryCard } from './components/DeliveryCard';
@@ -23,6 +25,7 @@ import { DirectionsPage } from './components/DirectionsPage';
 import { JoinForm } from './components/JoinForm';
 import { JoinPage } from './components/JoinPage';
 import { ProgressBar } from './components/ProgressBar';
+import { ReturnJobCard } from './components/ReturnJobCard';
 import { formatMinutes } from './route';
 import { usePlace } from './usePlace';
 import { useRoute } from './useRoute';
@@ -94,7 +97,14 @@ function Deliveries() {
   const [switching, setSwitching] = useState(false);
   const [switchProblem, setSwitchProblem] = useState('');
   const [guiding, setGuiding] = useState(false);
-  const stopGuiding = useCallback(() => setGuiding(false), []);
+  /** The return whose directions are open. */
+  const [guidedJob, setGuidedJob] = useState('');
+  /** The exchange whose new item was taken from the shop. */
+  const [startedJob, setStartedJob] = useState('');
+  const stopGuiding = useCallback(() => {
+    setGuiding(false);
+    setGuidedJob('');
+  }, []);
   const mapRef = useRef<HTMLElement>(null);
 
   // Loads can finish out of order; one older than what is on screen is ignored.
@@ -141,6 +151,10 @@ function Deliveries() {
   const orders = (data?.orders ?? []).filter((order) => order.staff_id === shop?.staff_id);
   const active = orders.filter((order) => order.status === 'out_for_delivery');
   const completed = orders.filter((order) => order.status === 'delivered');
+  const jobs = (data?.returns ?? []).filter((job) => job.staff_id === shop?.staff_id);
+  const openJobs = jobs.filter((job) => !job.is_done);
+  const doneJobs = jobs.filter((job) => job.is_done);
+  const guided = openJobs.find((job) => job.id === guidedJob);
   const selected = orders.find((order) => order.id === chosenOrder) ?? active[0] ?? orders[0];
 
   const shopPlace = usePlace(shop?.shop_lat, shop?.shop_lng);
@@ -192,16 +206,21 @@ function Deliveries() {
   }
 
   const shown = tab === 'all' ? orders : tab === 'active' ? active : completed;
-  const counts = { all: orders.length, active: active.length, completed: completed.length };
+  const shownJobs = tab === 'all' ? jobs : tab === 'active' ? openJobs : doneJobs;
+  const counts = {
+    all: orders.length + jobs.length,
+    active: active.length + openJobs.length,
+    completed: completed.length + doneJobs.length,
+  };
   const earned = completed.reduce((sum, order) => sum + order.payout, 0);
   const cash = completed
     .filter((order) => order.payment_method === 'cod')
     .reduce((sum, order) => sum + order.total, 0);
   const stats = [
-    { label: 'Today’s Completed', value: `${completed.length}` },
+    { label: 'Today’s Completed', value: `${counts.completed}` },
     { label: 'Today’s Earnings', value: formatRupees(earned), color: 'text-[#15803D]' },
     { label: 'Cash for the Shop', value: formatRupees(cash) },
-    { label: 'Active Queue', value: `${active.length}` },
+    { label: 'Active Queue', value: `${counts.active}` },
   ];
   const gpsText = !sharing
     ? 'GPS Paused'
@@ -489,12 +508,63 @@ function Deliveries() {
         />
       )}
 
+      {guided && (
+        <DirectionsPage
+          key={guided.id}
+          // An exchange starts at the shop, where the new item is.
+          order={{
+            ...guided,
+            // Any value means the new item is on the way; there is nothing to take for a return.
+            picked_up_at:
+              guided.kind === 'replace' && startedJob !== guided.id ? null : guided.return_number,
+          }}
+          shopName={shop.shop_name}
+          shop={shopPlace}
+          home={toPlace(guided.lat, guided.lng)}
+          onStart={async () => {
+            setStartedJob(guided.id);
+            return null;
+          }}
+          onEnterCode={() => {
+            setTab('active');
+            window.setTimeout(() => document.getElementById(`code-${guided.id}`)?.focus(), 150);
+          }}
+          onClose={stopGuiding}
+        />
+      )}
+
+      {shownJobs.length > 0 && (
+        <section aria-labelledby="returns-title" className="space-y-3">
+          <h2 id="returns-title" className="text-lg font-bold">
+            Returns
+          </h2>
+          <ul key={tab} aria-label="Returns" className="grid items-start gap-5 lg:grid-cols-2">
+            {shownJobs.map((job, index) => (
+              <li
+                key={job.id}
+                className="animate-rise-in min-w-0"
+                style={{ animationDelay: `${Math.min(index, 5) * 60}ms` }}
+              >
+                <ReturnJobCard
+                  job={job}
+                  shopName={shop.shop_name}
+                  onDirections={() => setGuidedJob(job.id)}
+                  onFinish={(code) => change(() => collectReturn(job.id, code))}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {shown.length === 0 ? (
-        <p role="status" className={`py-12 text-center text-sm text-stone-600 ${CARD}`}>
-          {tab === 'completed'
-            ? 'Nothing delivered yet today.'
-            : 'No orders for you right now. New ones appear here by themselves.'}
-        </p>
+        shownJobs.length === 0 && (
+          <p role="status" className={`py-12 text-center text-sm text-stone-600 ${CARD}`}>
+            {tab === 'completed'
+              ? 'Nothing delivered yet today.'
+              : 'No orders for you right now. New ones appear here by themselves.'}
+          </p>
+        )
       ) : (
         <ul key={tab} aria-label="Orders" className="grid items-start gap-5 lg:grid-cols-2">
           {shown.map((order, index) => (

@@ -102,7 +102,7 @@ export interface InventoryTransaction {
   created_at: string;
 }
 
-export type ActiveTab = 'inventory' | 'create' | 'purchases' | 'repacking' | 'expenses' | 'billing' | 'credit' | 'cash' | 'orders' | 'delivery' | 'attendance' | 'accounting' | 'analytics' | 'audit' | 'profile';
+export type ActiveTab = 'inventory' | 'create' | 'purchases' | 'repacking' | 'expenses' | 'billing' | 'credit' | 'cash' | 'orders' | 'returns' | 'delivery' | 'attendance' | 'accounting' | 'analytics' | 'audit' | 'profile';
 
 export interface BillItem {
   variantId: string;
@@ -191,6 +191,8 @@ export interface Refund {
   amount_rupees: number;
   /** Already part of amount_rupees. */
   round_off: number;
+  /** Delivery and handling of an online order. Already part of amount_rupees. */
+  charges_rupees?: number;
   payment_method: BillPayment;
   /** The part that came off what the customer owed, instead of being given back. */
   credit_rupees?: number | null;

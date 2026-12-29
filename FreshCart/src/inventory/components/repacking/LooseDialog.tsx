@@ -37,7 +37,6 @@ export const LooseDialog: React.FC<LooseDialogProps> = ({
   const [category, setCategory] = useState(DEFAULT_CATEGORIES[0]);
   const [hsnCode, setHsnCode] = useState<string | null>(null);
   const [stock, setStock] = useState('');
-  const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
@@ -50,7 +49,6 @@ export const LooseDialog: React.FC<LooseDialogProps> = ({
     const gstRate = hsnCodes.find((item) => item.hsn_code === hsnCode)?.gst_rate ?? null;
     if (name.trim().length < 2) return setProblem('Enter the name of the item.');
     if (gstRate === null) return setProblem('Choose its HSN code from the list.');
-    if (!(Number(price) > 0)) return setProblem('Enter the selling price for 1 kg.');
     if (cost && !(Number(cost) > 0)) return setProblem('Enter what you pay, or leave it empty.');
     savingRef.current = true;
     setSaving(true);
@@ -79,7 +77,8 @@ export const LooseDialog: React.FC<LooseDialogProps> = ({
           label: 'Loose, 1 kg',
           weight_value: 1,
           weight_unit: 'kg',
-          price_rupees: Number(price),
+          // Set later, only when it is sold loose.
+          price_rupees: 0,
           base_price_rupees: null,
           cost_rupees: cost ? Number(cost) : null,
           pack_quantity: 1,
@@ -153,7 +152,7 @@ export const LooseDialog: React.FC<LooseDialogProps> = ({
           </label>
           <HsnPicker id="loose-hsn" codes={hsnCodes} value={hsnCode} onChange={setHsnCode} inline />
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className={LABEL}>
             In stock now (kg)
             <input
@@ -164,18 +163,6 @@ export const LooseDialog: React.FC<LooseDialogProps> = ({
               disabled={saving}
               value={stock}
               onChange={decimal(3, setStock)}
-              className={`${INPUT} font-normal tabular-nums`}
-            />
-          </label>
-          <label className={LABEL}>
-            Selling price, 1 kg (₹)
-            <input
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              disabled={saving}
-              value={price}
-              onChange={decimal(2, setPrice)}
               className={`${INPUT} font-normal tabular-nums`}
             />
           </label>
@@ -194,7 +181,8 @@ export const LooseDialog: React.FC<LooseDialogProps> = ({
           </label>
         </div>
         <p className="text-xs leading-relaxed text-slate-600">
-          Prices include GST. When a sack arrives later, add its kg in Purchases.
+          What you pay includes GST. You set the selling prices on this page. When a sack arrives
+          later, add its kg in Purchases.
         </p>
         <DialogButtons problem={problem} saving={saving} label="Save Item" onCancel={close} />
       </form>

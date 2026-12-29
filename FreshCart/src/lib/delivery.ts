@@ -1,3 +1,4 @@
+import type { ReturnJob } from './returns';
 import { supabase } from './supabase';
 
 /** A point on the map. */
@@ -173,6 +174,8 @@ export interface DeliveryDashboard {
   shops: DeliveryShop[];
   /** Open orders, then the ones delivered today. */
   orders: DeliveryOrder[];
+  /** Items to collect or exchange, then the ones done today. */
+  returns?: ReturnJob[];
 }
 
 export const loadDeliveryDashboard = () => call<DeliveryDashboard>('get_delivery_dashboard');

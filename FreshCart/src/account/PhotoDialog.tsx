@@ -3,24 +3,29 @@ import { ChevronLeft, ChevronRight, FileText, X, ZoomIn } from 'lucide-react';
 
 import { useClosing } from '@/inventory/components/team/useClosing';
 
-import { BusinessDocument, isPdf } from './businessApi';
+import { isPdf } from './businessApi';
 
-interface PhotoDialogProps {
-  documents: BusinessDocument[];
+interface Photo {
+  path: string;
+  label: string;
+}
+
+interface PhotoDialogProps<T extends Photo> {
+  documents: T[];
   index: number;
   links: Map<string, string>;
   detail: string;
   onShow: (index: number) => void;
   onClose: () => void;
   /** At the bottom, for the photo that is shown. */
-  footer?: (document: BusinessDocument, close: () => void) => React.ReactNode;
+  footer?: (document: T, close: () => void) => React.ReactNode;
 }
 
 const ARROW =
   'absolute flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80';
 
-/** A shop's photo at full size. */
-export const PhotoDialog: React.FC<PhotoDialogProps> = ({
+/** A photo at full size. */
+export function PhotoDialog<T extends Photo>({
   documents,
   index,
   links,
@@ -28,7 +33,7 @@ export const PhotoDialog: React.FC<PhotoDialogProps> = ({
   onShow,
   onClose,
   footer,
-}) => {
+}: PhotoDialogProps<T>) {
   const ref = useRef<HTMLDialogElement>(null);
   const { leaving, close } = useClosing(onClose);
   useEffect(() => {
@@ -122,11 +127,11 @@ export const PhotoDialog: React.FC<PhotoDialogProps> = ({
       </div>
     </dialog>
   );
-};
+}
 
 /** The small picture of a document; it fills its box. */
 export const DocumentImage: React.FC<{
-  document: BusinessDocument;
+  document: Photo;
   link?: string;
   /** Shows that it can be opened. */
   canOpen?: boolean;

@@ -245,7 +245,7 @@ interface ChoiceProps<T> {
   onChange: (value: T) => void;
 }
 
-function Choice<T extends string | boolean>({
+export function Choice<T extends string | boolean>({
   label,
   options,
   value,

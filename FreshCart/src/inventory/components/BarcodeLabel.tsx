@@ -117,7 +117,7 @@ export const BarcodeLabel: React.FC<BarcodeLabelProps> = ({
         </div>
         <div className="shrink-0 text-right">
           <p className="text-[15px] font-bold leading-none text-slate-900 font-display tabular-nums">
-            {formatRupees(priceRupees)}
+            {priceRupees > 0 && formatRupees(priceRupees)}
           </p>
           <p className="mt-0.5 text-[9px] leading-none text-slate-500">FreshCart</p>
         </div>

@@ -39,7 +39,11 @@ export const NewItems: React.FC<NewItemsProps> = ({ items, ...props }) => (
       <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
       <span>
         <span className="font-semibold text-slate-900">{items.length} new for your shop.</span>{' '}
-        {items.some((item) => item.typed) ? 'Fill in the details.' : 'Type your selling price.'}{' '}
+        {items.some((item) => item.typed)
+          ? 'Fill in the details.'
+          : items.some((item) => !item.isLoose)
+            ? 'Type your selling price.'
+            : ''}{' '}
         Save creates {items.length === 1 ? 'it' : 'them'} for you.
       </span>
     </p>
@@ -68,7 +72,7 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
   // The bill had no code for it, so one is chosen here.
   const [needsHsn] = useState(() => !hsnCodes.some((code) => code.hsn_code === item.hsnCode));
   const pickerRef = useRef<HTMLInputElement>(null);
-  const selling = Number(item.sellingPrice);
+  const selling = item.isLoose ? 0 : Number(item.sellingPrice);
   const { typed } = item;
   const name = `${item.name || 'the new item'} ${item.label}`;
   const stock = stockItem(item);
@@ -108,32 +112,34 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
               ? selling <= cost
                 ? `No profit: you pay ${formatRupees(cost)}`
                 : `You pay ${formatRupees(cost)}, you sell at ${formatRupees(selling)}`
-              : 'Selling price: with GST, what your customer pays'}
+              : item.isLoose
+                ? 'You set the selling price later, in Repacking'
+                : 'Selling price: with GST, what your customer pays'}
           </p>
         </div>
-        <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
-          {isCarton
-            ? inSingles
-              ? 'Selling price of 1 pack'
-              : 'Selling price of a carton'
-            : item.isLoose
-              ? 'Selling price of 1 kg'
+        {!item.isLoose && (
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+            {isCarton
+              ? inSingles
+                ? 'Selling price of 1 pack'
+                : 'Selling price of a carton'
               : 'Selling price'}
-          <input
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
-            aria-label={`Selling price of ${name}`}
-            disabled={saving}
-            value={item.sellingPrice}
-            placeholder="₹ price"
-            onChange={(e) =>
-              /^\d{0,6}(\.\d{0,2})?$/.test(e.target.value) &&
-              onChange(item, { sellingPrice: e.target.value })
-            }
-            className="h-9 w-24 rounded-md border border-slate-300 bg-white px-2 text-right text-sm tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none focus:ring-2 focus:ring-[#15803D]/15"
-          />
-        </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              aria-label={`Selling price of ${name}`}
+              disabled={saving}
+              value={item.sellingPrice}
+              placeholder="₹ price"
+              onChange={(e) =>
+                /^\d{0,6}(\.\d{0,2})?$/.test(e.target.value) &&
+                onChange(item, { sellingPrice: e.target.value })
+              }
+              className="h-9 w-24 rounded-md border border-slate-300 bg-white px-2 text-right text-sm tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none focus:ring-2 focus:ring-[#15803D]/15"
+            />
+          </label>
+        )}
         <button
           type="button"
           disabled={saving}

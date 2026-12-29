@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, PackageOpen, Search } from 'lucide-react';
 
 import { isOpenOrder, Order } from '@/lib/orders';
+import { MyReturns } from '@/lib/returns';
 
 import { loadCatalog } from '../data/catalog';
 import { formatRupees } from '../data/mockStoreData';
@@ -12,6 +13,7 @@ import { TrackingPage } from './TrackingPage';
 interface MyOrdersPageProps {
   /** null until they have loaded. They update by themselves. */
   orders: Order[] | null;
+  returns: MyReturns;
   /** For the products' photos. It has only the open shop's. */
   catalog: Catalog;
   shopName: string;
@@ -34,7 +36,14 @@ function matches(order: Order, search: string): boolean {
   ].some((text) => text?.toLowerCase().includes(search));
 }
 
-export function MyOrdersPage({ orders, catalog, shopName, onChanged, onClose }: MyOrdersPageProps) {
+export function MyOrdersPage({
+  orders,
+  returns,
+  catalog,
+  shopName,
+  onChanged,
+  onClose,
+}: MyOrdersPageProps) {
   const [chosenTab, setTab] = useState<Tab | null>(null);
   const [searchText, setSearchText] = useState('');
   const [leaving, setLeaving] = useState(false);
@@ -306,6 +315,7 @@ export function MyOrdersPage({ orders, catalog, shopName, onChanged, onClose }: 
                 >
                   <MyOrderCard
                     order={order}
+                    returns={returns}
                     photos={photos}
                     onChanged={onChanged}
                     onTrack={() => track(order.id)}

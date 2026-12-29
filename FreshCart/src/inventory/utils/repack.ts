@@ -1,4 +1,5 @@
-import type { HsnCode, ProductVariant } from '../types/inventory';
+import type { HsnCode, Product, ProductVariant } from '../types/inventory';
+import { round } from './gst';
 
 const KG = { kg: 1, g: 0.001, lb: 0.45359237, oz: 0.028349523125 };
 
@@ -25,6 +26,10 @@ export function packedCode(code: string | null, hsnCodes: HsnCode[]): string | n
   );
   return packed?.hsn_code ?? null;
 }
+
+/** A price that customers pay, as the shop saves it: before GST when GST is added on top. */
+export const priceToSave = ({ is_tax_inclusive, gst_rate }: Product, price: number) =>
+  is_tax_inclusive ? price : round((price * 100) / (100 + (gst_rate ?? 0)));
 
 /** The day some days after one like 2026-12-29. */
 export function addDays(date: string, days: number): string {
