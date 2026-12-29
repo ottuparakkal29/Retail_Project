@@ -75,7 +75,7 @@ export const ShopFields: React.FC<ShopFieldsProps> = ({
         <div
           role="group"
           aria-label="I am a"
-          className="mt-1.5 grid grid-cols-[auto_auto_auto] gap-2 sm:grid-cols-3"
+          className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4"
         >
           {BUSINESS_TYPES.map((type) => (
             <button

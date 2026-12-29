@@ -88,6 +88,7 @@ const OrderReceipt: React.FC<{ order: Order; onClose: () => void }> = ({ order, 
                 <span className="block text-[9px] text-slate-600">
                   {[
                     item.variant_label,
+                    item.bulk_note,
                     item.hsn_code && `HSN ${item.hsn_code}`,
                     typeof item.gst_rate === 'number' && `GST ${item.gst_rate}%`,
                   ]

@@ -350,6 +350,7 @@ const Details: React.FC<Pick<OrderCardProps, 'order' | 'stock'>> = ({ order, sto
                   <p className="break-words text-xs text-slate-600">
                     {[item.variant_label, info?.sku].filter(Boolean).map((text) => `${text} · `)}
                     <span className="font-semibold text-slate-900">Qty {item.quantity}</span>
+                    {item.bulk_note && ` (${item.bulk_note})`}
                   </p>
                 </div>
                 <span className="shrink-0 font-mono text-sm tabular-nums text-slate-900">

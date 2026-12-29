@@ -70,7 +70,13 @@ export async function loadShop(userId: string): Promise<Shop | null> {
   return {
     id: business.id,
     name: business.business_name,
-    type: type === 'manufacturer' || type === 'wholesaler' ? type : 'retailer',
+    // A distributor's shop works like a wholesaler's.
+    type:
+      type === 'distributor'
+        ? 'wholesaler'
+        : type === 'manufacturer' || type === 'wholesaler'
+          ? type
+          : 'retailer',
   };
 }
 

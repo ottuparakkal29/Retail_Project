@@ -6,7 +6,7 @@ import { cancelPurchase, Purchase, setPurchasePaid } from '../../purchasesApi';
 import { formatAmount } from '../../utils/bill';
 import { formatRupees } from '../../utils/format';
 import { Dialog } from '../team/Dialog';
-import { GREEN, PLAIN } from '../team/styles';
+import { count, GREEN, PLAIN } from '../team/styles';
 import { useClosing } from '../team/useClosing';
 
 export const formatBillDate = (date: string) =>
@@ -85,6 +85,8 @@ export const PurchaseDialog: React.FC<PurchaseDialogProps> = ({
                 {item.name} <span className="font-normal text-slate-500">{item.label}</span>
               </p>
               <p className="text-xs tabular-nums text-slate-500">
+                {item.price_for &&
+                  `${count(item.quantity / item.price_for, item.is_loose ? 'sack' : 'carton')} of ${item.price_for}: `}
                 {item.quantity} × {formatRupees(item.cost)}
                 {item.gst_rate !== null && ` · ${item.gst_rate}% GST`}
               </p>

@@ -242,6 +242,7 @@ function Details({ order, photos }: Pick<MyOrderCardProps, 'order' | 'photos'>) 
                 <p className="break-words text-xs text-slate-600">
                   {item.variant_label && `${item.variant_label} · `}
                   <span className="font-semibold text-slate-900">Qty {item.quantity}</span>
+                  {item.bulk_note && ` (${item.bulk_note})`}
                 </p>
               </div>
               <span className="shrink-0 text-sm font-medium tabular-nums text-slate-900">

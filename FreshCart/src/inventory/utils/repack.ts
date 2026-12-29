@@ -1,4 +1,4 @@
-import type { ProductVariant } from '../types/inventory';
+import type { HsnCode, ProductVariant } from '../types/inventory';
 
 const KG = { kg: 1, g: 0.001, lb: 0.45359237, oz: 0.028349523125 };
 
@@ -10,6 +10,20 @@ export function packKg({
 }: ProductVariant): number | null {
   const unit = KG[weight_unit as keyof typeof KG];
   return unit ? weight_value * unit * pack_quantity : null;
+}
+
+/** The HSN code for loose goods once they are packed, or null when it has to be chosen. */
+export function packedCode(code: string | null, hsnCodes: HsnCode[]): string | null {
+  const isLooseCode = hsnCodes.some(
+    (item) => item.hsn_code === code && /\bloose\b/i.test(item.description)
+  );
+  if (!code || !isLooseCode) return code;
+  // The longer code under a loose one is for the same goods in packs. Left empty when there is
+  // none, so that nobody keeps the 0% of loose goods by mistake.
+  const packed = hsnCodes.find(
+    (item) => item.hsn_code.startsWith(code) && /\bpre-packed\b/i.test(item.description)
+  );
+  return packed?.hsn_code ?? null;
 }
 
 /** The day some days after one like 2026-12-29. */

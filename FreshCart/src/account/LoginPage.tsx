@@ -7,6 +7,7 @@ import {
   Factory,
   ShoppingBasket,
   Store,
+  Truck,
   Warehouse,
 } from 'lucide-react';
 
@@ -64,6 +65,7 @@ const PEOPLE: {
   { type: null, label: 'Customer', detail: 'I buy for my home', Icon: ShoppingBasket },
   { type: 'Retailer', label: 'Retailer', detail: 'I sell to customers', Icon: Store },
   { type: 'Wholesaler', label: 'Wholesaler', detail: 'I sell to shops', Icon: Warehouse },
+  { type: 'Distributor', label: 'Distributor', detail: 'I supply shops in my area', Icon: Truck },
   { type: 'Manufacturer', label: 'Manufacturer', detail: 'I make the products', Icon: Factory },
 ];
 const LINK = 'font-semibold text-[#15803D] underline-offset-2 hover:underline';

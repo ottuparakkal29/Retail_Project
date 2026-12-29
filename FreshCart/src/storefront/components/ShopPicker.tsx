@@ -137,6 +137,7 @@ export function ShopPicker({ shops, current, onPick, onClose }: ShopPickerProps)
                       shop.productCount
                         ? count(shop.productCount, 'product')
                         : 'No products online yet',
+                      shop.type === 'Manufacturer' && 'Full cartons and sacks only',
                     ]
                       .filter(Boolean)
                       .join(' · ')}

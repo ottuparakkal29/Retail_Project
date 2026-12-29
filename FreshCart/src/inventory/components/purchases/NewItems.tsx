@@ -4,12 +4,14 @@ import { Sparkles, Trash2 } from 'lucide-react';
 import { loadCategories } from '../../api';
 import { BASE_UNITS, BaseUnit, HsnCode, Product, ProductVariant } from '../../types/inventory';
 import { findByBarcode } from '../../utils/barcode';
-import { formatRupees } from '../../utils/format';
+import { formatKg, formatRupees } from '../../utils/format';
 import { purchaseAmounts } from '../../utils/purchase';
 import { HsnPicker } from '../HsnPicker';
 import { ItemPicker } from '../ItemPicker';
+import { count } from '../team/styles';
 import { NewItem } from './draft';
-import { MAX_NAME, sizeLabel } from './scannedBill';
+import { CartonChoice, InsideField } from './CartonChoice';
+import { MAX_NAME, sizeLabel, stockItem } from './scannedBill';
 
 interface NewItemsProps {
   items: NewItem[];
@@ -68,17 +70,28 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
   const selling = Number(item.sellingPrice);
   const { typed } = item;
   const name = `${item.name || 'the new item'} ${item.label}`;
+  const stock = stockItem(item);
+  const isCarton = item.packQuantity > 1;
+  const inSingles = isCarton && !!item.asSingles;
   const cost =
-    item.price > 0
-      ? purchaseAmounts(item.price, item.quantity || 1, item.gstRate, pricesWithGst).cost
+    item.price > 0 && (item.quantity > 0 || !item.isTotal)
+      ? purchaseAmounts(
+          item.price,
+          stock.quantity || stock.priceFor,
+          item.gstRate,
+          pricesWithGst,
+          stock.priceFor
+        ).cost
       : 0;
+  // The shop has the carton as its own item already.
+  const box = item.boxId ? variants.find((variant) => variant.id === item.boxId) : undefined;
   return (
     <li className="space-y-2 px-3.5 py-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-44">
           <p className="break-words text-[13px] font-semibold text-slate-900">
             {item.name || 'New item'}{' '}
-            <span className="font-normal text-slate-500">{item.label}</span>
+            <span className="font-normal text-slate-500">{stock.label}</span>
           </p>
           <p className="break-all text-[11px] tabular-nums text-slate-600">
             {typed
@@ -98,7 +111,13 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
           </p>
         </div>
         <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
-          Selling price
+          {isCarton
+            ? inSingles
+              ? 'Selling price of 1 pack'
+              : 'Selling price of a carton'
+            : item.isLoose
+              ? 'Selling price of 1 kg'
+              : 'Selling price'}
           <input
             type="text"
             inputMode="decimal"
@@ -135,6 +154,54 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
           saving={saving}
           onChange={onChange}
         />
+      )}
+      {(isCarton || typed?.inside !== undefined) && (
+        <CartonChoice
+          label="Put in stock as"
+          name={name}
+          options={['Carton', isCarton ? `${item.packQuantity} single packs` : 'Single packs']}
+          chosen={item.asSingles ? 1 : 0}
+          disabled={saving}
+          onChange={(index) =>
+            box && index === 0
+              ? onUseOwn({ ...item, asSingles: false }, box)
+              : onChange(item, { asSingles: index === 1 })
+          }
+        />
+      )}
+      {item.isTotal && (
+        <p className="text-[11px] font-medium tabular-nums text-[#15803D]">
+          {cost > 0
+            ? `${formatKg(item.quantity)} bought: 1 kg costs you ${formatRupees(cost)}${
+                pricesWithGst && item.gstRate !== null ? ' with GST' : ''
+              }.`
+            : 'Type the kg and what you paid for all of it. The price of 1 kg is worked out for you.'}
+        </p>
+      )}
+      {inSingles && item.quantity > 0 && (
+        <p className="text-[11px] font-medium tabular-nums text-[#15803D]">
+          {count(item.quantity, 'carton')} of {item.packQuantity}:{' '}
+          {stock.quantity.toLocaleString('en-IN')} single packs go into your stock.
+        </p>
+      )}
+      {inSingles && item.singleBarcode !== undefined && (
+        <label className={`${FIELD} max-w-xs`}>
+          Barcode on one pack
+          <input
+            type="text"
+            autoComplete="off"
+            maxLength={36}
+            aria-label={`Barcode on one pack of ${name}`}
+            disabled={saving}
+            value={item.singleBarcode}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => onChange(item, { singleBarcode: e.target.value })}
+            className={`${BOX} font-mono tabular-nums`}
+          />
+          <span className="mt-1 block text-[11px] font-normal text-slate-600">
+            Does the pack have its own barcode? Scan it here. If not, keep this new one.
+          </span>
+        </label>
       )}
       {needsHsn && (
         <div>
@@ -220,6 +287,7 @@ const TypedFields: React.FC<
     () => [...new Set(['General', ...products.map((p) => p.category), ...saved])].sort(),
     [products, saved]
   );
+  const inCartons = typed.inside !== undefined;
   const setSize = (size: string, weightUnit: BaseUnit) =>
     onChange(item, {
       typed: { ...typed, size },
@@ -232,10 +300,19 @@ const TypedFields: React.FC<
   const setLoose = (isLoose: boolean) =>
     onChange(item, {
       isLoose,
-      typed: { ...typed, size: '1', quantity: String(Math.floor(item.quantity) || '') },
+      // A sack is mostly paid for as a whole.
+      isTotal: isLoose,
+      typed: {
+        ...typed,
+        size: '1',
+        quantity: String(Math.floor(item.quantity) || ''),
+        inside: undefined,
+      },
       weightValue: 1,
       weightUnit: isLoose ? 'kg' : 'unit',
       label: isLoose ? 'Loose, 1 kg' : sizeLabel('1', 'unit'),
+      packQuantity: 1,
+      asSingles: false,
       quantity: Math.floor(item.quantity),
     });
 
@@ -252,6 +329,52 @@ const TypedFields: React.FC<
         />
         Loose in bulk, counted in kg (like a 50 kg sack)
       </label>
+      {item.isLoose && (
+        <div className="col-span-2 md:col-span-4">
+          <CartonChoice
+            label="Price is for"
+            name={name}
+            options={['1 kg', 'All kg']}
+            chosen={item.isTotal ? 1 : 0}
+            disabled={saving}
+            onChange={(index) => onChange(item, { isTotal: index === 1 })}
+          />
+        </div>
+      )}
+      {!item.isLoose && (
+        <div className="col-span-2 flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium text-slate-700 md:col-span-4">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              aria-label={`${name} was bought in cartons`}
+              disabled={saving || !!item.boxId}
+              checked={inCartons}
+              onChange={(e) =>
+                onChange(item, {
+                  typed: { ...typed, inside: e.target.checked ? '' : undefined },
+                  packQuantity: 1,
+                  asSingles: e.target.checked,
+                })
+              }
+              className="h-4 w-4 accent-[#15803D]"
+            />
+            I bought it in cartons
+          </label>
+          {inCartons && (
+            <InsideField
+              name={name}
+              value={typed.inside ?? ''}
+              disabled={saving || !!item.boxId}
+              onChange={(inside) =>
+                onChange(item, {
+                  typed: { ...typed, inside },
+                  packQuantity: Math.max(Number(inside), 1),
+                })
+              }
+            />
+          )}
+        </div>
+      )}
       <label className={`${FIELD} col-span-2`}>
         Item name
         <input
@@ -314,7 +437,7 @@ const TypedFields: React.FC<
         </select>
       </label>
       <label className={FIELD}>
-        {item.isLoose ? 'Quantity in kg' : 'Quantity'}
+        {item.isLoose ? 'Quantity in kg' : inCartons ? 'Cartons' : 'Quantity'}
         <input
           type="text"
           inputMode={item.isLoose ? 'decimal' : 'numeric'}
@@ -334,7 +457,13 @@ const TypedFields: React.FC<
         />
       </label>
       <label className={FIELD}>
-        {item.isLoose ? 'You pay for 1 kg' : 'You pay for one'}
+        {item.isTotal
+          ? 'You paid for all kg'
+          : item.isLoose
+            ? 'You pay for 1 kg'
+            : inCartons
+              ? 'You pay for a carton'
+              : 'You pay for one'}
         <input
           type="text"
           inputMode="decimal"

@@ -22,6 +22,9 @@ export interface PurchaseItem {
   gst: number;
   /** GST included. */
   total: number;
+  /** It was bought in cartons, or sacks, of this many. */
+  price_for?: number;
+  is_loose?: boolean;
 }
 
 export interface Purchase {
@@ -67,7 +70,14 @@ export interface NewPurchaseData {
   billNumber: string;
   billDate: string;
   pricesWithGst: boolean;
-  items: { variantId: string; quantity: number; price: number }[];
+  /** The quantity is what goes into stock. The price is for one, for `priceFor` together, or for all. */
+  items: {
+    variantId: string;
+    quantity: number;
+    price: number;
+    priceFor?: number;
+    isTotal?: boolean;
+  }[];
   isPaid: boolean;
 }
 
@@ -183,10 +193,11 @@ export async function savePurchase(purchase: NewPurchaseData) {
     p_bill_number: purchase.billNumber,
     p_bill_date: purchase.billDate,
     p_prices_with_gst: purchase.pricesWithGst,
-    p_items: purchase.items.map(({ variantId, quantity, price }) => ({
+    p_items: purchase.items.map(({ variantId, quantity, price, priceFor = 1, isTotal }) => ({
       variant_id: variantId,
       quantity,
       price,
+      ...(isTotal ? { is_total: true } : priceFor > 1 && { price_for: priceFor }),
     })),
     p_is_paid: purchase.isPaid,
   });

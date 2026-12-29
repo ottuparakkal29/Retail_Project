@@ -23,10 +23,12 @@ import { readBillCode } from '../../utils/billCode';
 import { formatAmount } from '../../utils/bill';
 import { formatKg, formatRupees, normalisePhone } from '../../utils/format';
 import { round } from '../../utils/gst';
-import { purchaseAmounts } from '../../utils/purchase';
+import { purchaseAmounts, sizeIn } from '../../utils/purchase';
 import { playScanBeep } from '../../utils/sound';
 import { CameraScanner } from '../CameraScanner';
 import { ItemPicker } from '../ItemPicker';
+import { count } from '../team/styles';
+import { CartonChoice, InsideField } from './CartonChoice';
 import {
   DraftLine,
   emptyDraft,
@@ -42,6 +44,9 @@ import {
   asOwnItem,
   createNewItems,
   draftFromBill,
+  lineAsSingles,
+  putLine,
+  stockItem,
   withCreatedItems,
 } from './scannedBill';
 
@@ -62,6 +67,8 @@ const FIELD =
   'mt-1.5 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900 placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none focus:ring-2 focus:ring-[#15803D]/15';
 const NUMBER =
   'h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-right text-sm tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#15803D] focus:outline-none focus:ring-2 focus:ring-[#15803D]/15';
+/** What one line can put into stock; save_purchase has the same limit. */
+const MAX_PACKS = 99999;
 /** Columns on a computer. A phone shows each item on two rows. */
 const ROW =
   'grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)_1.75rem] items-center gap-x-2 px-3.5 md:grid-cols-[minmax(0,1fr)_4.5rem_6.5rem_6rem_1.75rem]';
@@ -112,38 +119,46 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
     const product = products.find((p) => p.id === variant.product_id);
     const quantity = Number(line.quantity);
     const price = Number(line.price);
+    const size = sizeIn(line);
+    const packs = quantity * size;
+    const priceFor = line.isTotal ? packs : size;
     const amounts =
-      quantity > 0 && price > 0
-        ? purchaseAmounts(price, quantity, product?.gst_rate, draft.pricesWithGst)
+      packs > 0 && price > 0
+        ? purchaseAmounts(price, packs, product?.gst_rate, draft.pricesWithGst, priceFor)
         : null;
-    return [{ line, variant, product, quantity, price, amounts }];
+    return [{ line, variant, product, size, packs, amounts }];
   });
+  const newItems = draft.newItems.map((item) => ({ item, ...stockItem(item) }));
   const itemCount = lines.length + draft.newItems.length;
   const allAmounts = [
     ...lines.map(({ amounts }) => amounts),
-    ...draft.newItems.map(({ price, quantity, gstRate }) =>
-      quantity > 0 && price > 0
-        ? purchaseAmounts(price, quantity, gstRate, draft.pricesWithGst)
+    ...newItems.map(({ item, quantity, priceFor }) =>
+      quantity > 0 && item.price > 0
+        ? purchaseAmounts(item.price, quantity, item.gstRate, draft.pricesWithGst, priceFor)
         : null
     ),
   ];
   const total = round(allAmounts.reduce((sum, amounts) => sum + (amounts?.total ?? 0), 0));
   const gst = round(allAmounts.reduce((sum, amounts) => sum + (amounts?.gst ?? 0), 0));
   const units = Number(
-    [...lines, ...draft.newItems].reduce((sum, { quantity }) => sum + quantity, 0).toFixed(3)
+    [...lines.map(({ packs }) => packs), ...newItems.map(({ quantity }) => quantity)]
+      .reduce((sum, packs) => sum + packs, 0)
+      .toFixed(3)
   );
 
-  const addItem = (variant: ProductVariant, count = 1) => {
+  /** Adds one pack, or a carton of this many. */
+  const addItem = (variant: ProductVariant, cartonSize = 1) => {
     if (savingRef.current) return;
     playScanBeep('success');
     change(({ lines: before }) => ({
-      lines: before.some((line) => line.variantId === variant.id)
+      // A carton that goes into stock as single packs has its packs' line.
+      lines: before.some((line) => line.boxId === variant.id)
         ? before.map((line) =>
-            line.variantId === variant.id
-              ? { ...line, quantity: String(Math.min(Number(line.quantity) + count, 99999)) }
+            line.boxId === variant.id
+              ? { ...line, quantity: String(Number(line.quantity) + 1) }
               : line
           )
-        : [...before, { variantId: variant.id, quantity: String(count), price: '' }],
+        : putLine(before, variant.id, 1, 0, [], cartonSize, variant.is_loose),
     }));
   };
   const openBill = async (code: string) => {
@@ -218,14 +233,38 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
     if (draft.supplierPhone.trim() && !normalisePhone(draft.supplierPhone))
       return 'Enter a 10-digit phone number, or leave it empty.';
     if (!draft.billDate) return 'Choose the bill date.';
+    const noSize = lines.find(
+      ({ line, size }) => line.cartonSize !== undefined && !(size >= 2 && size <= 10000)
+    );
+    if (noSize)
+      return noSize.variant.is_loose
+        ? `Enter how many kg are in one sack of ${noSize.product?.name}, 2 to 10000.`
+        : `Enter how many packs are in one carton of ${noSize.product?.name}, 2 to 10000.`;
     const empty = lines.find(({ amounts }) => !amounts);
     if (empty)
       return `Enter the quantity and price of ${empty.product?.name ?? 'every item'} (${empty.variant.label}).`;
-    for (const item of draft.newItems) {
+    const tooMany = [
+      ...lines.map(({ product, packs }) => ({ name: product?.name, packs })),
+      ...newItems.map(({ item, quantity }) => ({ name: item.name, packs: quantity })),
+    ].find(({ packs }) => packs > MAX_PACKS);
+    if (tooMany)
+      return `One item can have up to ${MAX_PACKS.toLocaleString('en-IN')} packs on a bill. Check the quantity of ${tooMany.name}.`;
+    for (const { item, barcode } of newItems) {
       if (item.name.trim().length < 2) return `Type the name of the new item ${item.barcode}.`;
       if (!(item.weightValue > 0)) return `Enter the size of ${item.name}.`;
       if (!(item.quantity > 0 && item.price > 0))
         return `Enter the quantity and price of ${item.name} (${item.label}).`;
+      if (
+        item.typed?.inside !== undefined &&
+        !(item.packQuantity >= 2 && item.packQuantity <= 10000)
+      )
+        return `Enter how many packs are in one carton of ${item.name}, 2 to 10000.`;
+      if (item.asSingles && item.singleBarcode !== undefined) {
+        if (!/^[ -~]{3,36}$/.test(item.singleBarcode.trim()))
+          return `Scan the barcode on one pack of ${item.name}.`;
+        if (barcode === item.barcode)
+          return `One pack of ${item.name} cannot have the carton’s own barcode.`;
+      }
     }
     const unpriced = draft.newItems.find((item) => !(Number(item.sellingPrice) > 0));
     if (unpriced) return `Enter your selling price of ${unpriced.name} (${unpriced.label}).`;
@@ -272,8 +311,10 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
         supplierPhone: normalisePhone(ready.supplierPhone) ?? '',
         items: bought.map((line) => ({
           variantId: line.variantId,
-          quantity: Number(line.quantity),
+          quantity: Number(line.quantity) * sizeIn(line),
           price: Number(line.price),
+          priceFor: sizeIn(line),
+          isTotal: line.isTotal,
         })),
       });
       const links = bought.flatMap(({ variantId, scanned = [] }) =>
@@ -463,7 +504,7 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
           >
             <span className={HEAD}>Item</span>
             <span className={`${HEAD} text-right`}>Qty</span>
-            <span className={`${HEAD} text-right`}>Price of one</span>
+            <span className={`${HEAD} text-right`}>Price</span>
             <span className={`${HEAD} text-right`}>With GST</span>
             <span />
           </div>
@@ -471,10 +512,13 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
             aria-label="Items on this purchase"
             className="divide-y divide-slate-200 border-t border-slate-200"
           >
-            {lines.map(({ line, variant, product, amounts }) => {
+            {lines.map(({ line, variant, product, size, packs, amounts }) => {
               const name = product?.name ?? 'Item';
-              const quantity = Number(line.quantity);
-              const cartons = variant.carton_quantity ? quantity / variant.carton_quantity : 0;
+              const inCartons = line.cartonSize !== undefined;
+              const isLoose = !!variant.is_loose;
+              const carton = isLoose ? 'sack' : 'carton';
+              const cartons =
+                variant.carton_quantity && !inCartons ? packs / variant.carton_quantity : 0;
               const isLoss = !!amounts && amounts.cost >= variant.price_rupees;
               return (
                 <li key={variant.id} className={`${ROW} gap-y-2 py-2.5`}>
@@ -499,15 +543,94 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
                     </p>
                     {cartons >= 1 && (
                       <p className="text-[11px] tabular-nums text-slate-500">
-                        {Math.floor(cartons)} {cartons < 2 ? 'carton' : 'cartons'} of{' '}
-                        {variant.carton_quantity}
+                        {count(Math.floor(cartons), carton)} of {variant.carton_quantity}
+                        {isLoose && ' kg'}
                         {cartons % 1 !== 0 &&
-                          ` + ${quantity % (variant.carton_quantity ?? 1)} more`}
+                          ` + ${Number((packs % (variant.carton_quantity ?? 1)).toFixed(3))} more`}
                       </p>
                     )}
                     {variant.is_loose && (
                       <p className="text-[11px] tabular-nums text-slate-500">
                         Loose, in kg. {formatKg(variant.stock_quantity)} in stock now.
+                      </p>
+                    )}
+                    {variant.pack_quantity > 1 && product ? (
+                      <CartonChoice
+                        label="Put in stock as"
+                        name={`${name} ${variant.label}`}
+                        options={['Carton', `${variant.pack_quantity} single packs`]}
+                        chosen={0}
+                        disabled={saving}
+                        onChange={() =>
+                          change((prev) => {
+                            const now = prev.lines.find((l) => l.variantId === variant.id);
+                            return now ? lineAsSingles(prev, now, variant, product, variants) : {};
+                          })
+                        }
+                      />
+                    ) : line.boxId ? (
+                      <CartonChoice
+                        label="Put in stock as"
+                        name={`${name} ${variant.label}`}
+                        options={['Carton', `${line.cartonSize} single packs`]}
+                        chosen={1}
+                        disabled={saving}
+                        onChange={() =>
+                          change((prev) => ({
+                            lines: putLine(
+                              prev.lines.filter((other) => other.variantId !== variant.id),
+                              line.boxId!,
+                              Number(line.quantity),
+                              Number(line.price),
+                              line.scanned ?? []
+                            ),
+                          }))
+                        }
+                      />
+                    ) : (
+                      <CartonChoice
+                        label={isLoose ? 'Price is for' : 'Bought by the'}
+                        name={`${name} ${variant.label}`}
+                        options={isLoose ? ['1 kg', 'A sack', 'All kg'] : ['Pack', 'Carton']}
+                        chosen={line.isTotal ? 2 : inCartons ? 1 : 0}
+                        disabled={saving}
+                        // What is typed stays, and then counts for the other one.
+                        onChange={(index) =>
+                          changeLine(variant.id, {
+                            isTotal: index === 2 || undefined,
+                            cartonSize:
+                              index === 1 ? String(variant.carton_quantity ?? '') : undefined,
+                            ...(index === 1 &&
+                              Number(line.quantity) % 1 !== 0 && {
+                                quantity: String(Math.floor(Number(line.quantity)) || ''),
+                              }),
+                          })
+                        }
+                      >
+                        {inCartons && (
+                          <InsideField
+                            name={`${name} ${variant.label}`}
+                            isLoose={isLoose}
+                            value={line.cartonSize ?? ''}
+                            disabled={saving}
+                            onChange={(cartonSize) => changeLine(variant.id, { cartonSize })}
+                          />
+                        )}
+                      </CartonChoice>
+                    )}
+                    {line.isTotal && (
+                      <p className="mt-1 text-[11px] font-medium tabular-nums text-[#15803D]">
+                        {amounts
+                          ? `${formatRupees(amounts.total)} for ${formatKg(packs)}: 1 kg costs you ${formatRupees(amounts.cost)}.`
+                          : 'Type the kg and what you paid for all of it. The price of 1 kg is worked out for you.'}
+                      </p>
+                    )}
+                    {inCartons && packs > 0 && (
+                      <p className="mt-1 text-[11px] font-medium tabular-nums text-[#15803D]">
+                        {count(Number(line.quantity), carton)} of {size}
+                        {isLoose
+                          ? ` kg: ${formatKg(packs)} go into your stock.`
+                          : `: ${packs.toLocaleString('en-IN')} single packs go into your stock.`}
                       </p>
                     )}
                     {line.scanned?.map((item) => (
@@ -537,14 +660,14 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
                   </button>
                   <input
                     type="text"
-                    inputMode={variant.is_loose ? 'decimal' : 'numeric'}
+                    inputMode={isLoose && !inCartons ? 'decimal' : 'numeric'}
                     autoComplete="off"
                     aria-label={`Quantity of ${name} ${variant.label}`}
                     disabled={saving}
                     value={line.quantity}
                     onFocus={(e) => e.target.select()}
                     onChange={(e) =>
-                      (variant.is_loose ? /^\d{0,5}(\.\d{0,3})?$/ : /^\d{0,5}$/).test(
+                      (isLoose && !inCartons ? /^\d{0,5}(\.\d{0,3})?$/ : /^\d{0,5}$/).test(
                         e.target.value
                       ) && changeLine(variant.id, { quantity: e.target.value })
                     }
@@ -557,7 +680,9 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
                     aria-label={`Price of one ${name} ${variant.label}`}
                     disabled={saving}
                     value={line.price}
-                    placeholder="₹ price"
+                    placeholder={
+                      line.isTotal ? '₹ for all' : inCartons ? `₹ a ${carton}` : '₹ price'
+                    }
                     onFocus={(e) => e.target.select()}
                     onChange={(e) =>
                       /^\d{0,6}(\.\d{0,2})?$/.test(e.target.value) &&
@@ -595,7 +720,7 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
               }
               onUseOwn={(item, variant) => {
                 if (savingRef.current) return;
-                setDraft((prev) => asOwnItem(prev, item, variant.id));
+                setDraft((prev) => asOwnItem(prev, item, variant));
                 setProblem('');
               }}
             />

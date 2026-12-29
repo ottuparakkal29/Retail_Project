@@ -404,9 +404,9 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
       ) {
         errs.push('The carton barcode is already used.');
       }
-      if (!carton !== !d.cartonQuantity) {
-        errs.push('Enter the carton barcode and the packs in a carton, or neither.');
-      } else if (carton && (!Number.isInteger(inside) || inside < 2 || inside > 10000)) {
+      if (carton && !d.cartonQuantity) {
+        errs.push('Enter how many packs are in the carton.');
+      } else if (d.cartonQuantity && (!Number.isInteger(inside) || inside < 2 || inside > 10000)) {
         errs.push('A carton holds 2 to 10000 packs.');
       }
       const days = Number(d.shelfLifeDays);

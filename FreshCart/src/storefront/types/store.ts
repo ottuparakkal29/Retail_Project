@@ -20,10 +20,13 @@ export interface Shop {
 export interface WeightVariant {
   id: string;
   label: string;
+  /** Of one lot, like the stock: a pack, or a full carton from a manufacturer. */
   price: number;
   stock: number;
+  /** How many packs, or kg of loose goods, are in one lot. */
+  lotSize: number;
   /** Price per kg or litre, when the pack is sold by weight or volume. */
-  unitPrice?: { price: number; per: 'kg' | 'L' };
+  unitPrice?: { price: number; per: 'kg' | 'L' | 'pack' };
 }
 
 export interface Product {
@@ -47,6 +50,7 @@ export interface Catalog {
 export interface CartItem {
   productId: string;
   variantId: string;
+  /** In lots. */
   quantity: number;
 }
 

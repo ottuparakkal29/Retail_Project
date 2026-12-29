@@ -60,6 +60,8 @@ export interface OrderItem {
   /** Missing on orders from before GST was recorded. */
   gst_rate?: number | null;
   hsn_code?: string | null;
+  /** For example "2 cartons of 50", on an order from a manufacturer. */
+  bulk_note?: string | null;
 }
 
 export interface Order {
