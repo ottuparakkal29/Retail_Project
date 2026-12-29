@@ -439,6 +439,16 @@ export async function setProductImage(productId: string, imagePath: string) {
   if (data.length === 0) throw new Error('The photo could not be linked to the product.');
 }
 
+/**
+ * Gives products without a photo the photo of the same item in the shop it was bought from, or in
+ * another approved shop. Returns how many got one.
+ */
+export async function fillMissingImages(): Promise<number> {
+  const { data, error } = await supabase.rpc('fill_missing_product_images');
+  if (error) throw error;
+  return data;
+}
+
 /** Deletes products with all their packs, or none of them if one is on the open bill. */
 export async function deleteProducts(productIds: string[]) {
   const { data, error } = await supabase.rpc('delete_products', { p_product_ids: productIds });
