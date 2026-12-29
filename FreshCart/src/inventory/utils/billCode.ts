@@ -7,6 +7,9 @@ export const billCode = (id: string) => PREFIX + id.replaceAll('-', '').toUpperC
 /** The id in a scanned bill code, or null for anything else. */
 export function readBillCode(text: string): string | null {
   // A USB scanner set to another keyboard may type the ":" as something else.
-  const id = /^FCBILL.?([0-9A-F]{32})$/i.exec(text.trim())?.[1].toLowerCase();
+  // FRESHCART_INV:<id> is the longer way to write the same code.
+  const id = /^(?:FCBILL|FRESHCART.?INV).?([0-9A-F]{32})$/i
+    .exec(text.trim().replace(/[-\s]/g, ''))?.[1]
+    .toLowerCase();
   return id ? id.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') : null;
 }

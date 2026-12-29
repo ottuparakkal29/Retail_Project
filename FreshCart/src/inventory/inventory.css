@@ -45,4 +45,14 @@
     border: 0.5pt solid #cbd5e1 !important;
     box-shadow: none !important;
   }
+
+  /* With the batch, dates and licence number. */
+  .print-sticker-pack {
+    height: 1.5in !important;
+  }
+
+  .print-sticker-carton {
+    width: 3in !important;
+    height: 2in !important;
+  }
 }

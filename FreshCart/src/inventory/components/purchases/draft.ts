@@ -27,6 +27,14 @@ export interface NewItem extends ScannedItem {
   weightValue: number;
   weightUnit: BaseUnit;
   packQuantity: number;
+  /** The seller's carton of it. Missing when there is none. */
+  cartonBarcode?: string | null;
+  cartonQuantity?: number | null;
+  shelfLifeDays?: number | null;
+  /** A factory's item in its own packing. */
+  isBranded?: boolean;
+  /** Bought loose and counted in kg. */
+  isLoose?: boolean;
   category: string;
   quantity: number;
   /** What the shop paid for one. GST is included as in the rest of the purchase. */

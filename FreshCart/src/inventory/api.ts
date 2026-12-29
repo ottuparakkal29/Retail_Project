@@ -23,9 +23,12 @@ export interface InventoryData {
   hsnCodes: HsnCode[];
 }
 
+export type ShopType = 'manufacturer' | 'wholesaler' | 'retailer';
+
 export interface Shop {
   id: string;
   name: string;
+  type: ShopType;
 }
 
 const PAGE_SIZE = 1000;
@@ -58,11 +61,17 @@ export async function loadShop(userId: string): Promise<Shop | null> {
 
   const { data: business, error: businessError } = await supabase
     .from('business_profiles')
-    .select('id, business_name')
+    .select('id, business_name, business_type')
     .eq('user_id', profile.id)
     .maybeSingle();
   if (businessError) throw businessError;
-  return business ? { id: business.id, name: business.business_name } : null;
+  if (!business) return null;
+  const type = business.business_type?.trim().toLowerCase();
+  return {
+    id: business.id,
+    name: business.business_name,
+    type: type === 'manufacturer' || type === 'wholesaler' ? type : 'retailer',
+  };
 }
 
 interface ProductRow {
@@ -185,6 +194,26 @@ export async function setCost(variantId: string, cost: number) {
   const { data, error } = await supabase.rpc('set_variant_cost', {
     p_variant_id: variantId,
     p_cost: cost,
+  });
+  if (error) throw error;
+  return data as ProductVariant;
+}
+
+export interface VariantCodes {
+  barcode: string;
+  /** Empty for an item without a carton; then its quantity is null. */
+  cartonBarcode: string;
+  cartonQuantity: number | null;
+  shelfLifeDays: number | null;
+}
+
+export async function setVariantCodes(variantId: string, codes: VariantCodes) {
+  const { data, error } = await supabase.rpc('set_variant_codes', {
+    p_variant_id: variantId,
+    p_barcode: codes.barcode,
+    p_carton_barcode: codes.cartonBarcode,
+    p_carton_quantity: codes.cartonQuantity,
+    p_shelf_life_days: codes.shelfLifeDays,
   });
   if (error) throw error;
   return data as ProductVariant;

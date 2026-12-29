@@ -20,15 +20,19 @@ import {
   TransactionReason,
 } from '../types/inventory';
 import {
+  cartonBarcodeFor,
   generateCode128,
   generateEan13,
   generateSku,
+  isGtin,
+  isOwnBarcode,
   validateBarcode,
+  validateEan13,
 } from '../utils/barcode';
 import { createId, formatRupees } from '../utils/format';
 import { calculateItemGst } from '../utils/gst';
 import { marginOf, profitOn } from '../utils/profit';
-import { createCategory, errorMessage, loadCategories } from '../api';
+import { createCategory, errorMessage, loadCategories, ShopType } from '../api';
 import { BarcodeLabel } from './BarcodeLabel';
 import { CategoryPicker } from './CategoryPicker';
 import { HsnPicker } from './HsnPicker';
@@ -53,10 +57,15 @@ interface VariantDraft {
   skuManuallyEdited: boolean;
   barcodeFormat: BarcodeFormat;
   barcodeValue: string;
+  /** On the outside of a carton; empty when there is none. */
+  cartonBarcode: string;
+  cartonQuantity: string;
+  shelfLifeDays: string;
 }
 
 interface CreateProductViewProps {
   shopId: string;
+  shopType: ShopType;
   products: Product[];
   variants: ProductVariant[];
   hsnCodes: HsnCode[];
@@ -91,10 +100,12 @@ const WEIGHT_PRESETS: VariantPreset[] = [
   { label: '2kg', value: 2, unit: 'kg' },
   { label: '5kg', value: 5, unit: 'kg' },
 ];
+const NO_CARTON = { cartonBarcode: '', cartonQuantity: '', shelfLifeDays: '' };
 const BOX_PRESET: VariantPreset = { label: 'Box of 50', value: 1, unit: 'unit', packQuantity: 50 };
 
 export const CreateProductView: React.FC<CreateProductViewProps> = ({
   shopId,
+  shopType,
   products,
   variants,
   hsnCodes,
@@ -105,6 +116,8 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
   onOpenPrintModal,
   onNavigateInventory,
 }) => {
+  // A wholesaler mostly sells factory items, and may not make up barcodes for those.
+  const [isBranded, setIsBranded] = useState(shopType === 'wholesaler');
   const [name, setName] = useState('');
   const [category, setCategory] = useState(DEFAULT_CATEGORIES[0]);
   const [addingCategory, setAddingCategory] = useState(false);
@@ -113,7 +126,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
   const [description, setDescription] = useState('');
   const [image, setImage] = useState<Blob | null>(null);
   const [drafts, setDrafts] = useState<VariantDraft[]>(() => {
-    const initialBarcode = generateEan13(existingBarcodes);
+    const initialBarcode = isBranded ? '' : generateEan13(existingBarcodes);
     return [
       {
         draftId: createId('draft'),
@@ -129,6 +142,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         skuManuallyEdited: false,
         barcodeFormat: 'EAN13',
         barcodeValue: initialBarcode,
+        ...NO_CARTON,
       },
     ];
   });
@@ -173,6 +187,8 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
   const [isTaxInclusive, setIsTaxInclusive] = useState(true);
   const gstRate = hsnCodes.find((item) => item.hsn_code === hsnCode)?.gst_rate ?? null;
 
+  // Scanned here, so really printed on the item. A factory may use a code that starts with 200.
+  const [scannedCodes, setScannedCodes] = useState<Set<string>>(() => new Set());
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
   // State updates too late to stop a second submit in the same moment; a ref does not.
@@ -213,7 +229,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         : `${preset.label} Pack`
       : `1 ${wUnit} Pack`;
     const format: BarcodeFormat = 'EAN13';
-    const barcodeValue = generateEan13(taken);
+    const barcodeValue = isBranded ? '' : generateEan13(taken);
 
     setDrafts((prev) => [
       ...prev,
@@ -231,6 +247,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         skuManuallyEdited: false,
         barcodeFormat: format,
         barcodeValue,
+        ...NO_CARTON,
       },
     ]);
   };
@@ -253,11 +270,34 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
     );
   };
 
+  /** Made-up barcodes go away on factory items and come back on the shop's own. */
+  const handleBrandedChange = (nextBranded: boolean) => {
+    if (nextBranded === isBranded) return;
+    setIsBranded(nextBranded);
+    const taken = getAllTakenBarcodes();
+    setDrafts((prev) =>
+      prev.map((d) => {
+        if (nextBranded)
+          return {
+            ...d,
+            barcodeValue: isOwnBarcode(d.barcodeValue) ? '' : d.barcodeValue,
+            cartonBarcode: isOwnBarcode(d.cartonBarcode) ? '' : d.cartonBarcode,
+          };
+        if (d.barcodeValue.trim()) return d;
+        const barcodeValue = generateEan13(taken);
+        taken.add(barcodeValue);
+        return { ...d, barcodeFormat: 'EAN13', barcodeValue };
+      })
+    );
+  };
+
   const handleFormatToggle = (draftId: string, nextFormat: BarcodeFormat) => {
     setDrafts((prev) => {
       const taken = getAllTakenBarcodes(draftId, prev);
       return prev.map((d) => {
         if (d.draftId !== draftId || d.barcodeFormat === nextFormat) return d;
+        // The barcode of a factory item is only ever scanned or typed.
+        if (isBranded) return { ...d, barcodeFormat: nextFormat };
         const nextBarcode =
           nextFormat === 'EAN13'
             ? generateEan13(taken)
@@ -283,13 +323,20 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
 
   // A manufacturer's barcode replaces the generated one on the first variant.
   const handleUnknownBarcode = (barcode: string) => {
+    document.getElementById('product-name')?.focus();
+    if (barcode.length === 14 && isGtin(barcode)) {
+      setDrafts((prev) =>
+        prev.map((d, index) => (index === 0 ? { ...d, cartonBarcode: barcode } : d))
+      );
+      return;
+    }
+    setScannedCodes((prev) => new Set(prev).add(barcode.trim()));
     const barcodeFormat: BarcodeFormat = validateBarcode(barcode, 'EAN13').valid
       ? 'EAN13'
       : 'CODE128';
     setDrafts((prev) =>
       prev.map((d, index) => (index === 0 ? { ...d, barcodeFormat, barcodeValue: barcode } : d))
     );
-    document.getElementById('product-name')?.focus();
   };
 
   const handleRemoveRow = (draftId: string) => {
@@ -344,6 +391,32 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         }
       }
 
+      const carton = d.cartonBarcode.trim();
+      const inside = Number(d.cartonQuantity);
+      if (carton && !isGtin(carton)) {
+        errs.push('The carton barcode must have 13 or 14 digits, with a right check digit.');
+      } else if (
+        carton &&
+        (existingBarcodes.has(carton) ||
+          barcodeCounts.has(carton) ||
+          variants.some((v) => v.carton_barcode === carton) ||
+          drafts.some((other) => other !== d && other.cartonBarcode.trim() === carton))
+      ) {
+        errs.push('The carton barcode is already used.');
+      }
+      if (!carton !== !d.cartonQuantity) {
+        errs.push('Enter the carton barcode and the packs in a carton, or neither.');
+      } else if (carton && (!Number.isInteger(inside) || inside < 2 || inside > 10000)) {
+        errs.push('A carton holds 2 to 10000 packs.');
+      }
+      const days = Number(d.shelfLifeDays);
+      if (d.shelfLifeDays && (!Number.isInteger(days) || days < 1 || days > 3650)) {
+        errs.push('The days it stays good must be 1 to 3650.');
+      }
+      if (isBranded && isOwnBarcode(d.barcodeValue) && !scannedCodes.has(d.barcodeValue.trim())) {
+        errs.push('Scan the barcode printed on the branded item.');
+      }
+
       if (errs.length > 0) {
         rowErrors[d.draftId] = errs;
         hasError = true;
@@ -351,7 +424,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
     }
 
     return { hasError, rowErrors, nameError: !name.trim() ? 'Product name is required.' : '' };
-  }, [name, drafts, existingBarcodes]);
+  }, [name, drafts, existingBarcodes, variants, isBranded, scannedCodes]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -390,6 +463,10 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
       low_stock_threshold: parseInt(d.lowStockThreshold, 10),
       barcode_value: d.barcodeValue.trim(),
       barcode_format: d.barcodeFormat,
+      carton_barcode: d.cartonBarcode.trim() || null,
+      carton_quantity: d.cartonQuantity ? Number(d.cartonQuantity) : null,
+      shelf_life_days: d.shelfLifeDays ? Number(d.shelfLifeDays) : null,
+      is_branded: isBranded,
       is_active: true,
       updated_at: now,
     }));
@@ -403,7 +480,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
   };
 
   const handleResetForm = () => {
-    const freshBarcode = generateEan13(existingBarcodes);
+    const freshBarcode = isBranded ? '' : generateEan13(existingBarcodes);
     setName('');
     setCategory(DEFAULT_CATEGORIES[0]);
     setAddingCategory(false);
@@ -427,6 +504,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
         skuManuallyEdited: false,
         barcodeFormat: 'EAN13',
         barcodeValue: freshBarcode,
+        ...NO_CARTON,
       },
     ]);
     setSubmitAttempted(false);
@@ -658,6 +736,45 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
             </div>
           </div>
         </section>
+
+        {shopType === 'wholesaler' && (
+          <section
+            role="group"
+            aria-label="Whose item is it"
+            className="rounded-lg border border-slate-200 bg-white p-4 sm:p-6"
+          >
+            <h2 className="text-base font-semibold text-slate-900">Whose item is it?</h2>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {[
+                {
+                  branded: true,
+                  label: 'Branded factory item',
+                  hint: 'It already has a barcode. Scan that one.',
+                },
+                {
+                  branded: false,
+                  label: 'My own or unbranded item',
+                  hint: 'You get a new barcode that starts with 200.',
+                },
+              ].map(({ branded, label, hint }) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={isBranded === branded}
+                  onClick={() => handleBrandedChange(branded)}
+                  className={`rounded-md border px-4 py-3 text-left transition-colors ${
+                    isBranded === branded
+                      ? 'border-emerald-600 bg-[#F0FDF4] text-emerald-800'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="block text-sm font-medium">{label}</span>
+                  <span className="block text-xs text-slate-600">{hint}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Dynamic Weight Variants Builder */}
         <section className="rounded-lg border border-slate-200 bg-white overflow-hidden">
@@ -906,6 +1023,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
                             <input
                               type="text"
                               value={draft.barcodeValue}
+                              placeholder={isBranded ? 'Scan or type it' : undefined}
                               onChange={(e) =>
                                 updateDraft(draft.draftId, { barcodeValue: e.target.value })
                               }
@@ -915,7 +1033,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
                                   : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-600/15'
                               }`}
                             />
-                            <button
+                            {!isBranded && (<button
                               type="button"
                               onClick={() => handleRegenerateBarcode(draft.draftId)}
                               className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-emerald-700"
@@ -923,8 +1041,13 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
                               aria-label="Regenerate barcode"
                             >
                               <RefreshCw className="h-3.5 w-3.5" />
-                            </button>
+                            </button>)}
                           </div>
+                          {shopType === 'manufacturer' && (
+                            <p className="mt-1 text-xs text-slate-600">
+                              Have a GS1 barcode (890…)? Type it here instead.
+                            </p>
+                          )}
                         </div>
 
                         <div className="col-span-2">
@@ -947,6 +1070,86 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
                           <p className="mt-1 text-xs text-slate-600">
                             1 for a single pack, 50 for a box of 50.
                           </p>
+                        </div>
+
+                        <div className="col-span-2">
+                          <label
+                            htmlFor={`${draft.draftId}-carton`}
+                            className="block text-xs font-medium text-slate-700"
+                          >
+                            Carton barcode
+                          </label>
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <input
+                              id={`${draft.draftId}-carton`}
+                              type="text"
+                              inputMode="numeric"
+                              autoComplete="off"
+                              maxLength={14}
+                              placeholder="Optional"
+                              value={draft.cartonBarcode}
+                              onChange={(e) =>
+                                updateDraft(draft.draftId, {
+                                  cartonBarcode: e.target.value.replace(/\D/g, ''),
+                                })
+                              }
+                              className="w-full min-w-0 rounded-md border border-slate-300 px-2.5 py-2 font-mono text-xs tabular-nums text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                            />
+                            {!isBranded && validateEan13(draft.barcodeValue) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDraft(draft.draftId, {
+                                    cartonBarcode: cartonBarcodeFor(draft.barcodeValue.trim()),
+                                    cartonQuantity: draft.cartonQuantity || '24',
+                                  })
+                                }
+                                className="h-[34px] shrink-0 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-emerald-700"
+                              >
+                                Make code
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="col-span-1">
+                          <label
+                            htmlFor={`${draft.draftId}-inside`}
+                            className="block whitespace-nowrap text-xs font-medium text-slate-700"
+                          >
+                            In a carton
+                          </label>
+                          <input
+                            id={`${draft.draftId}-inside`}
+                            type="number"
+                            min="2"
+                            placeholder="24"
+                            value={draft.cartonQuantity}
+                            onChange={(e) =>
+                              updateDraft(draft.draftId, { cartonQuantity: e.target.value })
+                            }
+                            className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                          />
+                        </div>
+
+                        <div className="col-span-1">
+                          <label
+                            htmlFor={`${draft.draftId}-days`}
+                            className="block whitespace-nowrap text-xs font-medium text-slate-700"
+                          >
+                            Good for days
+                          </label>
+                          <input
+                            id={`${draft.draftId}-days`}
+                            type="number"
+                            min="1"
+                            placeholder="180"
+                            value={draft.shelfLifeDays}
+                            onChange={(e) =>
+                              updateDraft(draft.draftId, { shelfLifeDays: e.target.value })
+                            }
+                            className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
+                          />
                         </div>
                       </div>
 
@@ -976,7 +1179,7 @@ export const CreateProductView: React.FC<CreateProductViewProps> = ({
           )}
         </section>
 
-        <div className="flex items-center justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
           <button
             type="button"
             onClick={handleResetForm}

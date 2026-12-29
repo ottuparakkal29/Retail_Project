@@ -62,6 +62,7 @@ import { CreateProductView } from './components/CreateProductView';
 import { BillingView } from './components/BillingView';
 import { OrdersView } from './components/OrdersView';
 import { PurchasesView } from './components/purchases/PurchasesView';
+import { RepackingView } from './components/repacking/RepackingView';
 import { ExpensesView } from './components/expenses/ExpensesView';
 import { CreditView } from './components/credit/CreditView';
 import { CashView } from './components/cash/CashView';
@@ -71,7 +72,7 @@ import { DeliveryTeamView } from './components/DeliveryTeamView';
 import { AnalyticsView } from './analytics/AnalyticsView';
 import { AuditAndLabelsView } from './components/AuditAndLabelsView';
 import { PrintLabelModal } from './components/PrintLabelModal';
-import { BarcodeLabel } from './components/BarcodeLabel';
+import { Sticker, stickerSize } from './components/PackSticker';
 import { ToastContainer } from './components/ToastContainer';
 
 // Backup for live updates while billing, for networks that block them.
@@ -503,6 +504,18 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
         : { title: 'Buying price removed', description: name };
     });
 
+  const handleCodesSaved = (variant: ProductVariant) => {
+    setStore((prev) => ({
+      ...prev,
+      variants: prev.variants.map((v) => (v.id === variant.id ? variant : v)),
+    }));
+    addToast({
+      type: 'success',
+      title: 'Barcodes saved',
+      description: `${productName(variant)} (${variant.label})`,
+    });
+  };
+
   const handleSetGst = (productId: string, hsnCode: string, isTaxInclusive: boolean) =>
     saveEdit('GST not changed', async () => {
       await setProductGst(productId, hsnCode, isTaxInclusive);
@@ -654,6 +667,8 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
     [addToast, refresh, shop.id]
   );
 
+  const closePrintModal = useCallback(() => setPrintModalItems([]), []);
+
   const handleTriggerPrint = (expandedItems: PrintableLabelItem[]) => {
     setPrintSheetItems(expandedItems);
     window.setTimeout(() => {
@@ -712,6 +727,8 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               onSetPrice={handleSetPrice}
               onSetCost={handleSetCost}
               onSetGst={handleSetGst}
+              shopType={shop.type}
+              onCodesSaved={handleCodesSaved}
               hsnCodes={store.hsnCodes}
               onDeleteProducts={handleDeleteProducts}
               onOpenPrintModal={setPrintModalItems}
@@ -722,6 +739,7 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
           {activeTab === 'create' && (
             <CreateProductView
               shopId={shop.id}
+              shopType={shop.type}
               products={store.products}
               variants={store.variants}
               hsnCodes={store.hsnCodes}
@@ -744,6 +762,21 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
               onStockChanged={showStockChanges}
               onToast={addToast}
               onCreateProduct={() => handleSelectTab('create')}
+            />
+          )}
+
+          {activeTab === 'repacking' && (
+            <RepackingView
+              shopId={shop.id}
+              products={store.products}
+              variants={store.variants}
+              hsnCodes={store.hsnCodes}
+              takenBarcodes={existingBarcodes}
+              onCreateProduct={handleCreateProduct}
+              onRefresh={refresh}
+              onStockChanged={showStockChanges}
+              onOpenPrintModal={setPrintModalItems}
+              onToast={addToast}
             />
           )}
 
@@ -835,11 +868,13 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
       </div>
 
       {/* Print Preview Modal */}
-      <PrintLabelModal
-        items={printModalItems}
-        onClose={() => setPrintModalItems([])}
-        onPrint={handleTriggerPrint}
-      />
+      {printModalItems.length > 0 && (
+        <PrintLabelModal
+          items={printModalItems}
+          onClose={closePrintModal}
+          onPrint={handleTriggerPrint}
+        />
+      )}
 
       {/* Toast Notifications */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -848,17 +883,11 @@ function Dashboard({ shop, initialData }: { shop: Shop; initialData: InventoryDa
       <div className="hidden print-only" aria-hidden="true">
         <div className="print-sticker-grid">
           {printSheetItems.map((item, idx) => (
-            <div key={`${item.variant.id}_${idx}`} className="print-sticker-item">
-              <BarcodeLabel
-                mode="sticker"
-                productName={item.productName}
-                weightLabel={item.variant.label}
-                sku={item.variant.sku}
-                priceRupees={item.variant.price_rupees}
-                barcodeValue={item.variant.barcode_value}
-                barcodeFormat={item.variant.barcode_format}
-                className="h-full border-none rounded-none"
-              />
+            <div
+              key={`${item.variant.id}_${idx}`}
+              className={`print-sticker-item print-sticker-${stickerSize(item)}`}
+            >
+              <Sticker item={item} />
             </div>
           ))}
         </div>

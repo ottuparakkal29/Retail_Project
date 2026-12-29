@@ -1,7 +1,7 @@
 import React, { useId, useMemo, useRef, useState } from 'react';
 
 import { Product, ProductVariant } from '../types/inventory';
-import { formatRupees } from '../utils/format';
+import { formatKg, formatRupees } from '../utils/format';
 
 interface ItemPickerProps {
   products: Product[];
@@ -165,7 +165,7 @@ export const ItemPicker: React.FC<ItemPickerProps> = ({
                   {product.gst_rate !== null && ` (${product.gst_rate}%)`}
                   {' · '}
                   <span className={left(variant) > 0 ? 'text-[#15803D]' : 'text-red-700'}>
-                    {left(variant) > 0 ? `${left(variant)} in stock` : 'No more in stock'}
+                    {left(variant) > 0 ? `${variant.is_loose ? formatKg(left(variant)) : left(variant)} in stock` : 'No more in stock'}
                   </span>
                 </span>
               </span>

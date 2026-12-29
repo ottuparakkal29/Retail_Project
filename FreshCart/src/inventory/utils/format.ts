@@ -8,6 +8,9 @@ export function formatRupees(amount: number): string {
   })}`;
 }
 
+/** For example "25.5 kg". */
+export const formatKg = (kg: number) => `${Number(kg.toFixed(3)).toLocaleString('en-IN')} kg`;
+
 export function getStockStatus(variant: ProductVariant): StockStatus {
   if (variant.stock_quantity <= 0) return 'OUT_OF_STOCK';
   if (variant.stock_quantity <= variant.low_stock_threshold) return 'LOW_STOCK';

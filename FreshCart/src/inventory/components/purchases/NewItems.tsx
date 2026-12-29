@@ -228,8 +228,30 @@ const TypedFields: React.FC<
       label: sizeLabel(size, weightUnit),
     });
 
+  /** Loose goods are counted in kg, so their size is always 1 kg. */
+  const setLoose = (isLoose: boolean) =>
+    onChange(item, {
+      isLoose,
+      typed: { ...typed, size: '1', quantity: String(Math.floor(item.quantity) || '') },
+      weightValue: 1,
+      weightUnit: isLoose ? 'kg' : 'unit',
+      label: isLoose ? 'Loose, 1 kg' : sizeLabel('1', 'unit'),
+      quantity: Math.floor(item.quantity),
+    });
+
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-2 md:grid-cols-4">
+      <label className="col-span-2 flex items-center gap-2 text-xs font-medium text-slate-700 md:col-span-4">
+        <input
+          type="checkbox"
+          aria-label={`${name} is loose`}
+          disabled={saving}
+          checked={!!item.isLoose}
+          onChange={(e) => setLoose(e.target.checked)}
+          className="h-4 w-4 accent-[#15803D]"
+        />
+        Loose in bulk, counted in kg (like a 50 kg sack)
+      </label>
       <label className={`${FIELD} col-span-2`}>
         Item name
         <input
@@ -252,7 +274,7 @@ const TypedFields: React.FC<
             inputMode="decimal"
             autoComplete="off"
             aria-label={`Size of ${name}`}
-            disabled={saving}
+            disabled={saving || item.isLoose}
             value={typed.size}
             onChange={(e) =>
               /^\d{0,5}(\.\d{0,3})?$/.test(e.target.value) &&
@@ -262,7 +284,7 @@ const TypedFields: React.FC<
           />
           <select
             aria-label={`Unit of ${name}`}
-            disabled={saving}
+            disabled={saving || item.isLoose}
             value={item.weightUnit}
             onChange={(e) => setSize(typed.size, e.target.value as BaseUnit)}
             className={BOX}
@@ -292,17 +314,17 @@ const TypedFields: React.FC<
         </select>
       </label>
       <label className={FIELD}>
-        Quantity
+        {item.isLoose ? 'Quantity in kg' : 'Quantity'}
         <input
           type="text"
-          inputMode="numeric"
+          inputMode={item.isLoose ? 'decimal' : 'numeric'}
           autoComplete="off"
           aria-label={`Quantity of ${name}`}
           disabled={saving}
           value={typed.quantity}
           onFocus={(e) => e.target.select()}
           onChange={(e) =>
-            /^\d{0,5}$/.test(e.target.value) &&
+            (item.isLoose ? /^\d{0,5}(\.\d{0,3})?$/ : /^\d{0,5}$/).test(e.target.value) &&
             onChange(item, {
               typed: { ...typed, quantity: e.target.value },
               quantity: Number(e.target.value),
@@ -312,7 +334,7 @@ const TypedFields: React.FC<
         />
       </label>
       <label className={FIELD}>
-        You pay for one
+        {item.isLoose ? 'You pay for 1 kg' : 'You pay for one'}
         <input
           type="text"
           inputMode="decimal"

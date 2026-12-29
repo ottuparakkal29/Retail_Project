@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  Pencil,
   Minus,
   Plus,
   Printer,
@@ -17,9 +18,11 @@ import {
   StockStatus,
   TransactionReason,
 } from '../types/inventory';
-import { formatRupees, getStockStatus } from '../utils/format';
+import { formatKg, formatRupees, getStockStatus } from '../utils/format';
 import { calculateItemGst } from '../utils/gst';
 import { marginOf, profitOn } from '../utils/profit';
+import { ShopType } from '../api';
+import { CodesDialog } from './CodesDialog';
 import { DeleteProductsModal } from './DeleteProductsModal';
 import { EditableNumber } from './EditableNumber';
 import { ProductGst } from './ProductGst';
@@ -37,6 +40,8 @@ interface InventoryDashboardProps {
   onSetCost: (variantId: string, cost: number) => Promise<boolean>;
   onSetGst: (productId: string, hsnCode: string, isTaxInclusive: boolean) => Promise<boolean>;
   hsnCodes: HsnCode[];
+  shopType: ShopType;
+  onCodesSaved: (variant: ProductVariant) => void;
   onDeleteProducts: (productIds: string[]) => Promise<boolean>;
   onOpenPrintModal: (items: PrintableLabelItem[]) => void;
   onNavigateCreate: () => void;
@@ -53,10 +58,15 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   onSetCost,
   onSetGst,
   hsnCodes,
+  shopType,
+  onCodesSaved,
   onDeleteProducts,
   onOpenPrintModal,
   onNavigateCreate,
 }) => {
+  const [codesVariantId, setCodesVariantId] = useState('');
+  const codesVariant = variants.find((v) => v.id === codesVariantId);
+  const closeCodes = useCallback(() => setCodesVariantId(''), []);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
@@ -124,7 +134,8 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
             matchesProductText ||
             v.label.toLowerCase().includes(q) ||
             v.sku.toLowerCase().includes(q) ||
-            v.barcode_value.toLowerCase().includes(q);
+            v.barcode_value.toLowerCase().includes(q) ||
+            !!v.carton_barcode?.includes(q);
           return statusOk && textOk && !(missingCostOnly && v.cost_rupees);
         });
 
@@ -531,7 +542,9 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                         <div className="min-w-[80px]">
                           <p className="text-xs text-slate-500">Total stock</p>
                           <p className="text-sm font-semibold text-slate-900 tabular-nums">
-                            {totalStock} units
+                            {allVariants.every((v) => v.is_loose)
+                              ? formatKg(totalStock)
+                              : `${totalStock} units`}
                           </p>
                         </div>
                         <div className="hidden sm:block min-w-[116px] text-right">
@@ -558,14 +571,14 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                       <table className="w-full min-w-[960px] text-left border-collapse border-t border-slate-200/80">
                         <thead>
                           <tr className="border-b border-slate-200/80 text-xs font-medium text-slate-500">
-                            <th className="py-2.5 pl-14 pr-4">Variant</th>
-                            <th className="py-2.5 px-3">Barcode &amp; SKU</th>
-                            <th className="py-2.5 px-3 text-right">Price</th>
-                            <th className="py-2.5 px-3 text-right">Buying Price</th>
-                            <th className="py-2.5 px-3 text-right">GST</th>
-                            <th className="py-2.5 px-3 text-right">Live Stock</th>
-                            <th className="py-2.5 px-3">Status</th>
-                            <th className="py-2.5 pl-4 pr-5 text-right">Actions</th>
+                            <th className="py-2.5 pl-14 pr-2">Variant</th>
+                            <th className="py-2.5 px-2">Barcode &amp; SKU</th>
+                            <th className="py-2.5 px-2 text-right">Price</th>
+                            <th className="py-2.5 px-2 text-right">Buying Price</th>
+                            <th className="py-2.5 px-2 text-right">GST</th>
+                            <th className="py-2.5 px-2 text-right">Live Stock</th>
+                            <th className="py-2.5 px-2">Status</th>
+                            <th className="py-2.5 pl-2 pr-5 text-right">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200/70 text-sm">
@@ -594,25 +607,43 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
 
                             return (
                               <tr key={variant.id} className={`transition-colors ${rowBg}`}>
-                                <td className="py-2.5 pl-14 pr-4">
-                                  <p className="font-medium text-slate-900">{variant.label}</p>
+                                <td className="py-2.5 pl-14 pr-2">
+                                  <p className="min-w-20 font-medium text-slate-900">{variant.label}</p>
                                   <p className="text-xs text-slate-500 tabular-nums">
-                                    {variant.pack_quantity > 1
+                                    {variant.is_loose
+                                      ? 'Counted in kg'
+                                      : variant.pack_quantity > 1
                                       ? `${variant.pack_quantity} units inside`
                                       : `${variant.weight_value} ${variant.weight_unit}`}{' '}
                                     · Alert ≤{' '}
                                     {variant.low_stock_threshold}
                                   </p>
                                 </td>
-                                <td className="py-2.5 px-3 whitespace-nowrap">
-                                  <p className="font-mono text-xs font-medium text-slate-900 tabular-nums">
+                                <td className="py-2.5 px-2 whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => setCodesVariantId(variant.id)}
+                                    aria-label={`Edit barcodes of ${variant.label}`}
+                                    title="Edit barcodes"
+                                    className="group -ml-1.5 inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 font-mono text-xs font-medium text-slate-900 tabular-nums transition-colors hover:bg-slate-200/70"
+                                  >
                                     {variant.barcode_value}
-                                  </p>
+                                    <Pencil
+                                      className="h-3 w-3 text-slate-500 group-hover:text-emerald-700"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
                                   <p className="font-mono text-[11px] text-slate-500 tabular-nums">
                                     {variant.sku}
                                   </p>
+                                  {variant.carton_barcode && (
+                                    <p className="text-[11px] text-slate-500 tabular-nums">
+                                      Carton of {variant.carton_quantity}
+                                      <span className="block font-mono">{variant.carton_barcode}</span>
+                                    </p>
+                                  )}
                                 </td>
-                                <td className="py-2.5 px-3 text-right font-mono text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                                <td className="py-2.5 px-2 text-right font-mono text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
                                   <EditableNumber
                                     value={variant.base_price_rupees ?? variant.price_rupees}
                                     display={formatRupees(
@@ -631,7 +662,7 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                       : 'With GST'}
                                   </p>
                                 </td>
-                                <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                                <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap">
                                   <EditableNumber
                                     value={variant.cost_rupees ?? 0}
                                     display={
@@ -656,7 +687,7 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                     </p>
                                   )}
                                 </td>
-                                <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                                <td className="py-2.5 px-2 text-right tabular-nums whitespace-nowrap">
                                   {gst ? (
                                     <>
                                       <p className="font-medium text-slate-900">
@@ -673,7 +704,7 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                     <span className="text-xs font-medium text-amber-700">Not set</span>
                                   )}
                                 </td>
-                                <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <td className="py-2.5 px-2 text-right whitespace-nowrap">
                                   <div className="inline-flex items-center gap-1.5">
                                     <button
                                       type="button"
@@ -705,10 +736,10 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                     </button>
                                   </div>
                                 </td>
-                                <td className="py-2.5 px-3 whitespace-nowrap">
+                                <td className="py-2.5 px-2 whitespace-nowrap">
                                   <StockStatusLabel status={status} />
                                 </td>
-                                <td className="py-2.5 pl-4 pr-5 text-right whitespace-nowrap">
+                                <td className="py-2.5 pl-2 pr-5 text-right whitespace-nowrap">
                                   {isRestocking ? (
                                     <div className="inline-flex items-center gap-1.5">
                                       <input
@@ -779,6 +810,16 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
           </div>
         )}
       </div>
+
+      {codesVariant && (
+        <CodesDialog
+          productName={products.find((p) => p.id === codesVariant.product_id)?.name ?? 'Item'}
+          variant={codesVariant}
+          shopType={shopType}
+          onClose={closeCodes}
+          onSaved={onCodesSaved}
+        />
+      )}
 
       {confirmingDelete && selectedProducts.length > 0 && (
         <DeleteProductsModal

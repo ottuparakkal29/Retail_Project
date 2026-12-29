@@ -89,6 +89,27 @@ export function calculateEan13CheckDigit(first12: string): string {
   return String(checkDigit);
 }
 
+/** The last digit of a 13 or 14-digit code. From the right, the digits count 3, 1, 3, 1... */
+function gtinCheckDigit(digits: string): string {
+  const sum = [...digits]
+    .reverse()
+    .reduce((total, digit, place) => total + Number(digit) * (place % 2 === 0 ? 3 : 1), 0);
+  return String((10 - (sum % 10)) % 10);
+}
+
+/** True for a 13-digit (EAN-13) or 14-digit (ITF-14) code with the right check digit. */
+export const isGtin = (code: string) =>
+  /^\d{13,14}$/.test(code) && gtinCheckDigit(code.slice(0, -1)) === code.slice(-1);
+
+/** The 14-digit code for a carton of the item with this EAN-13. */
+export function cartonBarcodeFor(ean13: string): string {
+  const digits = `1${ean13.slice(0, 12)}`;
+  return digits + gtinCheckDigit(digits);
+}
+
+/** Made inside a shop, not given out by GS1. */
+export const isOwnBarcode = (code: string) => /^(2\d{12}|\d2\d{12}|FC-.*)$/i.test(code.trim());
+
 /**
  * Validates whether a string is a mathematically valid 13-digit EAN-13 barcode.
  */
@@ -195,10 +216,17 @@ export function generateCode128(
   return `FC-${prefix}-${weight}-${String(Date.now()).slice(-4)}`;
 }
 
+/** ITF14 is only for cartons. */
+export type PrintedFormat = BarcodeFormat | 'ITF14';
+
+/** Which bars a carton's code is printed with. */
+export const cartonFormat = (code: string): PrintedFormat =>
+  code.length === 13 ? 'EAN13' : 'ITF14';
+
 export interface EncodedBarcode {
   bits: string;
   guardIndices?: Set<number>;
-  format: BarcodeFormat;
+  format: PrintedFormat;
   value: string;
 }
 
@@ -263,7 +291,27 @@ export function encodeCode128B(value: string): EncodedBarcode | null {
   return { bits, format: 'CODE128', value: trimmed };
 }
 
-export function encodeBarcode(value: string, format: BarcodeFormat): EncodedBarcode | null {
+// Which two of the five bars (or gaps) of a digit are wide.
+const ITF_WIDE = ['2,3', '0,4', '1,4', '0,1', '2,4', '0,2', '1,2', '3,4', '0,3', '1,3'];
+
+/** Interleaved 2 of 5, for the 14 digits of a carton. */
+function encodeItf14(value: string): EncodedBarcode | null {
+  const digits = value.trim();
+  if (digits.length !== 14 || !isGtin(digits)) return null;
+  const width = (digit: string, place: number) =>
+    ITF_WIDE[Number(digit)].includes(String(place)) ? 3 : 1;
+  let bits = '1010';
+  for (let i = 0; i < 14; i += 2) {
+    // One digit is in the bars, the next one in the gaps between them.
+    for (let place = 0; place < 5; place++) {
+      bits += '1'.repeat(width(digits[i], place)) + '0'.repeat(width(digits[i + 1], place));
+    }
+  }
+  return { bits: `${bits}11101`, format: 'ITF14', value: digits };
+}
+
+export function encodeBarcode(value: string, format: PrintedFormat): EncodedBarcode | null {
+  if (format === 'ITF14') return encodeItf14(value);
   return format === 'EAN13' ? encodeEan13(value) : encodeCode128B(value);
 }
 
@@ -372,3 +420,7 @@ export function findByBarcode(
   const code = normaliseBarcode(scanned);
   return variants.find((v) => normaliseBarcode(v.barcode_value) === code);
 }
+
+/** The item whose carton has this code. */
+export const findByCarton = (variants: ProductVariant[], scanned: string) =>
+  variants.find((v) => v.carton_barcode && v.carton_barcode === scanned.trim());
