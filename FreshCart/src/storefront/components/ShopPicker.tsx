@@ -15,16 +15,26 @@ const HISTORY_KEY = 'freshcartShops';
 
 interface ShopPickerProps {
   shops: ShopListing[];
-  /** The shop that is open behind this page; without one there is nothing to go back to. */
   current?: ShopListing;
+  /** The store is open behind this page; without it there is nothing to go back to. */
+  isOverStore: boolean;
+  /** For the admin, who sees the products of every shop and adds none. */
+  onPickAll?: () => void;
   onPick: (shop: ShopListing) => void;
   /** Called when the page has finished sliding away. */
   onClose: () => void;
 }
 
-export function ShopPicker({ shops, current, onPick, onClose }: ShopPickerProps) {
+export function ShopPicker({
+  shops,
+  current,
+  isOverStore,
+  onPickAll,
+  onPick,
+  onClose,
+}: ShopPickerProps) {
   const mine = shops.filter((shop) => shop.isLinked);
-  const [finding, setFinding] = useState(!!current || mine.length === 0);
+  const [finding, setFinding] = useState(isOverStore || mine.length === 0);
   const [searchText, setSearchText] = useState('');
   const [place, setPlace] = useState({ district: '', taluk: '', village: '' });
   const { taluks, problem: placeProblem, retry } = useTaluks(place.district);
@@ -34,7 +44,6 @@ export function ShopPicker({ shops, current, onPick, onClose }: ShopPickerProps)
   const busy = useRef(false);
   const [leaving, setLeaving] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const isOverStore = !!current;
 
   // The browser's or phone's Back button closes this page instead of leaving the shop.
   useEffect(() => {
@@ -73,14 +82,17 @@ export function ShopPicker({ shops, current, onPick, onClose }: ShopPickerProps)
     };
   }, [isOverStore, goBack]);
 
+  const closeStorePage = () => {
+    if (window.history.state?.[HISTORY_KEY]) window.history.back();
+  };
   const pick = (shop: ShopListing) => {
     if (busy.current) return;
     if (shop.id === current?.id) return goBack();
     const open = () => {
       onPick(shop);
-      if (window.history.state?.[HISTORY_KEY]) window.history.back();
+      closeStorePage();
     };
-    if (shop.isLinked) return open();
+    if (shop.isLinked || onPickAll) return open();
     busy.current = true;
     setAddingId(shop.id);
     setProblem('');
@@ -198,14 +210,14 @@ export function ShopPicker({ shops, current, onPick, onClose }: ShopPickerProps)
     >
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4">
-          {current ? (
+          {isOverStore ? (
             <button
               type="button"
               onClick={goBack}
               className="-ml-2 inline-flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-emerald-50 hover:text-emerald-800"
             >
               <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">Back to {current.name}</span>
+              <span className="truncate">Back to {current?.name ?? 'the store'}</span>
             </button>
           ) : (
             <>
@@ -232,16 +244,18 @@ export function ShopPicker({ shops, current, onPick, onClose }: ShopPickerProps)
           tabIndex={-1}
           className="text-2xl font-bold tracking-tight text-slate-900 focus:outline-none sm:text-3xl"
         >
-          {current
+          {isOverStore
             ? 'Shops'
             : mine.length > 0
               ? 'Which shop do you want to open?'
               : 'Choose your shop'}
         </h1>
         <p className="mt-1.5 text-sm text-slate-600">
-          {mine.length > 0
-            ? 'You see only the products of the shop you open.'
-            : 'Find a shop near you. You will then see its products. You can add more shops later.'}
+          {onPickAll
+            ? 'Open a shop to see only its products.'
+            : mine.length > 0
+              ? 'You see only the products of the shop you open.'
+              : 'Find a shop near you. You will then see its products. You can add more shops later.'}
         </p>
         {problem && (
           <p
@@ -252,6 +266,19 @@ export function ShopPicker({ shops, current, onPick, onClose }: ShopPickerProps)
           </p>
         )}
 
+        {onPickAll && current && (
+          <button
+            type="button"
+            onClick={() => {
+              onPickAll();
+              closeStorePage();
+            }}
+            className={`${PLAIN} mt-5`}
+          >
+            <Store className="h-4 w-4 text-[#15803D]" aria-hidden="true" />
+            Show the products of all shops
+          </button>
+        )}
         {mine.length > 0 && (
           <section className="mt-6">
             <h2 className="mb-2.5 text-sm font-semibold text-slate-900">Your shops</h2>
@@ -346,7 +373,7 @@ export function ShopPicker({ shops, current, onPick, onClose }: ShopPickerProps)
           </section>
         )}
 
-        {!current && (
+        {!isOverStore && (
           <a
             href="/delivery"
             className="mt-8 flex w-fit items-center gap-2 text-[13px] font-medium text-slate-600 transition-colors hover:text-[#14532D]"

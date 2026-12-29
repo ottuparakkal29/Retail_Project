@@ -11,6 +11,7 @@ import { ItemPicker } from '../ItemPicker';
 import { count } from '../team/styles';
 import { NewItem } from './draft';
 import { CartonChoice, InsideField } from './CartonChoice';
+import { ExpiryField } from './ExpiryField';
 import { MAX_NAME, sizeLabel, stockItem } from './scannedBill';
 
 interface NewItemsProps {
@@ -203,6 +204,12 @@ const Row: React.FC<Omit<NewItemsProps, 'items'> & { item: NewItem }> = ({
           </span>
         </label>
       )}
+      <ExpiryField
+        name={name}
+        value={item.expiresOn}
+        disabled={saving}
+        onChange={(expiresOn) => onChange(item, { expiresOn })}
+      />
       {needsHsn && (
         <div>
           <label

@@ -21,6 +21,7 @@ import {
   BusinessType,
   EMPTY_SHOP,
   homeOf,
+  licenceProblem,
   loadAccountState,
   MIN_PASSWORD_LENGTH,
   shopProblem,
@@ -137,7 +138,7 @@ export function LoginPage() {
       if (!normalisePhone(customer.phone)) return 'Enter a 10-digit phone number.';
     }
     if (mode === 'shop') {
-      const found = shopProblem(shop, licence);
+      const found = shopProblem(shop) || licenceProblem(licence);
       if (found) return found;
     }
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return 'Enter your email address.';
@@ -214,7 +215,7 @@ export function LoginPage() {
           type="button"
           disabled={busy}
           onClick={() => {
-            const found = shopProblem(shop, licence);
+            const found = shopProblem(shop) || licenceProblem(licence);
             if (found) setProblem(found);
             else void run(() => finishShop(unfinished));
           }}

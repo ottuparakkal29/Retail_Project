@@ -1,4 +1,3 @@
-import { Place } from '@/lib/delivery';
 import { supabase } from '@/lib/supabase';
 
 export interface NewAddress {
@@ -8,17 +7,21 @@ export interface NewAddress {
   phone: string;
   line: string;
   landmark: string;
+  /** Older addresses, and those typed at the checkout, have none. */
+  city: string;
   pincode: string;
   /** Where it is on the map. Older addresses, and customers who skip it, have none. */
   lat: number | null;
   lng: number | null;
+  /** Helps to find the pin, for example "Main gate". */
+  pin_note: string;
 }
 
 export interface SavedAddress extends NewAddress {
   id: string;
 }
 
-const COLUMNS = 'id, label, recipient, phone, line, landmark, pincode, lat, lng';
+const COLUMNS = 'id, label, recipient, phone, line, landmark, city, pincode, lat, lng, pin_note';
 
 export async function loadAddresses(customerId: string): Promise<SavedAddress[]> {
   const { data, error } = await supabase
@@ -40,9 +43,18 @@ export async function saveAddress(customerId: string, address: NewAddress): Prom
   return data;
 }
 
-export async function saveAddressPin(id: string, { lat, lng }: Place) {
-  const { error } = await supabase.from('customer_addresses').update({ lat, lng }).eq('id', id);
+export async function updateAddress(
+  id: string,
+  values: Partial<NewAddress>
+): Promise<SavedAddress> {
+  const { data, error } = await supabase
+    .from('customer_addresses')
+    .update(values)
+    .eq('id', id)
+    .select(COLUMNS)
+    .single();
   if (error) throw error;
+  return data;
 }
 
 export async function removeAddress(id: string) {
@@ -50,5 +62,12 @@ export async function removeAddress(id: string) {
   if (error) throw error;
 }
 
-export const formatAddress = (address: NewAddress) =>
-  [address.line, address.landmark, address.pincode].filter(Boolean).join(', ');
+/** The longest address an order takes. */
+const MAX_ADDRESS = 500;
+
+export function formatAddress(address: NewAddress): string {
+  const { line, landmark, city, pincode, pin_note: note } = address;
+  const text = [line, landmark, city, pincode].filter(Boolean).join(', ');
+  const full = note ? `${text} (${note})` : text;
+  return full.length <= MAX_ADDRESS ? full : text.slice(0, MAX_ADDRESS);
+}

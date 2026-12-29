@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 
+import { ExpiryLot, loadExpiryLots } from './expiryApi';
 import {
   BillItem,
   HsnCode,
@@ -21,6 +22,8 @@ export interface InventoryData {
   variants: ProductVariant[];
   transactions: InventoryTransaction[];
   hsnCodes: HsnCode[];
+  /** The expiry dates of what is in stock. */
+  expiryLots: ExpiryLot[];
 }
 
 export type ShopType = 'manufacturer' | 'wholesaler' | 'retailer';
@@ -125,7 +128,7 @@ async function loadHsnCodes(): Promise<HsnCode[]> {
 }
 
 export async function loadInventory(businessId: string): Promise<InventoryData> {
-  const [products, variants, history, hsnCodes] = await Promise.all([
+  const [products, variants, history, hsnCodes, expiryLots] = await Promise.all([
     fetchAll<ProductRow>((from, to) =>
       supabase
         .from('products')
@@ -154,6 +157,7 @@ export async function loadInventory(businessId: string): Promise<InventoryData> 
       .order('created_at', { ascending: false })
       .limit(HISTORY_LIMIT),
     loadHsnCodes(),
+    loadExpiryLots(businessId),
   ]);
   if (history.error) throw history.error;
 
@@ -161,6 +165,7 @@ export async function loadInventory(businessId: string): Promise<InventoryData> 
     products: products.map((row) => toProduct(row, hsnCodes)),
     variants,
     hsnCodes,
+    expiryLots,
     transactions: (history.data ?? []) as InventoryTransaction[],
   };
 }

@@ -409,9 +409,11 @@ function AddressForm({
     phone: contact.phone,
     line: '',
     landmark: '',
+    city: '',
     pincode: '',
     lat: null,
     lng: null,
+    pin_note: '',
   });
   const [showMap, setShowMap] = useState(false);
   const [problem, setProblem] = useState('');
@@ -445,9 +447,11 @@ function AddressForm({
       phone: phone ?? '',
       line: draft.line.trim(),
       landmark: draft.landmark.trim(),
+      city: draft.city.trim(),
       pincode: draft.pincode.trim(),
       lat: draft.lat,
       lng: draft.lng,
+      pin_note: draft.pin_note,
     };
     if (!address.recipient) return setProblem('Enter the name.');
     if (!phone) return setProblem('Enter a 10-digit phone number.');

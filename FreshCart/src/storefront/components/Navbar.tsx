@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Bike,
+  Building2,
   ChevronDown,
   LayoutDashboard,
   Leaf,
   LogOut,
   Package,
   Search,
+  ShieldCheck,
   ShoppingBasket,
   User,
   X,
@@ -27,6 +29,8 @@ interface NavbarProps {
   unreadNotifications: number;
   onSelectProfileMenu: (action: ProfileMenuKey) => void;
   account: Account;
+  /** Shops that wait for the admin. */
+  pendingApprovals: number;
 }
 
 const NAV_ITEMS: { id: NavTab; label: string }[] = [
@@ -46,6 +50,7 @@ export function Navbar({
   unreadNotifications,
   onSelectProfileMenu,
   account,
+  pendingApprovals,
 }: NavbarProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -187,7 +192,13 @@ export function Navbar({
                 className="flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E5E7EB] bg-white pl-1.5 pr-2.5 text-sm font-medium text-[#111827] transition-colors hover:border-[#BBF7D0] hover:bg-[#F0FDF4]"
               >
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#ECFDF5] text-xs font-bold text-[#15803D]">
-                  {account.name.trim() ? (
+                  {account.avatarUrl ? (
+                    <img
+                      src={account.avatarUrl}
+                      alt=""
+                      className="h-full w-full rounded-full object-cover"
+                    />
+                  ) : account.name.trim() ? (
                     [...account.name.trim()][0].toUpperCase()
                   ) : (
                     <User className="h-4 w-4" aria-hidden="true" />
@@ -217,6 +228,27 @@ export function Navbar({
                   </div>
 
                   <div className="py-1.5">
+                    {account.role === 'admin' && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleMenuClick('approvals')}
+                        className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-medium text-[#111827] transition-colors hover:bg-[#F0FDF4]"
+                      >
+                        <span className="flex items-center gap-3">
+                          <ShieldCheck className="h-4 w-4 text-[#15803D]" aria-hidden="true" />
+                          <span>Approvals</span>
+                        </span>
+                        {pendingApprovals > 0 && (
+                          <span
+                            aria-label={`${pendingApprovals} waiting`}
+                            className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#B45309] px-1.5 text-[11px] font-bold tabular-nums text-white"
+                          >
+                            {pendingApprovals}
+                          </span>
+                        )}
+                      </button>
+                    )}
                     <button
                       type="button"
                       role="menuitem"
@@ -259,6 +291,7 @@ export function Navbar({
                       </span>
                     </button>
 
+                    {account.role !== 'admin' && (
                     <button
                       type="button"
                       role="menuitem"
@@ -271,6 +304,7 @@ export function Navbar({
                       />
                       <span>Dashboard</span>
                     </button>
+                    )}
 
                     <button
                       type="button"
@@ -279,8 +313,20 @@ export function Navbar({
                       className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-medium text-[#111827] transition-colors hover:bg-[#F0FDF4]"
                     >
                       <User className="h-4 w-4 text-[#4B5563]" aria-hidden="true" />
-                      <span>Profile</span>
+                      <span>My Profile</span>
                     </button>
+
+                    {account.role === 'business' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleMenuClick('business')}
+                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-medium text-[#111827] transition-colors hover:bg-[#F0FDF4]"
+                    >
+                      <Building2 className="h-4 w-4 text-[#4B5563]" aria-hidden="true" />
+                      <span>Business Profile</span>
+                    </button>
+                    )}
                   </div>
 
                   <div className="my-1 h-px bg-[#E5E7EB]" role="separator" />

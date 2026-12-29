@@ -25,6 +25,8 @@ export interface PurchaseItem {
   /** It was bought in cartons, or sacks, of this many. */
   price_for?: number;
   is_loose?: boolean;
+  /** Without a time. Missing when it was not given. */
+  expires_on?: string;
 }
 
 export interface Purchase {
@@ -77,6 +79,7 @@ export interface NewPurchaseData {
     price: number;
     priceFor?: number;
     isTotal?: boolean;
+    expiresOn?: string;
   }[];
   isPaid: boolean;
 }
@@ -193,12 +196,15 @@ export async function savePurchase(purchase: NewPurchaseData) {
     p_bill_number: purchase.billNumber,
     p_bill_date: purchase.billDate,
     p_prices_with_gst: purchase.pricesWithGst,
-    p_items: purchase.items.map(({ variantId, quantity, price, priceFor = 1, isTotal }) => ({
-      variant_id: variantId,
-      quantity,
-      price,
-      ...(isTotal ? { is_total: true } : priceFor > 1 && { price_for: priceFor }),
-    })),
+    p_items: purchase.items.map(
+      ({ variantId, quantity, price, priceFor = 1, isTotal, expiresOn }) => ({
+        variant_id: variantId,
+        quantity,
+        price,
+        ...(isTotal ? { is_total: true } : priceFor > 1 && { price_for: priceFor }),
+        ...(expiresOn && { expires_on: expiresOn }),
+      })
+    ),
     p_is_paid: purchase.isPaid,
   });
   if (error) throw error;

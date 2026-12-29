@@ -3,6 +3,8 @@ import { Minus, Plus, Trash2 } from 'lucide-react';
 
 import { Product, ProductVariant } from '../types/inventory';
 import { BillLine, formatAmount } from '../utils/bill';
+import { ItemExpiry } from '../utils/expiry';
+import { formatKg } from '../utils/format';
 import { ItemPicker } from './ItemPicker';
 import { NumberBox } from './NumberBox';
 
@@ -10,6 +12,7 @@ interface BillItemsProps {
   products: Product[];
   variants: ProductVariant[];
   lines: BillLine[];
+  expiry: Map<string, ItemExpiry>;
   disabled: boolean;
   pickerRef: React.RefObject<HTMLInputElement | null>;
   onPick: (variant: ProductVariant) => void;
@@ -31,6 +34,7 @@ export const BillItems: React.FC<BillItemsProps> = ({
   products,
   variants,
   lines,
+  expiry,
   disabled,
   pickerRef,
   onPick,
@@ -75,6 +79,7 @@ export const BillItems: React.FC<BillItemsProps> = ({
             key={line.variant.id}
             line={line}
             number={index + 1}
+            expired={expiry.get(line.variant.id)?.expired ?? 0}
             disabled={disabled}
             onSetQuantity={onSetQuantity}
           />
@@ -131,8 +136,13 @@ export const BillItems: React.FC<BillItemsProps> = ({
 };
 
 const ItemRow: React.FC<
-  { line: BillLine; number: number } & Pick<BillItemsProps, 'disabled' | 'onSetQuantity'>
-> = ({ line, number, disabled, onSetQuantity }) => {
+  {
+    line: BillLine;
+    number: number;
+    /** How many of it in the shop have expired. */
+    expired: number;
+  } & Pick<BillItemsProps, 'disabled' | 'onSetQuantity'>
+> = ({ line, number, expired, disabled, onSetQuantity }) => {
   const { variant, product, item, discount, total } = line;
   const name = product?.name ?? 'Item';
   const isShort = item.quantity > variant.stock_quantity;
@@ -150,6 +160,12 @@ const ItemRow: React.FC<
         {isShort && (
           <p className="text-[11px] font-medium text-red-700">
             Only {variant.stock_quantity} in stock
+          </p>
+        )}
+        {expired > 0 && (
+          <p className="text-[11px] font-medium text-red-700">
+            {variant.is_loose ? formatKg(expired) : expired} in your shop{' '}
+            {expired === 1 ? 'has' : 'have'} expired. Check the date.
           </p>
         )}
       </div>

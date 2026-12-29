@@ -3,6 +3,7 @@ import {
   Banknote,
   Bike,
   BookOpen,
+  Building2,
   CalendarCheck,
   ChartLine,
   ClipboardList,
@@ -35,6 +36,7 @@ const NAV_ITEMS: { id: ActiveTab; label: string; Icon: typeof Package }[] = [
   { id: 'accounting', label: 'Accounting', Icon: BookOpen },
   { id: 'analytics', label: 'Analytics', Icon: ChartLine },
   { id: 'audit', label: 'Audit & Labels', Icon: ClipboardList },
+  { id: 'profile', label: 'Business Profile', Icon: Building2 },
 ];
 
 interface SidebarProps {

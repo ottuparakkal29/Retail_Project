@@ -1,14 +1,17 @@
 const MAX_SIDE = 1000;
 
 /** Shrinks a photo to a web-sized JPEG, so phone photos upload fast and stay under the limit. */
-export async function prepareProductImage(file: File): Promise<Blob> {
+export const prepareProductImage = (file: File) => prepareImage(file, MAX_SIDE);
+
+/** A JPEG with sides up to this many pixels, without the place and time a phone adds. */
+export async function prepareImage(file: File, maxSide: number): Promise<Blob> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
     throw new Error('This file could not be read as a photo. Use a JPG, PNG or WebP image.');
   }
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));

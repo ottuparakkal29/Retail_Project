@@ -14,6 +14,8 @@ export interface DraftLine {
   isTotal?: boolean;
   /** The shop's own carton item, when its line was changed to single packs. */
   boxId?: string;
+  /** Without a time. Empty or missing when it is not known. */
+  expiresOn?: string;
   /** The items of a scanned bill that are in this line. */
   scanned?: ScannedItem[];
 }
@@ -57,6 +59,7 @@ export interface NewItem extends ScannedItem {
   price: number;
   /** The price is for the whole quantity together. */
   isTotal?: boolean;
+  expiresOn?: string;
   /** As typed. */
   sellingPrice: string;
   /** Only for an item added by hand: its boxes as typed. */

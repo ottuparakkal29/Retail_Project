@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   Pencil,
@@ -22,10 +23,13 @@ import { bulkLot } from '../utils/bulk';
 import { formatKg, formatRupees, getStockStatus } from '../utils/format';
 import { calculateItemGst } from '../utils/gst';
 import { marginOf, profitOn } from '../utils/profit';
-import { ShopType } from '../api';
+import { ShopType, StockChange } from '../api';
+import { ExpiryLot } from '../expiryApi';
+import { expiryByItem, expiryText, SOON_DAYS } from '../utils/expiry';
 import { CodesDialog } from './CodesDialog';
 import { DeleteProductsModal } from './DeleteProductsModal';
 import { EditableNumber } from './EditableNumber';
+import { ExpiryDialog } from './ExpiryDialog';
 import { ProductGst } from './ProductGst';
 import { ProductThumbnail } from './ProductThumbnail';
 import { StockStatusLabel } from './StockStatusLabel';
@@ -43,6 +47,8 @@ interface InventoryDashboardProps {
   hsnCodes: HsnCode[];
   shopType: ShopType;
   onCodesSaved: (variant: ProductVariant) => void;
+  expiryLots: ExpiryLot[];
+  onExpiryChanged: (change: StockChange | null) => Promise<void>;
   onDeleteProducts: (productIds: string[]) => Promise<boolean>;
   onOpenPrintModal: (items: PrintableLabelItem[]) => void;
   onNavigateCreate: () => void;
@@ -61,6 +67,8 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   hsnCodes,
   shopType,
   onCodesSaved,
+  expiryLots,
+  onExpiryChanged,
   onDeleteProducts,
   onOpenPrintModal,
   onNavigateCreate,
@@ -68,6 +76,11 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   const [codesVariantId, setCodesVariantId] = useState('');
   const codesVariant = variants.find((v) => v.id === codesVariantId);
   const closeCodes = useCallback(() => setCodesVariantId(''), []);
+  const [expiryVariantId, setExpiryVariantId] = useState('');
+  const expiryVariant = variants.find((v) => v.id === expiryVariantId);
+  const closeExpiry = useCallback(() => setExpiryVariantId(''), []);
+  const [expiringOnly, setExpiringOnly] = useState(false);
+  const expiry = useMemo(() => expiryByItem(expiryLots), [expiryLots]);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
@@ -97,6 +110,9 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
   }, [variants]);
 
   const missingGstCount = products.filter((p) => p.gst_rate === null).length;
+  const dated = variants.flatMap((v) => expiry.get(v.id) ?? []);
+  const expiredCount = dated.filter(({ expired }) => expired > 0).length;
+  const soonCount = dated.filter(({ soon }) => soon > 0).length;
   const missingCostCount = variants.filter((v) => !v.cost_rupees).length;
 
   const metrics = useMemo(() => {
@@ -137,7 +153,9 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
             v.sku.toLowerCase().includes(q) ||
             v.barcode_value.toLowerCase().includes(q) ||
             !!v.carton_barcode?.includes(q);
-          return statusOk && textOk && !(missingCostOnly && v.cost_rupees);
+          const dates = expiry.get(v.id);
+          const expiryOk = !expiringOnly || !!(dates?.expired || dates?.soon);
+          return statusOk && textOk && expiryOk && !(missingCostOnly && v.cost_rupees);
         });
 
         const categoryOk = categoryFilter === 'ALL' || product.category === categoryFilter;
@@ -148,7 +166,7 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
         return { product, variants: matchingVariants, allVariants: allProductVariants };
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-  }, [products, variantsByProduct, searchQuery, categoryFilter, statusFilter, missingGstOnly, missingCostOnly]);
+  }, [products, variantsByProduct, searchQuery, categoryFilter, statusFilter, missingGstOnly, missingCostOnly, expiringOnly, expiry]);
 
   // Only what is on screen counts, so a filter never hides something about to be deleted.
   const selectedProducts = filteredProducts
@@ -213,6 +231,7 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
     setStatusFilter('ALL');
     setMissingGstOnly(false);
     setMissingCostOnly(false);
+    setExpiringOnly(false);
   };
 
   const hasActiveFilters =
@@ -220,7 +239,8 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
     categoryFilter !== 'ALL' ||
     statusFilter !== 'ALL' ||
     missingGstOnly ||
-    missingCostOnly;
+    missingCostOnly ||
+    expiringOnly;
 
   return (
     <div className="space-y-6">
@@ -279,6 +299,37 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
           <p className="mt-0.5 text-xs text-slate-500">Low stock / Out of stock</p>
         </div>
       </div>
+
+      {(expiredCount > 0 || soonCount > 0 || expiringOnly) && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border px-5 py-3 text-sm ${
+            expiredCount > 0
+              ? 'border-red-200 bg-red-50 text-red-900'
+              : 'border-amber-200 bg-amber-50 text-amber-900'
+          }`}
+        >
+          <span className="flex min-w-0 items-start gap-2">
+            <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {[
+                expiredCount > 0 &&
+                  `${expiredCount} ${expiredCount === 1 ? 'item has' : 'items have'} expired stock`,
+                soonCount > 0 &&
+                  `${soonCount} ${soonCount === 1 ? 'item expires' : 'items expire'} in the next ${SOON_DAYS} days`,
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'Nothing expires soon.'}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setExpiringOnly((only) => !only)}
+            className="font-semibold underline underline-offset-2"
+          >
+            {expiringOnly ? 'Show all items' : 'Show only these'}
+          </button>
+        </div>
+      )}
 
       {(missingGstCount > 0 || missingGstOnly) && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
@@ -604,6 +655,7 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                               ? profitOn(variant.price_rupees, variant.cost_rupees, product.gst_rate)
                               : null;
 
+                            const dates = expiry.get(variant.id);
                             const isRestocking = restockingVariantId === variant.id;
 
                             return (
@@ -753,6 +805,26 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                 </td>
                                 <td className="py-2.5 px-2 whitespace-nowrap">
                                   <StockStatusLabel status={status} />
+                                  {(dates || variant.stock_quantity > 0) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpiryVariantId(variant.id)}
+                                      aria-label={`Expiry dates of ${variant.label}`}
+                                      className={`mt-1 block w-[72px] whitespace-normal rounded px-0.5 text-left text-[11px] font-medium leading-tight tabular-nums underline-offset-2 hover:underline ${
+                                        dates?.expired
+                                          ? 'text-red-700'
+                                          : dates?.soon
+                                            ? 'text-amber-800'
+                                            : 'text-slate-500'
+                                      }`}
+                                    >
+                                      {dates?.expired
+                                        ? `${dates.expired}${variant.is_loose ? ' kg' : ''} expired`
+                                        : dates
+                                          ? expiryText(dates.lots[0].expires_on)
+                                          : 'Add expiry'}
+                                    </button>
+                                  )}
                                 </td>
                                 <td className="py-2.5 pl-2 pr-5 text-right whitespace-nowrap">
                                   {isRestocking ? (
@@ -833,6 +905,16 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
           shopType={shopType}
           onClose={closeCodes}
           onSaved={onCodesSaved}
+        />
+      )}
+
+      {expiryVariant && (
+        <ExpiryDialog
+          productName={products.find((p) => p.id === expiryVariant.product_id)?.name ?? 'Item'}
+          variant={expiryVariant}
+          lots={expiry.get(expiryVariant.id)?.lots ?? []}
+          onClose={closeExpiry}
+          onChanged={onExpiryChanged}
         />
       )}
 

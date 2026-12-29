@@ -29,6 +29,7 @@ import { CameraScanner } from '../CameraScanner';
 import { ItemPicker } from '../ItemPicker';
 import { count } from '../team/styles';
 import { CartonChoice, InsideField } from './CartonChoice';
+import { ExpiryField } from './ExpiryField';
 import {
   DraftLine,
   emptyDraft,
@@ -48,6 +49,7 @@ import {
   putLine,
   stockItem,
   withCreatedItems,
+  withExpiry,
 } from './scannedBill';
 
 interface NewPurchaseProps {
@@ -249,6 +251,12 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
     ].find(({ packs }) => packs > MAX_PACKS);
     if (tooMany)
       return `One item can have up to ${MAX_PACKS.toLocaleString('en-IN')} packs on a bill. Check the quantity of ${tooMany.name}.`;
+    const isEarly = (expiresOn?: string) => !!expiresOn && expiresOn < draft.billDate;
+    const early =
+      lines.find(({ line }) => isEarly(line.expiresOn))?.product?.name ??
+      draft.newItems.find((item) => isEarly(item.expiresOn))?.name;
+    if (early !== undefined)
+      return `The expiry date of ${early || 'the new item'} is before the bill date. Check it.`;
     for (const { item, barcode } of newItems) {
       if (item.name.trim().length < 2) return `Type the name of the new item ${item.barcode}.`;
       if (!(item.weightValue > 0)) return `Enter the size of ${item.name}.`;
@@ -315,6 +323,7 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
           price: Number(line.price),
           priceFor: sizeIn(line),
           isTotal: line.isTotal,
+          expiresOn: line.expiresOn,
         })),
       });
       const links = bought.flatMap(({ variantId, scanned = [] }) =>
@@ -577,12 +586,16 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
                         disabled={saving}
                         onChange={() =>
                           change((prev) => ({
-                            lines: putLine(
-                              prev.lines.filter((other) => other.variantId !== variant.id),
+                            lines: withExpiry(
+                              putLine(
+                                prev.lines.filter((other) => other.variantId !== variant.id),
+                                line.boxId!,
+                                Number(line.quantity),
+                                Number(line.price),
+                                line.scanned ?? []
+                              ),
                               line.boxId!,
-                              Number(line.quantity),
-                              Number(line.price),
-                              line.scanned ?? []
+                              line.expiresOn
                             ),
                           }))
                         }
@@ -633,6 +646,12 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
                           : `: ${packs.toLocaleString('en-IN')} single packs go into your stock.`}
                       </p>
                     )}
+                    <ExpiryField
+                      name={`${name} ${variant.label}`}
+                      value={line.expiresOn}
+                      disabled={saving}
+                      onChange={(expiresOn) => changeLine(variant.id, { expiresOn })}
+                    />
                     {line.scanned?.map((item) => (
                       <OnBill
                         key={item.sellerVariantId ?? item.name}
