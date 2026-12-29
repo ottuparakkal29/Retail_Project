@@ -522,11 +522,13 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
               const totalStock = allVariants.reduce((sum, v) => sum + v.stock_quantity, 0);
               const lowInGroup = allVariants.filter((v) => getStockStatus(v) === 'LOW_STOCK').length;
               const outInGroup = allVariants.filter((v) => getStockStatus(v) === 'OUT_OF_STOCK').length;
-              const prices = allVariants.map((v) => v.price_rupees);
+              const prices = allVariants.flatMap((v) => v.price_rupees || []);
               const minPrice = prices.length ? Math.min(...prices) : 0;
               const maxPrice = prices.length ? Math.max(...prices) : 0;
               const priceRange =
-                minPrice === maxPrice
+                maxPrice === 0
+                  ? 'No price yet'
+                  : minPrice === maxPrice
                   ? formatRupees(minPrice)
                   : `${formatRupees(minPrice)} – ${formatRupees(maxPrice)}`;
 
@@ -651,7 +653,7 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                     gstRate: product.gst_rate,
                                   });
 
-                            const earned = variant.cost_rupees
+                            const earned = variant.cost_rupees && variant.price_rupees > 0
                               ? profitOn(variant.price_rupees, variant.cost_rupees, product.gst_rate)
                               : null;
 
@@ -713,9 +715,11 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                 <td className="py-2.5 px-2 text-right font-mono text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
                                   <EditableNumber
                                     value={variant.base_price_rupees ?? variant.price_rupees}
-                                    display={formatRupees(
-                                      variant.base_price_rupees ?? variant.price_rupees
-                                    )}
+                                    display={
+                                      variant.price_rupees > 0
+                                        ? formatRupees(variant.base_price_rupees ?? variant.price_rupees)
+                                        : 'No price yet'
+                                    }
                                     label={`price for ${variant.label}`}
                                     prefix="₹"
                                     decimals={2}
@@ -724,7 +728,9 @@ export const InventoryDashboard: React.FC<InventoryDashboardProps> = ({
                                     onSave={(price) => onSetPrice(variant.id, price)}
                                   />
                                   <p className="px-1.5 font-sans text-xs font-normal text-slate-500">
-                                    {variant.base_price_rupees
+                                    {variant.price_rupees === 0
+                                      ? 'Set it in Repacking'
+                                      : variant.base_price_rupees
                                       ? `Customer pays ${formatRupees(variant.price_rupees)}`
                                       : 'With GST'}
                                   </p>

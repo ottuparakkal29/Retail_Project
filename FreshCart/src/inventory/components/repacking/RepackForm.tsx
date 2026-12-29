@@ -1,13 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PackageCheck, PackagePlus, Printer, Unlink } from 'lucide-react';
 
-import { errorCode, errorMessage, StockChange } from '../../api';
-import { Repack, repackStock } from '../../repackApi';
-import { Product, ProductVariant } from '../../types/inventory';
+import { errorCode, errorMessage, setPrice, StockChange } from '../../api';
+import { NewRepack, Repack, repackStock } from '../../repackApi';
+import { Product, ProductVariant, ToastMessage } from '../../types/inventory';
 import { formatKg, formatRupees } from '../../utils/format';
-import { addDays, packKg } from '../../utils/repack';
+import { addDays, packKg, priceToSave } from '../../utils/repack';
 import { today } from '../purchases/draft';
 import { CARD, count, GREEN, INPUT, LABEL, PLAIN } from '../team/styles';
+import { PackSizeStart } from './PackDialog';
 import { ProfitHelper } from './ProfitHelper';
 
 interface RepackFormProps {
@@ -16,11 +17,12 @@ interface RepackFormProps {
   packs: { variant: ProductVariant; product: Product }[];
   /** The GST rate of packed goods, for sizes the shop does not make yet. */
   packedRate: number;
-  onAddPacks: () => void;
+  onAddPacks: (start?: PackSizeStart) => void;
   onUnlink: (variant: ProductVariant) => Promise<void>;
   onRefresh: () => Promise<unknown>;
   onStockChanged: (changes: StockChange[]) => void;
   onRepacked: (repack: Repack) => void;
+  onToast: (toast: Omit<ToastMessage, 'id'>) => void;
   onPrint: (repack: Repack) => void;
 }
 
@@ -35,6 +37,7 @@ export const RepackForm: React.FC<RepackFormProps> = ({
   onRefresh,
   onStockChanged,
   onRepacked,
+  onToast,
   onPrint,
 }) => {
   // The same for every try, so a second press cannot pack the goods twice.
@@ -49,7 +52,7 @@ export const RepackForm: React.FC<RepackFormProps> = ({
   const [saving, setSaving] = useState(false);
   // State updates too late to stop a second click in the same moment; a ref does not.
   const savingRef = useRef(false);
-  const formRef = useRef<HTMLFormElement>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
   const [done, setDone] = useState<Repack | null>(null);
 
   const lines = packs.map(({ variant, product }) => {
@@ -72,29 +75,29 @@ export const RepackForm: React.FC<RepackFormProps> = ({
     setDone(null);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (savingRef.current) return;
-    if (made.length === 0) return setProblem('Enter how many packs you made.');
-    if (left < 0)
-      return setProblem(
-        `These packs need ${formatKg(used)}, but only ${formatKg(available)} is left.`
-      );
-    if (!packedOn || packedOn > today())
-      return setProblem('The packing date cannot be after today.');
-    if (expiresOn && expiresOn <= packedOn)
-      return setProblem('The best-before date must be after the packing date.');
+  // The stickers are offered where the user looks, also when the button further down was pressed.
+  useEffect(() => {
+    if (done) doneRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [done]);
+
+  /** Moves the stock and saves the prices. Resolves to an error message, or an empty text. */
+  const pack = async (items: NewRepack['items'], bestBefore: string): Promise<string> => {
+    if (savingRef.current) return '';
+    if (!packedOn || packedOn > today()) return 'The packing date cannot be after today.';
+    if (bestBefore && bestBefore <= packedOn)
+      return 'The best-before date must be after the packing date.';
     savingRef.current = true;
     setSaving(true);
     setProblem('');
+    setDone(null);
     try {
       const { repack, changes } = await repackStock({
         requestId,
         looseId: loose.id,
-        items: made.map(({ variant, quantity }) => ({ variantId: variant.id, quantity })),
+        items,
         batchNumber: batchNumber.trim(),
         packedOn,
-        expiresOn,
+        expiresOn: bestBefore,
       });
       onStockChanged(changes);
       // Saved by an earlier try whose answer got lost, so the new stock is not in this one.
@@ -105,24 +108,77 @@ export const RepackForm: React.FC<RepackFormProps> = ({
       setCounts({});
       setBatchNumber('');
       setTypedExpiry(null);
+      return '';
     } catch (error) {
-      setProblem(errorMessage(error));
       // What was on screen was out of date.
       if (['INSUFFICIENT_STOCK', 'NOT_FOUND'].includes(errorCode(error) ?? ''))
         onRefresh().catch(() => {});
+      return errorMessage(error);
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
   };
 
+  /** From "What earns more?": the price typed there becomes the price of the pack. */
+  const handlePackNow = (variantId: string, quantity: number, price: number) => {
+    const item = packs.find(({ variant }) => variant.id === variantId);
+    if (!item) return Promise.resolve('');
+    const days = item.variant.shelf_life_days;
+    return pack(
+      [{ variantId, quantity, price: priceToSave(item.product, price) }],
+      typedExpiry ?? (packedOn && days ? addDays(packedOn, days) : '')
+    );
+  };
+
+  const handleSellLoose = async (price: number): Promise<string> => {
+    if (savingRef.current) return '';
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await setPrice(loose.id, priceToSave(looseProduct, price));
+      // Already saved: a failed refresh is no reason to report an error.
+      await onRefresh().catch(() => {});
+      onToast({
+        type: 'success',
+        title: 'Selling price saved',
+        description: `Customers now pay ${formatRupees(price)} for 1 kg of ${looseProduct.name}.`,
+      });
+      return '';
+    } catch (error) {
+      return errorMessage(error);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingRef.current) return;
+    if (made.length === 0) return setProblem('Enter how many packs you made.');
+    if (left < 0)
+      return setProblem(
+        `These packs need ${formatKg(used)}, but only ${formatKg(available)} is left.`
+      );
+    setProblem(
+      await pack(
+        made.map(({ variant, quantity }) => ({ variantId: variant.id, quantity })),
+        expiresOn
+      )
+    );
+  };
+
   const packCount = (repack: Repack) =>
     repack.items.reduce((sum, { quantity }) => sum + quantity, 0);
+
+  /** One print holds up to 500 of each pack. */
+  const stickerCount = (repack: Repack) =>
+    repack.items.reduce((sum, { quantity }) => sum + Math.min(quantity, 500), 0);
 
   return (
     <div className="min-w-0 space-y-5">
       <form
-        ref={formRef}
         noValidate
         aria-label={`Repack ${looseProduct.name}`}
         onSubmit={(e) => void handleSubmit(e)}
@@ -138,7 +194,7 @@ export const RepackForm: React.FC<RepackFormProps> = ({
               {loose.cost_rupees ? `, bought at ${formatRupees(loose.cost_rupees)} a kg` : ''}
             </p>
           </div>
-          <button type="button" disabled={saving} onClick={onAddPacks} className={PLAIN}>
+          <button type="button" disabled={saving} onClick={() => onAddPacks()} className={PLAIN}>
             <PackagePlus className="h-4 w-4" aria-hidden="true" />
             Add pack size
           </button>
@@ -160,8 +216,11 @@ export const RepackForm: React.FC<RepackFormProps> = ({
                         {variant.label}
                       </p>
                       <p className="break-words text-xs tabular-nums text-slate-600">
-                        {product.name} · MRP {formatRupees(variant.price_rupees)} ·{' '}
-                        {variant.stock_quantity} in stock
+                        {product.name} ·{' '}
+                        {variant.price_rupees > 0
+                          ? `MRP ${formatRupees(variant.price_rupees)}`
+                          : 'No price yet'}{' '}
+                        · {variant.stock_quantity} in stock
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -279,9 +338,10 @@ export const RepackForm: React.FC<RepackFormProps> = ({
         )}
         {done && (
           <div
+            ref={doneRef}
             role="status"
             aria-label="Repacked"
-            className="animate-rise-in mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3"
+            className="animate-rise-in mt-4 scroll-my-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3"
           >
             <p className="min-w-0 flex-1 basis-52 text-sm tabular-nums text-[#14532D]">
               <strong className="font-semibold">{count(packCount(done), 'pack')} made</strong> from{' '}
@@ -289,7 +349,7 @@ export const RepackForm: React.FC<RepackFormProps> = ({
             </p>
             <button type="button" onClick={() => onPrint(done)} className={GREEN}>
               <Printer className="h-4 w-4" aria-hidden="true" />
-              Print {count(packCount(done), 'Sticker')}
+              Print {count(stickerCount(done), 'Barcode Sticker')}
             </button>
           </div>
         )}
@@ -300,12 +360,9 @@ export const RepackForm: React.FC<RepackFormProps> = ({
         packs={packs}
         packedRate={packedRate}
         onAddPacks={onAddPacks}
-        onUse={(variantId, quantity) => {
-          if (savingRef.current) return;
-          setCounts({ [variantId]: String(quantity) });
-          change();
-          formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }}
+        saving={saving}
+        onPack={handlePackNow}
+        onSellLoose={handleSellLoose}
       />
     </div>
   );

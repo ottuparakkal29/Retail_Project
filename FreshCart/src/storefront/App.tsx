@@ -12,6 +12,8 @@ import {
 import { loadBusinesses } from '@/account/businessApi';
 import { BUSINESS_PROFILE_URL } from '@/inventory/utils/device';
 import { customerStatus, formatOrderTime, loadCustomerOrders, Order, watchOrders } from '@/lib/orders';
+import { formatRupees } from '@/inventory/utils/format';
+import { customerReturnStatus, loadMyReturns, MyReturns } from '@/lib/returns';
 import {
   CartItem,
   Catalog,
@@ -40,6 +42,7 @@ const EMPTY_CATALOG: Catalog = { products: [], shops: [] };
 /** Every shop has its own cart, saved as this name with the shop's id. */
 const CART_STORAGE_KEY = 'freshcart_cart_v1';
 const READ_UPDATES_KEY = 'freshcart_read_updates_v1';
+const NO_RETURNS: MyReturns = { returns: [], until: {} };
 
 type SortOption = 'featured' | 'price-asc' | 'price-desc';
 
@@ -127,6 +130,7 @@ export default function App({
   // The customer's orders, and which order updates have been read
   const addressBook = useAddressBook(account);
   const [orders, setOrders] = useState<Order[] | null>(null);
+  const [returns, setReturns] = useState<MyReturns>(NO_RETURNS);
   const [readUpdates, setReadUpdates] = useState<string[]>(loadReadUpdates);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -168,9 +172,12 @@ export default function App({
   const accountId = account.id;
   const refreshOrders = useCallback(async () => {
     try {
-      setOrders(await loadCustomerOrders(accountId));
+      const loaded = await loadCustomerOrders(accountId);
+      setOrders(loaded);
+      // Only something that has arrived can be returned.
+      if (loaded.some((order) => order.status === 'delivered')) setReturns(await loadMyReturns());
     } catch {
-      // Keeps showing the orders that already loaded; the next check tries again.
+      // Keeps showing what already loaded; the next check tries again.
     }
   }, [accountId]);
 
@@ -379,8 +386,21 @@ export default function App({
     void refreshCatalog();
   }
 
-  // One notification per order, for its latest step.
-  const notifications: NotificationItem[] = (orders ?? [])
+  // One notification per return and per order, for its latest step.
+  const returnNews: NotificationItem[] = returns.returns
+    .filter((item) => item.status !== 'requested' && item.status !== 'cancelled')
+    .map((item) => {
+      const id = `${item.id}:${item.status}`;
+      const { label, detail } = customerReturnStatus(item, formatRupees);
+      return {
+        id,
+        title: `${label} · ${item.return_number}`,
+        message: detail,
+        timeAgo: formatOrderTime(item.step_times[item.status] ?? ''),
+        read: readUpdates.includes(id),
+      };
+    });
+  const orderNews: NotificationItem[] = (orders ?? [])
     .filter((order) => order.status !== 'pending' && order.status !== 'cancelled')
     .map((order) => {
       const id = `${order.id}:${order.status}`;
@@ -393,6 +413,7 @@ export default function App({
         read: readUpdates.includes(id),
       };
     });
+  const notifications = [...returnNews, ...orderNews];
 
   const shopOf = useCallback(
     (product: Product) => shop ?? catalog.shops.find(({ id }) => id === product.shopId),
@@ -851,6 +872,7 @@ export default function App({
       {ordersOpen && (
         <MyOrdersPage
           orders={orders}
+          returns={returns}
           catalog={catalog}
           shopName={shop?.name ?? ''}
           onChanged={refreshOrders}

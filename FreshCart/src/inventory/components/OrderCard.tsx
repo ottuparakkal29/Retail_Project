@@ -266,13 +266,23 @@ export const OrderCard: React.FC<OrderCardProps> = ({
 };
 
 /** Who takes the order. One press sends it. */
-const AssignForm: React.FC<{
+export const AssignForm: React.FC<{
+  title?: string;
+  /** When the shop goes itself. */
+  shopChoice?: { name: string; detail: string };
   team: DeliveryPerson[];
   /** Who has it now; undefined when it has not been sent yet. */
   current?: string | null;
   saving: boolean;
   onAssign: (staffId: string | null) => void;
-}> = ({ team, current, saving, onAssign }) => {
+}> = ({
+  title = 'Who delivers it?',
+  shopChoice = { name: 'My shop delivers it', detail: 'No live map for the customer' },
+  team,
+  current,
+  saving,
+  onAssign,
+}) => {
   const choices = [
     ...team.map(({ id, name, open_orders, online }) => ({
       id: id as string | null,
@@ -286,18 +296,17 @@ const AssignForm: React.FC<{
     })),
     {
       id: null,
-      name: 'My shop delivers it',
-      detail: 'No live map for the customer',
+      ...shopChoice,
       offline: false,
     },
   ];
   return (
     <div
       role="group"
-      aria-label="Who delivers it"
+      aria-label={title.slice(0, -1)}
       className="border-t border-slate-200 bg-slate-50 px-4 py-4 sm:px-5"
     >
-      <p className="text-sm font-medium text-slate-700">Who delivers it?</p>
+      <p className="text-sm font-medium text-slate-700">{title}</p>
       <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         {choices.map(({ id, name, detail, offline }) => (
           <button
@@ -316,7 +325,7 @@ const AssignForm: React.FC<{
   );
 };
 
-const SlideOpen: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+export const SlideOpen: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none starting:grid-rows-[0fr] starting:opacity-0">
     <div className="min-h-0 overflow-clip">{children}</div>
   </div>
@@ -453,12 +462,22 @@ const Details: React.FC<Pick<OrderCardProps, 'order' | 'stock'>> = ({ order, sto
   );
 };
 
-const CodeForm: React.FC<{
+export const CodeForm: React.FC<{
+  label?: string;
+  button?: string;
+  help?: string;
   saving: boolean;
   /** Resolves to an error message, or null when saved. */
   onConfirm: (code: string) => Promise<string | null>;
   onBack: () => void;
-}> = ({ saving, onConfirm, onBack }) => {
+}> = ({
+  label = 'Customer’s 4-digit delivery code',
+  button = 'Delivered, cash received',
+  help = 'The customer sees the code in My Orders. Ask for it at the door.',
+  saving,
+  onConfirm,
+  onBack,
+}) => {
   const [code, setCode] = useState('');
   const [problem, setProblem] = useState('');
   return (
@@ -473,7 +492,7 @@ const CodeForm: React.FC<{
       }}
     >
       <label className="block w-fit text-sm font-medium text-slate-700">
-        Customer’s 4-digit delivery code
+        {label}
         <span className="mt-1.5 flex flex-wrap gap-3">
           <input
             type="text"
@@ -489,7 +508,7 @@ const CodeForm: React.FC<{
             className={`${INPUT} w-24 text-center font-mono tracking-widest`}
           />
           <button type="submit" disabled={saving} className={GREEN_BUTTON}>
-            {saving ? 'Saving…' : 'Delivered, cash received'}
+            {saving ? 'Saving…' : button}
           </button>
           <button type="button" disabled={saving} onClick={onBack} className={PLAIN_BUTTON}>
             Go back
@@ -501,9 +520,7 @@ const CodeForm: React.FC<{
           {problem}
         </p>
       )}
-      <p className="mt-2 text-[13px] text-slate-600">
-        The customer sees the code in My Orders. Ask for it at the door.
-      </p>
+      <p className="mt-2 text-[13px] text-slate-600">{help}</p>
     </form>
   );
 };

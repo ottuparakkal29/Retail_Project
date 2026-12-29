@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, KeyRound, MapPin, Navigation, Phone, Store } from 'lucide-react';
+import { ChevronDown, KeyRound, MapPin, Navigation, Phone, RotateCcw, Store } from 'lucide-react';
 
 import { errorMessage } from '@/inventory/api';
 import { GstSummary } from '@/inventory/components/GstSummary';
@@ -16,11 +16,15 @@ import {
   setOrderStatus,
   slotText,
 } from '@/lib/orders';
+import { MyReturns, unitsLeft } from '@/lib/returns';
 
 import { formatRupees } from '../data/mockStoreData';
+import { ReturnDialog } from './returns/ReturnDialog';
+import { ReturnPanel } from './returns/ReturnPanel';
 
 interface MyOrderCardProps {
   order: Order;
+  returns: MyReturns;
   /** By pack size id. */
   photos: Map<string, string | undefined>;
   onChanged: () => Promise<void>;
@@ -31,7 +35,7 @@ interface MyOrderCardProps {
 const PLAIN_BUTTON =
   'inline-flex grow items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60 sm:grow-0';
 
-export function MyOrderCard({ order, photos, onChanged, onTrack }: MyOrderCardProps) {
+export function MyOrderCard({ order, returns, photos, onChanged, onTrack }: MyOrderCardProps) {
   const isOpen = isOpenOrder(order);
   const isPickup = order.fulfillment_type === 'pickup';
   const [showDetails, setShowDetails] = useState(isOpen);
@@ -45,6 +49,12 @@ export function MyOrderCard({ order, photos, onChanged, onTrack }: MyOrderCardPr
   const slot = slotText(order);
   const shop = order.business_profiles;
   const itemCount = order.order_items.length;
+  const orderReturns = returns.returns.filter((item) => item.order_id === order.id);
+  const until = returns.until[order.id];
+  const canReturn =
+    !!until && [...unitsLeft(order, returns.returns).values()].some((units) => units > 0);
+  const [returning, setReturning] = useState(false);
+  const closeReturn = () => setReturning(false);
 
   async function handleCancel() {
     setSaving(true);
@@ -160,6 +170,34 @@ export function MyOrderCard({ order, photos, onChanged, onTrack }: MyOrderCardPr
             ))}
           </p>
         </div>
+      )}
+
+      {orderReturns.map((item) => (
+        <ReturnPanel key={item.id} item={item} onChanged={onChanged} />
+      ))}
+      {canReturn && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t border-slate-200 px-4 py-3.5 sm:px-5">
+          <button
+            type="button"
+            onClick={() => setReturning(true)}
+            className="inline-flex grow items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-emerald-600 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 sm:grow-0"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            Return or replace
+          </button>
+          <span className="text-[13px] text-slate-600">
+            Something wrong? You can ask until {formatTimestamp(until)}.
+          </span>
+        </div>
+      )}
+      {returning && (
+        <ReturnDialog
+          order={order}
+          returns={returns.returns}
+          photos={photos}
+          onClose={closeReturn}
+          onSent={() => void onChanged()}
+        />
       )}
 
       {/* The row grows from 0 to the height of its content, which makes it slide. */}

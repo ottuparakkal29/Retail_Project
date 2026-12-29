@@ -54,7 +54,7 @@ const spoken = (metres: number) =>
     : `${(metres / 1000).toFixed(1)} kilometres`;
 
 interface DirectionsPageProps {
-  order: DeliveryOrder;
+  order: Pick<DeliveryOrder, 'customer_name' | 'address' | 'picked_up_at'>;
   shopName: string;
   shop: Place | null;
   home: Place | null;

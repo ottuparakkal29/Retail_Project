@@ -14,7 +14,7 @@ import { formatKg } from '../../utils/format';
 import { packedCode, shortDate } from '../../utils/repack';
 import { CARD, GREEN, PLAIN } from '../team/styles';
 import { CreateProduct, LooseDialog } from './LooseDialog';
-import { PackDialog } from './PackDialog';
+import { PackDialog, PackSizeStart } from './PackDialog';
 import { RepackForm } from './RepackForm';
 
 interface RepackingViewProps {
@@ -45,6 +45,7 @@ export const RepackingView: React.FC<RepackingViewProps> = ({
 }) => {
   const [chosenId, setChosenId] = useState('');
   const [dialog, setDialog] = useState<'loose' | 'packs' | null>(null);
+  const [startSize, setStartSize] = useState<PackSizeStart>();
   // null until it has loaded.
   const [repacks, setRepacks] = useState<Repack[] | null>(null);
   const [problem, setProblem] = useState('');
@@ -120,7 +121,7 @@ export const RepackingView: React.FC<RepackingViewProps> = ({
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Repacking</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Turn sacks of loose goods into your own packs, with barcode stickers.
+            Set your selling prices and turn loose goods into packs, with barcode stickers.
           </p>
         </div>
         {chosen && (
@@ -198,7 +199,10 @@ export const RepackingView: React.FC<RepackingViewProps> = ({
               chosen.product.gst_rate ??
               0
             }
-            onAddPacks={() => setDialog('packs')}
+            onAddPacks={(start) => {
+              setStartSize(start);
+              setDialog('packs');
+            }}
             onUnlink={handleUnlink}
             onRefresh={onRefresh}
             onStockChanged={onStockChanged}
@@ -208,6 +212,7 @@ export const RepackingView: React.FC<RepackingViewProps> = ({
               setRepacks((prev) => [repack, ...(prev ?? []).filter(({ id }) => id !== repack.id)]);
               void refreshRepacks();
             }}
+            onToast={onToast}
             onPrint={(repack) => onOpenPrintModal(stickersOf(repack))}
           />
         </div>
@@ -285,6 +290,7 @@ export const RepackingView: React.FC<RepackingViewProps> = ({
       )}
       {dialog === 'packs' && chosen && (
         <PackDialog
+          start={startSize}
           loose={chosen.variant}
           looseProduct={chosen.product}
           products={products}

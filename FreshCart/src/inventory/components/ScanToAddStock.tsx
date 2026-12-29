@@ -150,7 +150,9 @@ export const ScanToAddStock: React.FC<ScanToAddStockProps> = ({
           <div className="min-w-0 flex-1 basis-48">
             <p className="text-sm font-semibold text-slate-900">{product?.name}</p>
             <p className="text-xs text-slate-600">
-              {variant.label} · {formatRupees(variant.price_rupees)} · {variant.stock_quantity} in
+              {variant.label} ·{' '}
+              {variant.price_rupees > 0 ? formatRupees(variant.price_rupees) : 'No price yet'} ·{' '}
+              {variant.stock_quantity} in
               stock now
               {isBox && ` · ${variant.pack_quantity} units inside`}
             </p>

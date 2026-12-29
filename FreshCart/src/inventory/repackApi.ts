@@ -28,7 +28,8 @@ export interface NewRepack {
   /** The same for every try, so goods are packed only once. */
   requestId: string;
   looseId: string;
-  items: { variantId: string; quantity: number }[];
+  /** A price is saved as the pack's own; without one it keeps the price it has. */
+  items: { variantId: string; quantity: number; price?: number }[];
   /** Empty for the next free one. */
   batchNumber: string;
   packedOn: string;
@@ -50,12 +51,16 @@ export async function loadRepacks(businessId: string): Promise<Repack[]> {
   return data;
 }
 
-/** Takes the loose kg out of stock and puts the packs in, or does nothing at all. */
+/** Takes the loose kg out of stock, puts the packs in and saves their prices, or does nothing. */
 export async function repackStock(repack: NewRepack) {
   const { data, error } = await supabase.rpc('repack_bulk_stock', {
     p_request_id: repack.requestId,
     p_loose_id: repack.looseId,
-    p_items: repack.items.map(({ variantId, quantity }) => ({ variant_id: variantId, quantity })),
+    p_items: repack.items.map(({ variantId, quantity, price }) => ({
+      variant_id: variantId,
+      quantity,
+      price,
+    })),
     p_batch_number: repack.batchNumber,
     p_packed_on: repack.packedOn,
     p_expires_on: repack.expiresOn || null,

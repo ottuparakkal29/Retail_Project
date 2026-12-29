@@ -100,19 +100,26 @@ function fromSale(sale: Sale): Transaction {
   };
 }
 
-function fromRefund(sale: Sale, refund: Refund): Transaction {
+/** What a refund has in common, whether it is of a bill or of an online order. */
+function fromRefund(
+  refund: Refund,
+  customer: { customer_name?: string | null; customer_phone?: string | null },
+  fallbackName: string,
+  stage: string
+): Transaction {
+  const deliveryCharges = refund.charges_rupees ?? 0;
   return {
     id: refund.id,
     reference: refund.refund_number,
-    customerName: sale.customer_name ?? 'Walk-in customer',
-    customerPhone: sale.customer_phone,
+    customerName: customer.customer_name ?? fallbackName,
+    customerPhone: customer.customer_phone ?? null,
     channel: 'Refund',
     date: new Date(refund.created_at),
     paymentMethod: BILL_PAYMENTS[refund.payment_method],
     isPaid: true,
     credit: refund.credit_rupees ?? 0,
     status: 'Completed',
-    stage: `For bill ${billNumber(sale)}`,
+    stage,
     items: refund.items.map((item) => ({
       ...toItem(item.variant_id, item.name, item.label, item.quantity, item.price, item.amount),
       gstRate: item.gst_rate,
@@ -120,9 +127,12 @@ function fromRefund(sale: Sale, refund: Refund): Transaction {
       cost: item.cost,
       isLost: !refund.is_restocked,
     })),
-    subtotal: round(refund.amount_rupees - refund.round_off),
+    subtotal: round(refund.amount_rupees - refund.round_off - deliveryCharges),
     discount: 0,
-    charges: refund.round_off === 0 ? [] : [{ label: 'Round off', amount: refund.round_off }],
+    charges: [
+      { label: 'Delivery and handling', amount: deliveryCharges },
+      { label: 'Round off', amount: refund.round_off },
+    ].filter(({ amount }) => amount !== 0),
     totalAmount: refund.amount_rupees,
   };
 }
@@ -166,7 +176,7 @@ function fromOrder(order: OrderRow): Transaction {
 
 /** Every shop bill, refund and online order the shop has had, newest first. */
 export async function loadTransactions(businessId: string): Promise<Transaction[]> {
-  const [sales, orders] = await Promise.all([
+  const [sales, orders, orderRefunds] = await Promise.all([
     fetchAll<Sale>((from, to) =>
       supabase
         .from('sales')
@@ -185,10 +195,34 @@ export async function loadTransactions(businessId: string): Promise<Transaction[
         .order('id')
         .range(from, to)
     ),
+    fetchAll<Refund & { order_id: string }>((from, to) =>
+      supabase
+        .from('refunds')
+        .select('*')
+        .eq('business_id', businessId)
+        .not('order_id', 'is', null)
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to)
+    ),
   ]);
   const bills = sales.flatMap((sale) => [
     fromSale(sale),
-    ...(sale.refunds ?? []).map((refund) => fromRefund(sale, refund)),
+    ...(sale.refunds ?? []).map((refund) =>
+      fromRefund(refund, sale, 'Walk-in customer', `For bill ${billNumber(sale)}`)
+    ),
   ]);
-  return [...bills, ...orders.map(fromOrder)].sort((a, b) => b.date.getTime() - a.date.getTime());
+  const ordersById = new Map(orders.map((order) => [order.id, order]));
+  const returned = orderRefunds.map((refund) => {
+    const order = ordersById.get(refund.order_id);
+    return fromRefund(
+      refund,
+      order ?? {},
+      'Customer',
+      `For order ${order?.order_number ?? ''}`.trim()
+    );
+  });
+  return [...bills, ...orders.map(fromOrder), ...returned].sort(
+    (a, b) => b.date.getTime() - a.date.getTime()
+  );
 }

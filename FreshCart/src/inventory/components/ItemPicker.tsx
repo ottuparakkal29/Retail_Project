@@ -171,7 +171,7 @@ export const ItemPicker: React.FC<ItemPickerProps> = ({
               </span>
               <span className="shrink-0 text-right">
                 <span className="block text-[13px] font-semibold tabular-nums text-slate-900">
-                  {formatRupees(variant.price_rupees)}
+                  {variant.price_rupees > 0 ? formatRupees(variant.price_rupees) : 'No price yet'}
                 </span>
                 <span className="block font-mono text-[10px] text-slate-500">
                   {variant.barcode_value}

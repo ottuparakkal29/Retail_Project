@@ -363,7 +363,7 @@ export function buildThermalStickerSvg(params: {
   const encoded = encodeBarcode(barcodeValue, barcodeFormat);
   const safeName = escapeXml(productName.length > 30 ? `${productName.slice(0, 29)}…` : productName);
   const safeMeta = escapeXml(`${weightLabel}  ·  ${sku}`);
-  const safePrice = escapeXml(`₹${priceRupees.toFixed(2)}`);
+  const safePrice = priceRupees > 0 ? escapeXml(`₹${priceRupees.toFixed(2)}`) : '';
 
   let barsSvg = '';
   let textSvg = '';

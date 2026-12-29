@@ -274,7 +274,9 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
           return `One pack of ${item.name} cannot have the carton’s own barcode.`;
       }
     }
-    const unpriced = draft.newItems.find((item) => !(Number(item.sellingPrice) > 0));
+    const unpriced = draft.newItems.find(
+      (item) => !item.isLoose && !(Number(item.sellingPrice) > 0)
+    );
     if (unpriced) return `Enter your selling price of ${unpriced.name} (${unpriced.label}).`;
     const noGst = draft.newItems.find((item) => !item.hsnCode);
     if (noGst) return `Choose the HSN code of ${noGst.name} (${noGst.label}).`;
@@ -528,7 +530,11 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
               const carton = isLoose ? 'sack' : 'carton';
               const cartons =
                 variant.carton_quantity && !inCartons ? packs / variant.carton_quantity : 0;
-              const isLoss = !!amounts && amounts.cost >= variant.price_rupees;
+              const isPriced = variant.price_rupees > 0;
+              const isLoss = isPriced && !!amounts && amounts.cost >= variant.price_rupees;
+              const selling = isPriced
+                ? `you sell at ${formatRupees(variant.price_rupees)}`
+                : 'set the selling price in Repacking';
               return (
                 <li key={variant.id} className={`${ROW} gap-y-2 py-2.5`}>
                   <div className="col-span-3 min-w-0 md:col-span-1">
@@ -545,10 +551,10 @@ export const NewPurchase: React.FC<NewPurchaseProps> = ({
                       className={`text-[11px] tabular-nums ${isLoss ? 'font-medium text-red-700' : 'text-slate-500'}`}
                     >
                       {amounts
-                        ? `${isLoss ? 'No profit: you' : 'You'} pay ${formatRupees(amounts.cost)}, you sell at ${formatRupees(variant.price_rupees)}`
+                        ? `${isLoss ? 'No profit: you' : 'You'} pay ${formatRupees(amounts.cost)}, ${selling}`
                         : variant.cost_rupees
                           ? `Last time you paid ${formatRupees(variant.cost_rupees)} with GST`
-                          : `You sell at ${formatRupees(variant.price_rupees)}`}
+                          : selling.charAt(0).toUpperCase() + selling.slice(1)}
                     </p>
                     {cartons >= 1 && (
                       <p className="text-[11px] tabular-nums text-slate-500">
